@@ -27,7 +27,9 @@ OVERRIDE_NAMES = (
     "DYLD_INSERT_LIBRARIES", "LD_LIBRARY_PATH", "LD_PRELOAD",
 )
 OVERRIDES = re.compile(r"(?:CMAKE_|PKG_CONFIG|DYLD_|LD_|CCC_|CLANG_).*|" + "|".join(OVERRIDE_NAMES))
-PROBE_ENVIRONMENT = re.compile(r"LANG|LC_.*|SOURCE_DATE_EPOCH")
+LANGUAGE = "C.UTF-8"
+SYSTEM = Path("/usr/bin")
+LOCAL_OVERLAYS = (Path("/usr/local/include"), Path("/usr/local/lib"))
 APPLE_TOOLS = ("xcrun", "xcode-select", "sysctl", "sw_vers", "install_name_tool", "ar", "ranlib", "strip", "ld")
 SDK_FRAMEWORKS = ("CoreMedia", "GameController", "CoreHaptics")
 PRESET_KEYS = {"name", "hidden", "inherits", "condition", "generator", "binaryDir", "cacheVariables", "displayName", "description"}
@@ -49,14 +51,15 @@ def _query(*command):
 
 
 def _identity(path):
+    """What changes when a tool is replaced. macOS numbers its volumes anew at each start, so the device does not count."""
     resolved = path.resolve(strict=True)
     stat = resolved.stat()
-    return [str(path), str(resolved), stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
+    return [str(path), str(resolved), stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
 
 
 def apple_toolchain(tools):
     """Limit reuse to Apple's default drivers and SDK without local header or library overlays."""
-    frontends = {name: Path("/usr/bin") / name for name in COMPILERS.values()}
+    frontends = {name: SYSTEM / name for name in COMPILERS.values()}
     search = os.get_exec_path()
     if any(not os.path.isabs(folder) and not folder.startswith("~/") for folder in search):
         return None
@@ -64,9 +67,9 @@ def apple_toolchain(tools):
     if any(shutil.which(name) != str(path) for name, path in frontends.items()):
         return None
     apple_tools = {name: shutil.which(name) for name in APPLE_TOOLS}
-    if any(apple_tools[name] != f"/usr/bin/{name}" for name in ("xcrun", "xcode-select")):
+    if any(apple_tools[name] != str(SYSTEM / name) for name in ("xcrun", "xcode-select")):
         return None
-    if any(path.is_dir() and next(path.iterdir(), None) for path in map(Path, ("/usr/local/include", "/usr/local/lib"))):
+    if any(path.is_dir() and next(path.iterdir(), None) for path in LOCAL_OVERLAYS):
         return None
 
     brew = shutil.which("brew")
@@ -78,14 +81,14 @@ def apple_toolchain(tools):
            for name in (f"{stem}.framework", f"lib{stem}.dylib", f"lib{stem}.tbd", f"lib{stem}.a")):
         return None
 
-    developer = Path(_query("/usr/bin/xcode-select", "--print-path")).resolve(strict=True)
-    sdk = Path(_query("/usr/bin/xcrun", "--sdk", "macosx", "--show-sdk-path"))
-    clang = Path(_query("/usr/bin/xcrun", "--sdk", "macosx", "--find", "clang"))
+    developer = Path(_query(SYSTEM / "xcode-select", "--print-path")).resolve(strict=True)
+    sdk = Path(_query(SYSTEM / "xcrun", "--sdk", "macosx", "--show-sdk-path"))
+    clang = Path(_query(SYSTEM / "xcrun", "--sdk", "macosx", "--find", "clang"))
     if not sdk.resolve(strict=True).is_relative_to(developer) or not clang.resolve(strict=True).is_relative_to(developer):
         return None
 
     return {
-        "system": os.uname().release,
+        "system": [os.uname().release, _query(SYSTEM / "sw_vers", "-buildVersion")],
         "developer": _identity(developer),
         "xcode": _identity(developer.parent / "version.plist") if (developer.parent / "version.plist").is_file() else None,
         "sdk": str(sdk.resolve(strict=True)),
@@ -197,14 +200,16 @@ class ProbeAnswers:
             if (inputs := probe_inputs(source, gate.tree.files)) is None or (toolchain := apple_toolchain(gate.tools)) is None:
                 return None
             hook = gate.root / "scripts/native_gate/sdl_probes.cmake"
-            context = digest([5, hashlib.sha256(hook.read_bytes()).hexdigest(), toolchain,
-                              result_environment(PROBE_ENVIRONMENT), inputs])
+            context = digest([6, hashlib.sha256(hook.read_bytes()).hexdigest(), toolchain,
+                              os.environ.get("SOURCE_DATE_EPOCH"), inputs])
             return cls(cache_folder() / "configure-probes", context, toolchain["sdk"])
         except (GateError, OSError, AttributeError, KeyError, TypeError, ValueError, subprocess.SubprocessError):
             return None
 
     def environment(self):
-        return {"KHAOZ_SDL_PROBE_CONTEXT": self.context, "KHAOZ_SDL_PROBE_STORE": str(self.store),
+        """What the configure runs with. Agents differ in their language, so it has one of its own."""
+        language = {name: None for name in os.environ if name.startswith("LC_")} | {"LANG": LANGUAGE, "LC_ALL": LANGUAGE}
+        return {**language, "KHAOZ_SDL_PROBE_CONTEXT": self.context, "KHAOZ_SDL_PROBE_STORE": str(self.store),
                 "KHAOZ_SDL_PROBE_PYTHON": sys.executable, "KHAOZ_SDL_PROBE_PATH": os.environ.get("PATH", ""),
                 "KHAOZ_SDL_PROBE_SDK": self.sdk, "KHAOZ_SDL_PROBE_OVERRIDES": ";".join(OVERRIDE_NAMES)}
 

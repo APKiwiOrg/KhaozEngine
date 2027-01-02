@@ -18,7 +18,7 @@ namespace KhaozEngine.Tests.WorldData.MapScenes;
 
 internal static class MapScenesBuilder
 {
-    internal static IReadOnlyList<string> Names { get; } = ["cave", "river", "rooms", "shore", "stacked", "yard"];
+    internal static IReadOnlyList<string> Names { get; } = ["cave", "ledge", "river", "rooms", "shore", "stacked", "yard"];
     internal static MapResolveOptions Options { get; } = new("public-map-scenes", 1, "map-scenes/1", 2);
 
     internal static (MapDocument Document, MapAssetClosure Assets, IMapAssetSource Source) Build(string name)
@@ -27,6 +27,7 @@ internal static class MapScenesBuilder
         MapDocument document = name switch
         {
             "cave" => Cave(),
+            "ledge" => MapScenesLedge.Extend(Shore(MapScenesLedge.FarMask)),
             "river" => River(),
             "rooms" => Rooms(),
             "shore" => Shore(),
@@ -100,7 +101,7 @@ internal static class MapScenesBuilder
         return document;
     }
 
-    static MapDocument Shore()
+    static MapDocument Shore(params MapFoliageMask[] masks)
     {
         MapDocument document = River();
         MapSurfaceSet surfaces = document.Surfaces;
@@ -118,7 +119,7 @@ internal static class MapScenesBuilder
             Roofs = [roof],
             Storeys = [new(1, "lower-storey", "Lower", null)],
         };
-        document.Foliage = new(1, [PlantLayer("bank", "floor", true), PlantLayer("deck", "upper", false)]);
+        document.Foliage = new(1, [PlantLayer("bank", "floor", true, masks), PlantLayer("deck", "upper", false)]);
         return document;
     }
 
@@ -145,13 +146,13 @@ internal static class MapScenesBuilder
         return MixedResolutionFixtures.Document(surfaces);
     }
 
-    static void AddRoom(MapSurfacePatch patch, MapRecordRef parent, string id, string storey, MapWaterRect rect, float lower, float upper)
+    internal static void AddRoom(MapSurfacePatch patch, MapRecordRef parent, string id, string storey, MapWaterRect rect, float lower, float upper)
     {
         patch.Records.Add(new MapSpaceDoc(id, MapSpaceKind.Room, parent, null, [], [], [], []));
         patch.Records.Add(new MapPrismDomain(id + "-domain", 1, new(id, patch.Key), parent, "", storey, Domain(rect), lower, upper));
     }
 
-    static MapFoliageLayer PlantLayer(string id, string surface, bool mask)
+    static MapFoliageLayer PlantLayer(string id, string surface, bool mask, params MapFoliageMask[] more)
     {
         var support = new MapSupportBinding(MapSupportBindingKind.Surface, surface, null, null, null, null);
         MapFoliageChunk[] chunks = [Density(0, 32), Density(1, 8)];
@@ -162,7 +163,7 @@ internal static class MapScenesBuilder
             [new("tree", 1)], [1], [new(1, "water-material", MapFoliageMaterialKind.Ordinary)], new("legacy-tile", 1, 0),
             mask, false, mask ? .75f : 0, 0, mask ? [new(surface, 0), new("upper", 1)] : [new(surface, 0)],
             mask ? [new("door", "tree", "door", MapFoliageClearanceKind.Door, new(-.25f, -.5f, .25f, .5f))] : [],
-            mask ? [new("roof-mask", roof, support, MapFoliageClearanceKind.RoofAbove, new(-1.875f, -.5f, -1.125f, .5f))] : [],
+            mask ? [new("roof-mask", roof, support, MapFoliageClearanceKind.RoofAbove, new(-1.875f, -.5f, -1.125f, .5f)), .. more] : [],
             mask ? [new(roof, upper), new(door, support)] : [], chunks);
 
         static MapFoliageChunk Density(int chunk, int width)

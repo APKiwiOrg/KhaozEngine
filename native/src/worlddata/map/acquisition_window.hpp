@@ -1,5 +1,6 @@
 #pragma once
 
+#include "effective_source_input.hpp"
 #include "native_bound_slots.hpp"
 #include "scoped_acquisition.hpp"
 
@@ -16,6 +17,10 @@ class acquisition_window {
     virtual void publish(map_effective_view&) const noexcept {}
     [[nodiscard]] virtual std::span<const space_storey> storeys() const noexcept { return {}; }
     [[nodiscard]] virtual std::optional<space_pose> record_pose(std::string_view) const noexcept { return {}; }
+    /// The records of a patch that count, or nothing when all of them do.
+    [[nodiscard]] virtual const held_record_ids* held(patch_key_view) const noexcept { return nullptr; }
+    /// False for a patch that a scene has not read, or has read for some of its records alone.
+    [[nodiscard]] virtual bool holds_whole(patch_key_view) const noexcept { return true; }
 };
 
 } // namespace khaoz::worlddata::map

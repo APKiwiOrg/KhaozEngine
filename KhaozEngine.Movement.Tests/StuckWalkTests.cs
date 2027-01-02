@@ -61,6 +61,34 @@ public sealed class StuckWalkTests(StuckWalkTests.Walls walls) : IClassFixture<S
         }
     }
 
+    // Each of its goals lies so far from the last that it needs a route of its own, and waits for its turn.
+    [Fact]
+    public void ABodyWhoseWayBackLeadsNowhereHearsSoWhileItWaitsForItsTurnToo()
+    {
+        using var scene = new Scene(Reason.WallBeforeTheStand);
+        using var server = new TurnServer();
+        PiecesWalk walk = scene.Begin(overPieces: true, new(), run: false, server.Follow());
+        int waited = 0;
+        bool ended = false;
+        for (int tick = 1; tick < 360; tick++)
+        {
+            if (tick % 40 == 0)
+            {
+                walk.Target = scene.Goal(aside: tick % 80 == 0 ? 0f : 1.6f);
+                server.Join(20 * PlanningTurns.Places);
+            }
+            server.BeginTick();
+            RangeMoveStatus status = walk.Tick().Status;
+            ended |= status == RangeMoveStatus.Unreachable;
+            Assert.Equal(ended ? RangeMoveStatus.Unreachable : RangeMoveStatus.Following, status);
+            if (walk.Mover.PlanningWait == PlanningWait.Turn) waited++;
+        }
+
+        Assert.Equal(8 * 20, waited);
+        Assert.Equal(0, server.AskedAgain);
+        walk.Mover.Reset();
+    }
+
     // None of these is near an edge that the map knows. In the pit the live ground refuses each step.
     [Theory]
     [InlineData(Reason.WallOnTheFloor, false, false)]
@@ -70,6 +98,7 @@ public sealed class StuckWalkTests(StuckWalkTests.Walls walls) : IClassFixture<S
     [InlineData(Reason.WallMetAtASlant, false, true)]
     [InlineData(Reason.PitInTheFloor, false, false)]
     [InlineData(Reason.PitInTheFloor, false, true)]
+    [Trait(WholeMapOnly.Reason, WholeMapOnly.NoTimeLimit)]
     public void AnyOtherStuckWalkEndsOverPiecesAndKeepsItsRouteOnAWholeMap(Reason reason, bool carries, bool straightens)
     {
         using var scene = new Scene(reason);
@@ -471,7 +500,9 @@ public sealed class StuckWalkTests(StuckWalkTests.Walls walls) : IClassFixture<S
         }
 
         internal PiecesWalk Begin(bool overPieces, RouteApproachOptions options, bool run, PathFollowConfig? follow = null)
-            => new(new MoveToRange(overPieces ? _pieces.Navigation : _whole, follow, options), _body, Tuning, ReachTarget.Point(_goal + Up), 0.25f, run, _context);
+            => new(new MoveToRange(overPieces ? _pieces.Navigation : _whole, follow, options), _body, Tuning, Goal(aside: 0f), 0.25f, run, _context);
+
+        internal ReachTarget Goal(float aside) => ReachTarget.Point(_goal + Up + new Vector3(0f, 0f, aside));
 
         internal PiecesWalk AtTheWall(PiecesWalk walk)
             => new(walk.Mover, walk.Body, Tuning, walk.Target, 0.25f, run: false, _context);

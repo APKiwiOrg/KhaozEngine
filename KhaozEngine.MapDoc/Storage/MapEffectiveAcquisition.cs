@@ -10,7 +10,7 @@ using KhaozEngine.MapDoc.Surfaces;
 namespace KhaozEngine.MapDoc.Storage;
 
 /// <summary>One session for discovery, breadth-first record acquisition and bound preflight.</summary>
-internal sealed class MapEffectiveAcquisition
+internal sealed class MapEffectiveAcquisition : IMapWindowReader
 {
     readonly IMapSurfaceAcquisitionSession _session;
     readonly MapEffectiveContext _context;
@@ -19,8 +19,8 @@ internal sealed class MapEffectiveAcquisition
     readonly MapAcquisitionWork? _work;
     readonly MapAcquiredFacts _facts = new();
     readonly SortedSet<MapPatchKey> _reserved = new();
-    readonly SortedSet<Need> _pending = new();
-    readonly HashSet<MapRecordRef> _scheduled = new();
+    readonly MapWindowExpansion _expansion;
+    string _phase = "";
     readonly string _snapshot, _root;
     int _recordReads;
     bool _unknownIncidents;
@@ -34,6 +34,7 @@ internal sealed class MapEffectiveAcquisition
         _work = work;
         _snapshot = session.SnapshotId;
         _root = session.RootSha256;
+        _expansion = new(_facts, scope, context, this);
         if (string.IsNullOrWhiteSpace(_snapshot))
             throw new MapDocumentException(MapDocumentRefusal.SchemaValueRequired, "invalid acquisition snapshot")
             { FieldPath = "SnapshotId", ActualSnapshot = _snapshot };
@@ -61,25 +62,22 @@ internal sealed class MapEffectiveAcquisition
     MapScopedAcquisition.Result Run()
     {
         using var demandScope = DemandDiagnostics.Enter(this, "MapEffectiveAcquisition");
-        string phase = "discovery";
+        _phase = "discovery";
         try
         {
             Discover();
-            phase = "record expansion";
-            ExpandRecords();
-            phase = "bound slots";
-            IReadOnlyList<MapPatchKey> bounds = CollectBounds();
-            foreach (MapPatchKey key in bounds) Read(key, recordAnchor: false);
+            _phase = "record expansion";
+            _expansion.Run();
             return Finish(_facts.Complete ? MapAcquireStatus.Complete : MapAcquireStatus.Incomplete,
                 _facts.Complete ? null : _unknownIncidents ? "incomplete incident records" : "incomplete surface acquisition", _facts);
         }
-        catch (MapSurfaceCapacityException ex) { return Finish(MapAcquireStatus.CapacityExceeded, ex.Capacity is not null ? phase + " " + ex.Message : ex.Diagnostic ?? phase + " capacity exceeded", new()) with { Capacity = ex.Capacity }; }
+        catch (MapSurfaceCapacityException ex) { return Finish(MapAcquireStatus.CapacityExceeded, ex.Capacity is not null ? _phase + " " + ex.Message : ex.Diagnostic ?? _phase + " capacity exceeded", new()) with { Capacity = ex.Capacity }; }
         catch (MapExactOverflowException) { return Finish(MapAcquireStatus.NotRepresentable, "exact value overflow", new()); }
     }
     MapScopedAcquisition.Result Finish(MapAcquireStatus status, string? detail, MapAcquiredFacts facts) =>
         new(status, detail, facts, _snapshot, _root, _session.PagesRead, _recordReads);
 
-    IReadOnlyList<MapPatchKey> CollectBounds()
+    IReadOnlyList<MapPatchKey> CollectBounds(SortedSet<MapPatchKey> asked)
     {
         var keys = new SortedSet<MapPatchKey>();
         var window = _scope.WorldRectangle();
@@ -121,8 +119,8 @@ internal sealed class MapEffectiveAcquisition
                 {
                     var key = new MapPatchKey(id, x, z);
                     if (knownCoverage && _facts.IsKnownEmpty(key)) continue;
-                    if (!_reserved.Contains(key)) keys.Add(key);
-                    if (DemandDiagnostics.Check(this, "MapEffectiveAcquisition.MaxCandidatePatches.2", "MaxCandidatePatches", _reserved.Count, keys.Count, _scope.Limits.MaxCandidatePatches, keys.Count > _scope.Limits.MaxCandidatePatches - _reserved.Count, CapacityDemandLifetime.Inventory, allowanceSource: _scope.Limits)) throw new MapSurfaceCapacityException(nameof(MapQueryLimits.MaxCandidatePatches), (long)keys.Count + _reserved.Count, _scope.Limits.MaxCandidatePatches);
+                    if (!asked.Contains(key)) keys.Add(key);
+                    if (DemandDiagnostics.Check(this, "MapEffectiveAcquisition.MaxCandidatePatches.2", "MaxCandidatePatches", asked.Count, keys.Count, _scope.Limits.MaxCandidatePatches, keys.Count > _scope.Limits.MaxCandidatePatches - asked.Count, CapacityDemandLifetime.Inventory, allowanceSource: _scope.Limits)) throw new MapSurfaceCapacityException(nameof(MapQueryLimits.MaxCandidatePatches), (long)keys.Count + asked.Count, _scope.Limits.MaxCandidatePatches);
                 }
         }
     }
@@ -191,69 +189,36 @@ internal sealed class MapEffectiveAcquisition
             }
         }
         ReconcileReservations();
-        foreach (MapPatchKey key in _reserved) Expand(key, 0);
+        foreach (MapPatchKey key in _reserved) _expansion.Found(key);
     }
-    void ExpandRecords()
+    public void CheckDepth(int depth)
     {
-        while (_pending.Count != 0)
-        {
-            Need need = _pending.Min;
-            _pending.Remove(need);
-            MapRecordRef reference = need.Reference;
-            if (_facts.HasRecord(reference)) continue;
-            if (!_facts.HasRead(reference.Anchor))
-            {
-                if (DemandDiagnostics.Check(this, "MapEffectiveAcquisition.MaxRecordDepth.1", "MaxRecordDepth", 0, need.Depth, _scope.Limits.MaxRecordDepth, need.Depth > _scope.Limits.MaxRecordDepth, CapacityDemandLifetime.Transient, allowanceSource: _scope.Limits)) throw new MapSurfaceCapacityException(nameof(MapQueryLimits.MaxRecordDepth), need.Depth, _scope.Limits.MaxRecordDepth);
-                Read(reference.Anchor, recordAnchor: true);
-                Expand(reference.Anchor, need.Depth);
-            }
-            if (!_facts.HasRecord(reference))
-            {
-                MapPatchStatus status = _facts.Status(reference.Anchor);
-                _facts.AddUnavailable(reference.Id, reference.Anchor,
-                    status is MapPatchStatus.Present or MapPatchStatus.KnownEmpty ? MapPatchStatus.Missing : status);
-            }
-        }
+        if (DemandDiagnostics.Check(this, "MapEffectiveAcquisition.MaxRecordDepth.1", "MaxRecordDepth", 0, depth, _scope.Limits.MaxRecordDepth, depth > _scope.Limits.MaxRecordDepth, CapacityDemandLifetime.Transient, allowanceSource: _scope.Limits)) throw new MapSurfaceCapacityException(nameof(MapQueryLimits.MaxRecordDepth), depth, _scope.Limits.MaxRecordDepth);
     }
-    void Expand(MapPatchKey key, int depth)
+    public IReadOnlyList<MapRecordRef>? Incidents(MapPatchKey key)
     {
-        if (_facts.OwnedPatch(key) is { } patch)
-            foreach (MapTopologyRecord record in patch.Records.OrderBy(r => r.Id, StringComparer.Ordinal))
-            {
-                CaptureGeometrySurfaces(record);
-                IEnumerable<MapRecordRef> refs = record is MapSpaceDoc space
-                    ? new[] { space.Parent, space.AliasOf }.OfType<MapRecordRef>()
-                    : MapSurfaceReferences.Records(record);
-                foreach (MapRecordRef reference in refs) Schedule(reference, depth + 1);
-            }
-        if (_facts.Status(key) is not (MapPatchStatus.Present or MapPatchStatus.KnownEmpty)) return;
         bool known = _session.TryGetIncidentRecords(key, out IReadOnlyList<MapRecordRef>? incidents);
+        if (known != incidents is not null)
+            throw new MapDocumentException(known ? MapDocumentRefusal.SchemaValueRequired : MapDocumentRefusal.AcquisitionContractMismatch,
+                known ? "known incidents have no record list" : "unknown incidents carry records")
+            { Patch = key, FieldPath = "IncidentRecords", ActualCount = incidents?.Count };
         if (!known)
         {
-            if (incidents is not null)
-                throw new MapDocumentException(MapDocumentRefusal.AcquisitionContractMismatch, "unknown incidents carry records")
-                { Patch = key, FieldPath = "IncidentRecords", ActualCount = incidents.Count };
             _unknownIncidents = true;
             _facts.AddUnavailable("patch", key, MapPatchStatus.Unloaded);
         }
-        else
-        {
-            if (incidents is null)
-                throw new MapDocumentException(MapDocumentRefusal.SchemaValueRequired, "known incidents have no record list")
-                { Patch = key, FieldPath = "IncidentRecords" };
-            foreach (MapRecordRef reference in incidents.ToArray()) Schedule(reference, depth + 1);
-        }
         ReconcileReservations();
+        return incidents?.ToArray();
     }
-    void Schedule(MapRecordRef reference, int depth)
+    public IReadOnlyList<MapPatchKey> Bounds(IReadOnlySet<MapPatchKey> forLines)
     {
-        if (reference is null || string.IsNullOrWhiteSpace(reference.Id))
-            throw new MapDocumentException(MapDocumentRefusal.SchemaValueRequired, "invalid acquired record reference")
-            { Patch = reference?.Anchor, RecordId = reference?.Id, FieldPath = reference is null ? "reference" : nameof(reference.Id) };
-        MapAcquiredFacts.ValidateKey(reference.Anchor);
-        if (_scheduled.Add(reference)) _pending.Add(new(reference, depth));
+        _phase = "bound slots";
+        return CollectBounds(forLines.Count == 0 ? _reserved : new SortedSet<MapPatchKey>(_reserved.Except(forLines)));
     }
-    void Read(MapPatchKey key, bool recordAnchor)
+    public IReadOnlyList<MapRecordRef> Over() => (_session as IMapPlacedSession)?.Over(_scope.WorldRectangle()) ?? [];
+    public bool Meets(MapSurfacePatch patch) => _session is IMapPlacedSession placed ? placed.Meets(patch)
+        : MapSurfaceRanges.Meets(_scope.WorldRectangle(), Surface(patch.Key.SurfaceId).Frame, patch);
+    public void Read(MapPatchKey key, bool recordAnchor)
     {
         if (!_reserved.Contains(key) && DemandDiagnostics.Check(this, "MapEffectiveAcquisition.MaxCandidatePatches.3", "MaxCandidatePatches", _reserved.Count, 1, _scope.Limits.MaxCandidatePatches, _reserved.Count >= _scope.Limits.MaxCandidatePatches, CapacityDemandLifetime.Inventory, allowanceSource: _scope.Limits)) throw new MapSurfaceCapacityException(nameof(MapQueryLimits.MaxCandidatePatches), (long)_reserved.Count + 1, _scope.Limits.MaxCandidatePatches);
         if (recordAnchor && DemandDiagnostics.Check(this, "MapEffectiveAcquisition.MaxRecordReads.1", "MaxRecordReads", _recordReads, 1, _scope.Limits.MaxRecordReads, _recordReads >= _scope.Limits.MaxRecordReads, CapacityDemandLifetime.Cumulative, allowanceSource: _scope.Limits)) throw new MapSurfaceCapacityException(nameof(MapQueryLimits.MaxRecordReads), (long)_recordReads + 1, _scope.Limits.MaxRecordReads);
@@ -268,41 +233,25 @@ internal sealed class MapEffectiveAcquisition
         { Patch = read.Key, ExpectedPatch = key, FieldPath = "ReadPatch.Key" };
         _facts.AddRead(read, ownsPayload: true, MapAcquisitionPayloadDigests.Vouched(_session, read));
     }
-    MapSurfaceRef Surface(string id)
+    public MapSurfaceRef Surface(string id)
     {
         if (_facts.TrySurface(id, out MapSurfaceRef? captured)) return captured!;
-        bool declared = _session.TryGetSurface(id, out MapSurfaceRef? found);
-        if (!declared || found is null || found.Id != id)
-            throw new MapDocumentException(!declared ? MapDocumentRefusal.ReferenceMissing
-                : found is null ? MapDocumentRefusal.SchemaValueRequired : MapDocumentRefusal.AuthoredValueMismatch,
-                "required surface is undeclared: " + id)
-            { SurfaceId = id, FieldPath = declared && found is not null ? "Surface.Id" : "Surface", ActualText = found?.Id };
+        MapSurfaceRef found = Look(id);
         _facts.AddSurface(found);
         ReconcileReservations();
         if (found.PaintTargetSurfaceId is { } target) Surface(target);
         // AddSurface just captured this exact id in the same owned dictionary.
         return _facts.TrySurface(id, out captured) ? captured! : throw new InvalidOperationException("surface capture failed");
     }
-    void CaptureGeometrySurfaces(MapTopologyRecord record)
+    public MapSurfaceRef Look(string id)
     {
-        switch (record)
-        {
-            case MapBoundaryChain chain:
-                if (chain.SourcePatch is { } source) Surface(source.SurfaceId);
-                foreach (MapChainVertex vertex in chain.Vertices) Surface(vertex.Vertex.SurfaceId);
-                break;
-            case MapSurfaceSeam seam:
-                Surface(seam.First.Patch.SurfaceId); Surface(seam.Second.Patch.SurfaceId);
-                Surface(seam.First.From.SurfaceId); Surface(seam.First.To.SurfaceId);
-                Surface(seam.Second.From.SurfaceId); Surface(seam.Second.To.SurfaceId);
-                foreach (var pair in seam.Pairs) { Surface(pair.First.SurfaceId); Surface(pair.Second.SurfaceId); }
-                break;
-            case MapCavePortal portal:
-                foreach (MapLatticeVertex vertex in portal.Interval) Surface(vertex.SurfaceId);
-                break;
-            case MapHorizontalOpening opening: Surface(opening.Patch.SurfaceId); break;
-            case MapSpaceFootprint footprint: Surface(footprint.Lattice.SurfaceId); break;
-        }
+        bool declared = _session.TryGetSurface(id, out MapSurfaceRef? found);
+        if (!declared || found is null || found.Id != id)
+            throw new MapDocumentException(!declared ? MapDocumentRefusal.ReferenceMissing
+                : found is null ? MapDocumentRefusal.SchemaValueRequired : MapDocumentRefusal.AuthoredValueMismatch,
+                "required surface is undeclared: " + id)
+            { SurfaceId = id, FieldPath = declared && found is not null ? "Surface.Id" : "Surface", ActualText = found?.Id };
+        return found;
     }
     MapPatchKey[] ReservationSnapshot()
     {
@@ -361,13 +310,5 @@ internal sealed class MapEffectiveAcquisition
         if (pages - before != delta)
             throw new MapDocumentException(MapDocumentRefusal.AcquisitionContractMismatch, Message)
             { FieldPath = "PagesRead", ActualCount = delta, ExpectedCount = (long)pages - before };
-    }
-    readonly record struct Need(MapRecordRef Reference, int Depth) : IComparable<Need>
-    {
-        public int CompareTo(Need other)
-        {
-            int depth = Depth.CompareTo(other.Depth), anchor = Reference.Anchor.CompareTo(other.Reference.Anchor);
-            return depth != 0 ? depth : anchor != 0 ? anchor : StringComparer.Ordinal.Compare(Reference.Id, other.Reference.Id);
-        }
     }
 }

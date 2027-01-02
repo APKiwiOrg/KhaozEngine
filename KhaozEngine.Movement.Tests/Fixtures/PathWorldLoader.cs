@@ -103,12 +103,13 @@ internal sealed unsafe class PathWorldLoader : IDisposable
 
     internal khaoz_nav_refusal Change(NavBlockPlace[] places, NavBlockPlace[] remove)
     {
+        NavBlockChange kind = places.Any(_loaded.Contains) ? NavBlockChange.Replaces : NavBlockChange.LoadsOrRemoves;
         ulong[] blocks = [.. places.Select(Read)];
         try
         {
             khaoz_nav_block_place[] gone = [.. remove.Select(place => new khaoz_nav_block_place { x = place.X, z = place.Z })];
             long before = GC.GetAllocatedBytesForCurrentThread();
-            khaoz_nav_refusal refusal = World.Change(blocks, gone);
+            khaoz_nav_refusal refusal = World.Change(blocks, gone, kind);
             LastChangeBytes = GC.GetAllocatedBytesForCurrentThread() - before;
             if (refusal.present != 0) return refusal;
             _loaded.UnionWith(places);

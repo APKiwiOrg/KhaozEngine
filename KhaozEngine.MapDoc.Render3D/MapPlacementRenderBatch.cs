@@ -147,7 +147,7 @@ public sealed partial class MapPlacementRenderBatch : IDisposable
     { foreach (var cohort in _roofCohorts) cohort?.Evaluate(frame); }
     internal MapRoofIntent? RoofIntent(string id) => _roofPolicies.TryGetValue(id, out var row)
         ? row.Cohort.Evaluation.Roofs[row.Index] : null;
-    internal void RecordRoofs(MapFrameState frame, MapRoofEvaluationBuffer roofs, IReadOnlyDictionary<string, int> indices, IMapDrawSink sink)
+    internal void RecordRoofs(MapFrameState frame, MapRoofEvaluationBuffer? roofs, IReadOnlyDictionary<string, int> indices, IMapDrawSink sink)
     {
         RequireRecord(sink);
         var emission = new Emission(this, frame, sink, roofs, indices);

@@ -41,43 +41,34 @@ internal sealed class MapEffectiveSurfaceSource : IMapSurfaceAcquisitionSource, 
         Surfaces = Array.AsReadOnly(context.Surfaces.Refs.Where(s => ownedSurfaces is null || ownedSurfaces.Contains(s.Id)).Select(MapAcquiredFacts.CopySurface).ToArray());
         _bounds = context.Surfaces.Patches.Values.Where(p => ownedSurfaces is null || ownedSurfaces.Contains(p.Key.SurfaceId)).ToDictionary(p => p.Key, Bounds);
         var records = new List<(MapRecordRef, MapExactRect)>();
+        var stored = new MapStoredRecords(context.Surfaces);
+        var places = new MapRecordShapes(id => context.Surface(id).Frame, context.Transform, stored.Find, _ => true);
         foreach (var patch in context.Surfaces.Patches.Values.Where(p => _bounds.ContainsKey(p.Key)))
-            foreach (var record in patch.Records)
+            foreach (var record in context.RecordsOf(patch))
             {
+                // The names that this asks for stay until the list is complete.
+                MapTopologyRecord[] shapes = [.. Shapes(record, stored)];
                 using var recordPreparation = Scene.MapSceneAdmission.Current?.BeginPreparation();
-                Scene.MapSceneAdmission.Current?.ReserveBytes(checked(512L + 192L * MapSurfaceSourcePreparation.Vertices(record)));
-                IEnumerable<MapExactXz> vertices = record switch
-                {
-                    MapPrismDomain prism => PrismPoints(prism),
-                    MapSpaceFootprint footprint => footprint.SlotCells.SelectMany(c => MapEffectiveGeometry.CellPolygon(context, footprint.Lattice, c)),
-                    MapHorizontalOpening opening => opening.SlotCells.SelectMany(c => MapEffectiveGeometry.CellPolygon(context, opening.Patch, c)),
-                    MapBoundaryChain chain => chain.Vertices.Select(v => MapEffectiveGeometry.Vertex(context, v.Vertex)),
-                    MapCavePortal portal => portal.Interval.Select(v => MapEffectiveGeometry.Vertex(context, v)),
-                    MapSurfaceSeam seam => new[] { seam.First.From, seam.First.To, seam.Second.From, seam.Second.To }.Select(v => MapEffectiveGeometry.Vertex(context, v)),
-                    _ => Array.Empty<MapExactXz>(),
-                };
-                var points = vertices.ToArray();
+                Scene.MapSceneAdmission.Current?.ReserveBytes(checked(512L + 192L * shapes.Sum(MapSurfaceSourcePreparation.Vertices)));
+                var points = shapes.SelectMany(places.Points).ToArray();
                 if (points.Length != 0) records.Add((new(record.Id, patch.Key), MapEffectiveGeometry.Bounds(points)));
             }
         _records = records.AsReadOnly();
         _recordCapacity = records.Capacity;
         PreparationOwnership = preparation?.Complete(IndexBytes);
     }
-    IEnumerable<MapExactXz> PrismPoints(MapPrismDomain prism)
+    /// <summary>What gives a record its place: the record itself, the chains of a wall, and for a link all that carries it. A wall or a link that lacks one of them
+    /// has no place, and only a window over its own patch says what is missing.</summary>
+    static IEnumerable<MapTopologyRecord> Shapes(MapTopologyRecord record, MapStoredRecords stored)
     {
-        var addresses = prism.Footprint.Rects.SelectMany(r => new[] { MapLatticeAddress.Corner(r.MinX, r.MinZ),
-            MapLatticeAddress.Corner(r.MaxX, r.MinZ), MapLatticeAddress.Corner(r.MaxX, r.MaxZ), MapLatticeAddress.Corner(r.MinX, r.MaxZ) })
-            .Concat(prism.Footprint.Rings.SelectMany(r => r.Vertices));
-        foreach (var address in addresses)
-        {
-            var point = prism.Footprint.Frame.WorldXz(address);
-            var world = EffectiveContext.Point(MapPrefabChildKind.Record, prism.Id, new(point.X, default, point.Z));
-            yield return new(world.X, world.Z);
-        }
+        if (record is not (MapWallStrip or MapVerticalLink)) return [record];
+        MapTopologyRecord?[] carriers = [.. MapSurfaceReferences.Carriers(record).Select(stored.Find)];
+        if (Array.Exists(carriers, c => c is null || record is MapWallStrip && c is not MapBoundaryChain)) return [];
+        return carriers.Where(c => c is not MapVerticalLink).SelectMany(c => Shapes(c!, stored));
     }
     MapExactRect Bounds(MapSurfacePatch patch)
     {
-        long x = checked(patch.Key.SlotX * 64 + patch.CellMinX), z = checked(patch.Key.SlotZ * 64 + patch.CellMinZ);
+        bool alike = EffectiveContext.Transform(MapPrefabChildKind.Surface, patch.Key.SurfaceId) is null && MapSurfaceRanges.EveryCellIsExact(patch.Key);
         foreach (int cell in Enumerable.Range(0, patch.Width * patch.Depth))
         {
             int localX = cell % patch.Width, localZ = cell / patch.Width;
@@ -87,10 +78,11 @@ internal sealed class MapEffectiveSurfaceSource : IMapSurfaceAcquisitionSource, 
                 throw new MapDocumentException(MapDocumentRefusal.GeometryNotRepresentable,
                     "Collapsed effective cell is not representable.", new MapExactOverflowException())
                 { SurfaceId = patch.Key.SurfaceId, Patch = patch.Key, CellX = localX, CellZ = localZ };
+            // Without the rounding of a pose every cell of a patch has the same area.
+            if (alike) break;
         }
-        return MapEffectiveGeometry.Bounds(new[] { MapLatticeAddress.Corner(x, z), MapLatticeAddress.Corner(x + patch.Width, z),
-            MapLatticeAddress.Corner(x + patch.Width, z + patch.Depth), MapLatticeAddress.Corner(x, z + patch.Depth) }
-            .Select(a => MapEffectiveGeometry.Vertex(EffectiveContext, new(patch.Key.SurfaceId, a))));
+        return MapEffectiveGeometry.Bounds(EffectiveContext.Surface(patch.Key.SurfaceId).Frame,
+            EffectiveContext.Transform(MapPrefabChildKind.Surface, patch.Key.SurfaceId), patch);
     }
     public MapPatchRead ReadPatch(MapPatchKey key) => _bounds.ContainsKey(key) && EffectiveContext.Surfaces.Patches.TryGetValue(key, out var patch)
         ? new(key, MapPatchStatus.Present, patch.Clone(), EffectiveContext.PatchDigests.Of(patch), null, 0)
@@ -103,7 +95,7 @@ internal sealed class MapEffectiveSurfaceSource : IMapSurfaceAcquisitionSource, 
     public IMapSurfaceAcquisitionSession OpenAcquisition(MapSurfaceScope scope) => new Acquisition(this, scope);
 
     sealed class Acquisition : IMapSurfacePageVisitSession, IMapSurfaceWorkSession, IMapAppendOnlyPatchReservations,
-        IMapDigestedPayloadSession
+        IMapDigestedPayloadSession, IMapPlacedSession
     {
         readonly MapPatchDigests _handed = new();
         public string? TakeDigest(MapSurfacePatch payload) => _handed.Take(payload);
@@ -135,6 +127,7 @@ internal sealed class MapEffectiveSurfaceSource : IMapSurfaceAcquisitionSource, 
             surface = _source.Surfaces.FirstOrDefault(s => s.Id == surfaceId);
             return surface is not null;
         }
+        public bool Meets(MapSurfacePatch patch) => _source._bounds.TryGetValue(patch.Key, out var bounds) && _scope.WorldRectangle().Touches(bounds);
         public MapPatchFindResult FindPatches()
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -201,6 +194,17 @@ internal sealed class MapEffectiveSurfaceSource : IMapSurfaceAcquisitionSource, 
                 }
             records = Array.AsReadOnly(incident.Distinct().OrderBy(r => r.Anchor).ThenBy(r => r.Id, StringComparer.Ordinal).ToArray());
             return true;
+        }
+        public IReadOnlyList<MapRecordRef> Over(MapExactRect window)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            var over = new List<MapRecordRef>();
+            foreach (var record in _source._records)
+            {
+                _budget.BeforeMetadata();
+                if (record.Bounds.Touches(window)) over.Add(record.Record);
+            }
+            return [.. over.OrderBy(r => r.Anchor).ThenBy(r => r.Id, StringComparer.Ordinal)];
         }
         public void Dispose() => _disposed = true;
     }

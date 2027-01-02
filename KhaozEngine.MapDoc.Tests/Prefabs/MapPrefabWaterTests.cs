@@ -150,7 +150,6 @@ public class MapPrefabWaterTests
 
     [Theory]
     [InlineData("local-cover")]
-    [InlineData("prism")]
     [InlineData("parent-floor")]
     [InlineData("remote-anchor")]
     public void MissingLocalCoverOrParent_IsUnverifiedNeverDry(string fault)

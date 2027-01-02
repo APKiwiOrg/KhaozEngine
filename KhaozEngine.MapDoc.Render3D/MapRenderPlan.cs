@@ -5,6 +5,7 @@ using KhaozEngine.MapDoc.Foliage;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Scene;
+using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Water;
 using KhaozEngine.Render3D;
 using KhaozEngine.Primitives;
@@ -21,7 +22,8 @@ public sealed partial class MapRenderPlan : IDisposable
     bool _disposed;
     internal MapPresentationPicker PresentationPicker { get; }
     public MapPresentationGeometry PresentationGeometry { get; }
-    public MapRoofEvaluationBuffer RoofEvaluation { get; }
+    /// <summary>The rooms that decide which roofs show, or null when no roof stands in the window.</summary>
+    public MapRoofEvaluationBuffer? RoofEvaluation { get; }
     internal IReadOnlyDictionary<string, int> RoofIndices { get; }
     public MapResourceStamp Key { get; }
     public MapPreparedInputLease Input { get; }
@@ -35,7 +37,7 @@ public sealed partial class MapRenderPlan : IDisposable
     internal IReadOnlyList<MapPreparedResource> Resources =>
         _binding is not null && _resources.Length == 0 ? _binding : _resources;
     MapRenderPlan(MapResourceStamp key, MapScopedScene scene, MapPreparedInputLease input, MapPlacementRouting routing,
-        MapRenderInventory inventory, MapWindowFoliageContext context, long bytes, MapPreparedResource[] resources, MapDrawRecord[] lights, MapPresentationGeometry geometry, MapRoofEvaluationBuffer roofs, IReadOnlyDictionary<string, int> roofIndices)
+        MapRenderInventory inventory, MapWindowFoliageContext context, long bytes, MapPreparedResource[] resources, MapDrawRecord[] lights, MapPresentationGeometry geometry, MapRoofEvaluationBuffer? roofs, IReadOnlyDictionary<string, int> roofIndices)
     { Key = key; Scene = scene; Input = input; Routing = routing; Inventory = inventory; FoliageContext = context; PreparationBytes = bytes; _resources = resources; _lights = lights; PresentationGeometry = geometry; RoofEvaluation = roofs; RoofIndices = roofIndices; PresentationPicker = new(this); }
     public static MapRenderPlan Prepare(MapSceneSource source, MapScopedScene scene, MapPreparedInputLease input,
         MapRenderPolicy policy, long generation)
@@ -71,10 +73,10 @@ public sealed partial class MapRenderPlan : IDisposable
             long foliageRevision = MapFoliageRenderCache.For(context).Revision;
             foliage = NativeMapFoliage.Prepare(scene, context, input, policy.Foliage, routing, retainSamples);
             var geometry = MapPresentationGeometry.Prepare(scene, input.Assets.Closure, terrain.CanonicalFaces);
-            var roofResult = MapRoofEvaluationBuffer.Prepare(scene, admission);
-            var roofs = roofResult.Buffer ?? throw new MapSceneSourceException(roofResult.Status, roofResult.Detail ?? "Roof preparation refused.", roofResult.Capacity);
-            admission.ReserveBytes(checked(128L + roofs.Roofs.Count * 128L));
-            var roofIndices = roofs.Roofs.Select((r, i) => (r.RoofPlacementId, i)).ToDictionary(r => r.RoofPlacementId, r => r.i, StringComparer.Ordinal);
+            var roofs = NativeMapRoofs.Prepare(scene, admission);
+            IReadOnlyList<MapRoofIntent> roofRows = roofs?.Roofs ?? [];
+            admission.ReserveBytes(checked(128L + roofRows.Count * 128L));
+            var roofIndices = roofRows.Select((r, i) => (r.RoofPlacementId, i)).ToDictionary(r => r.RoofPlacementId, r => r.i, StringComparer.Ordinal);
             var stamp = new MapResourceStamp(source.ClosureHash, source.SourceGeneration, scene.Scope.Digest, policy.Digest, generation);
             MapPreparedResource[] resources;
             MapDrawRecord[] lights;
@@ -95,9 +97,9 @@ public sealed partial class MapRenderPlan : IDisposable
             var result = new MapRenderPlan(stamp, scene, input, routing, inventory, context, 0, resources, lights, geometry, roofs, roofIndices)
             { _contextOwner = contextOwner, FoliageCacheRevision = foliageRevision };
             long retained = checked(1024L + terrain.RetainedBytes + placements.RetainedBytes + water.RetainedBytes + foliage.RetainedBytes +
-                geometry.RetainedBytes + roofs.RetainedBytes + 128L * roofIndices.Count + 128L * resources.Length + MapRecordingAdmission.DrawBytes * result._lights.Length +
+                geometry.RetainedBytes + (roofs?.RetainedBytes ?? 0) + 128L * roofIndices.Count + 128L * resources.Length + MapRecordingAdmission.DrawBytes * result._lights.Length +
                 (captured is null ? context.InventoryBytes : 0));
-            retained = preparation.DeduplicateSharedProducts(retained, checked(placements.SharedMembershipBytes + roofs.Counts.SharedCapacityBytes));
+            retained = preparation.DeduplicateSharedProducts(retained, checked(placements.SharedMembershipBytes + (roofs?.Counts.SharedCapacityBytes ?? 0)));
             result.PreparationOwnership = preparation.Complete(retained - water.CanonicalPreparationBytes); result.PreparationBytes = retained;
             admission.ReportRetained();
             return result;
@@ -121,10 +123,9 @@ public sealed partial class MapRenderPlan : IDisposable
     {
         if (!scene.Scope.Channels.HasFlag(MapSceneChannels.Terrain)) return [];
         using var preparation = MapSceneAdmission.Current?.BeginPreparation();
-        var surfaces = scene.Surfaces;
-        var referenced = surfaces.Patches.Values.SelectMany(p => p.Cells).SelectMany(c => new[] { c.Underlay, c.Overlay })
+        var referenced = scene.Surfaces.Patches.Values.Where(p => scene.SurfaceView.Meets(p.Key)).SelectMany(p => p.Cells).SelectMany(c => new[] { c.Underlay, c.Overlay })
             .Where(id => id != 0).Distinct().ToHashSet();
-        foreach (var strip in surfaces.AllRecords().OfType<MapWallStrip>()) referenced.Add(strip.MaterialId);
+        foreach (var strip in MapSpaceGeometry.Records(scene.SurfaceView).OfType<MapWallStrip>()) referenced.Add(strip.MaterialId);
         // Paint resources are acquired through the same canonical surface closure.
         foreach (var region in scene.PaintRegions.Values.SelectMany(p => p.Regions))
         { referenced.Add(region.Material.Underlay); referenced.Add(region.Material.Overlay); }
@@ -140,7 +141,11 @@ public sealed partial class MapRenderPlan : IDisposable
             ? resource with { Payload = foliage.Detached() } : resource);
     }
     public void Update(MapFrameState frame)
-    { ObjectDisposedException.ThrowIf(_disposed, this); RoofEvaluation.Evaluate(frame.Observer, frame.RoofMode); Inventory.Placements.UpdateRoofs(frame); }
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!Enum.IsDefined(frame.RoofMode)) throw new ArgumentOutOfRangeException(nameof(frame));
+        RoofEvaluation?.Evaluate(frame.Observer, frame.RoofMode); Inventory.Placements.UpdateRoofs(frame);
+    }
     public void Record(MapFrameState frame, IMapDrawSink sink)
     {
         ObjectDisposedException.ThrowIf(_disposed, this); ArgumentNullException.ThrowIfNull(sink);

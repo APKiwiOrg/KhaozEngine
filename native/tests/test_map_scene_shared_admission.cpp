@@ -2,8 +2,11 @@
 #include "map_session_folder.hpp"
 #include "worlddata/map/filled.hpp"
 #include "worlddata/map/scene_acquisition.hpp"
+#include "worlddata/map/scene_capture_checks.hpp"
 #include "worlddata/map/scene_dependency_store.hpp"
+#include "worlddata/map/scene_effective_input.hpp"
 #include "worlddata/map/scene_native.hpp"
+#include "worlddata/map/scene_preparation_inventory.hpp"
 #include "worlddata/map/scene_surface_admission.hpp"
 
 #include <doctest/doctest.h>
@@ -18,8 +21,8 @@ using namespace map_prefab_inventory_trace;
 using map_session::number_of;
 constexpr std::array scene_roles{surface_role::support_floor, surface_role::ceiling, surface_role::paint_override};
 
-std::shared_ptr<const scene_generation> capture(const open_map& map) {
-    const auto assets = verify_assets(map_prefab_inventory_trace::source(*map.lease().picture().root, "cave"));
+std::shared_ptr<const scene_generation> capture(const open_map& map, std::string_view name = "cave") {
+    const auto assets = verify_assets(map_prefab_inventory_trace::source(*map.lease().picture().root, name));
     REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(assets));
     const auto captured = scene_generation::capture(map, std::get<std::shared_ptr<const verified_assets>>(assets));
     REQUIRE(std::holds_alternative<std::shared_ptr<const scene_generation>>(captured));
@@ -188,6 +191,51 @@ TEST_CASE("a revoked native query pays its patch scope again" * doctest::test_su
     CHECK(capacity.budget().view() == "MaxPatchScopes");
     CHECK(capacity.actual_count() == 2);
     CHECK(capacity.limit() == 1);
+}
+
+TEST_CASE("the names of a patch that was read for a record are paid as long as somebody keeps them" *
+          doctest::test_suite("map_scene_shared_admission")) {
+    const auto lines = map_session::lines_of("fixtures/map/scene-windows-border.tsv");
+    const auto stored = columns<3>(lines.front(), '\t');
+    const auto map = map_trace::opened(open_map::from_memory(stored[2]));
+    const auto source = capture(*map, stored[1]);
+    const auto near = source->native().records.find("outside")->second;
+    const auto far = source->native().patches.find("far/20/0")->second->key.view();
+    scene_acquisition_admission admission({});
+    const auto acquire = [&](std::span<const patch_key_view> keys) {
+        scene_native_work work;
+        auto scratch = admission.begin();
+        auto answer = acquire_scene_native(map->lease(), keys, {}, work, &admission, &scratch);
+        REQUIRE(std::holds_alternative<scene_native_input>(answer));
+        return std::pair(std::get<scene_native_input>(std::move(answer)), scratch.bytes());
+    };
+    const auto names = [](const scene_native_input& input) {
+        std::uint64_t bytes = 0;
+        for (const auto& patch : input.patches)
+            bytes += held_bytes(patch.held ? &*patch.held : nullptr);
+        return bytes;
+    };
+    const auto [listed, listed_bytes] = acquire(std::array{near});
+    const auto [whole, whole_bytes] = acquire(std::array{near, far});
+    REQUIRE(listed.patches.size() == whole.patches.size());
+    REQUIRE(names(listed) > names(whole));
+    CHECK(listed_bytes - whole_bytes == names(listed) - names(whole));
+
+    const space_query_limits limits;
+    const auto inventory = [&](scene_native_input native) {
+        const auto input = make_scene_effective_input(source, scene_value(merge_scene_owners(source, {})),
+                                                      std::move(native), {}, false);
+        auto children = scene_value(
+            enumerate_effective_children(source->lease().picture().root, source->assets_owner(), input.enumeration));
+        const auto product = build_effective_product(scene_value(build_effective_context(std::move(children))),
+                                                     {.native = {}, .limits = limits, .prepared_bytes = 67'108'864});
+        REQUIRE(std::holds_alternative<std::shared_ptr<const effective_product>>(product));
+        return scene_product_inventory(*std::get<std::shared_ptr<const effective_product>>(product));
+    };
+    auto unlisted = listed;
+    for (auto& patch : unlisted.patches)
+        patch.held.reset();
+    CHECK(inventory(listed) - inventory(unlisted) == names(listed));
 }
 
 TEST_CASE("discovery charges the resource before acquiring an owner" *

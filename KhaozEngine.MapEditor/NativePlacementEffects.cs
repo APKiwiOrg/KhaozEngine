@@ -51,7 +51,7 @@ internal static class NativePlacementEffects
         bool resolve = before.ResolverIdentity?.ResolverVersion == 2 && assets is not null && beforeAssets is not null &&
             (before.Prefabs is not null || after.Prefabs is not null || before.NativeResourceTransforms is not null || after.NativeResourceTransforms is not null ||
              before.Surfaces.Patches.Keys.Union(after.Surfaces.Patches.Keys).Any(k => !before.Surfaces.Patches.TryGetValue(k, out var a) ||
-                 !after.Surfaces.Patches.TryGetValue(k, out var b) || MapSurfaceSemantics.PatchDigest(a) != MapSurfaceSemantics.PatchDigest(b)));
+                 !after.Surfaces.Patches.TryGetValue(k, out var b) || before.Surfaces.PatchDigest(a) != after.Surfaces.PatchDigest(b)));
         if (resolve)
         {
             try
@@ -221,7 +221,7 @@ internal static class NativePlacementEffects
         foreach (var patch in surfaces.Patches.Values.Where(p => writes.Patches.Contains(p.Key) || writes.SurfaceIds.Contains(p.Key.SurfaceId)))
         {
             string key = MapEffectiveContext.Key(MapPrefabChildKind.Surface, patch.Key.SurfaceId);
-            if (otherSurfaces.Patches.TryGetValue(patch.Key, out var old) && MapSurfaceSemantics.PatchDigest(old) == MapSurfaceSemantics.PatchDigest(patch) &&
+            if (otherSurfaces.Patches.TryGetValue(patch.Key, out var old) && otherSurfaces.PatchDigest(old) == surfaces.PatchDigest(patch) &&
                 resources.Transforms.GetValueOrDefault(key) == other.Transforms.GetValueOrDefault(key)) continue;
             if (PatchRole(patch.Key.SurfaceId) == MapSurfaceRole.PaintOverride)
             {

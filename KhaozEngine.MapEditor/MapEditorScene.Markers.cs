@@ -124,6 +124,7 @@ public partial class MapEditorScene
         PropKindVisible = PropKindVisible,
         SpawnReadouts = () => MarkerReadouts,
         NativeRenderHost = _options.NativeRenderHost,
+        SessionLimits = _options.SessionLimits,
         NativeDocumentPath = _options.DocumentPath,
         NativeStyleId = _options.NativeStyleId,
         NativeObserver = _options.NativeObserver,

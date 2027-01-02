@@ -146,7 +146,7 @@ public sealed partial class MoveToRange
             if (_follower.ActivePath is { IsOnTheSameMap: false }) return Hold(RangeMoveStatus.Following);
             _wayBack = state with { PlannedAgain = true };
             if (IsStraightened) _straightener!.FallBackOnce();
-            _follower.Reset<TPlanning>();
+            _follower.PlanAnew<TPlanning>();
             return Counted(body, Hold(RangeMoveStatus.Following));
         }
 

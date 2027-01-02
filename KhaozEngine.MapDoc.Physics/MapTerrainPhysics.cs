@@ -161,7 +161,7 @@ public static class MapTerrainPhysics
                 if (!surfaces.TryGetValue(key.SurfaceId, out MapSurfaceRef? surface))
                     throw new MapDocumentException(MapDocumentRefusal.ReferenceMissing, $"terrain physics patch '{key}' has no declared surface")
                     { SurfaceId = key.SurfaceId, Patch = key };
-                if (surface.Role != MapSurfaceRole.PaintOverride)
+                if (surface.Role != MapSurfaceRole.PaintOverride && view.Meets(key))
                 {
                     using var patchPreparation = admission?.BeginPreparation();
                     owner = $"patch '{key}'";

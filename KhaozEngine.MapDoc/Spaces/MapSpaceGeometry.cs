@@ -46,7 +46,7 @@ internal static class MapSpaceGeometry
     {
         MapExactValue unit = frame.CellUnitMetres.Exact();
         MapExactValue z = frame.RowDirection == MapRowDirection.NegativeZ ? point.Z.Negate() : point.Z;
-        return (point.X.Divide(unit).Floor(), z.Divide(unit).Floor());
+        return (point.X.FloorOfQuotient(unit), z.FloorOfQuotient(unit));
     }
 
     internal static int? FootprintCell(MapScopedSurfaces view, MapSpaceFootprint footprint, MapExactXz point)

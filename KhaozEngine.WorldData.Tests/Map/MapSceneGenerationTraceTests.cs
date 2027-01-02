@@ -6,7 +6,9 @@ using System.Linq;
 using System.Text;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Assets;
+using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Scene;
+using KhaozEngine.Tests.MapDoc;
 using KhaozEngine.Tests.WorldData.MapScenes;
 using Xunit;
 
@@ -20,12 +22,16 @@ public sealed class MapSceneGenerationTraceTests
     public void Published_generation_matches_in_both_storage_forms()
     {
         var output = new StringBuilder();
-        // The map, its own building and a distant one name the door of the last map a roof.
-        foreach (string scene in new[] { "cave", "river", "rooms", "shore", "stacked", "roof-thrice" })
-        foreach (string form in scene == "roof-thrice" ? new[] { "whole" } : ["whole", "tiled"])
+        string? directory = Environment.GetEnvironmentVariable("KE_MAP_SCENE_GENERATION_UPDATE");
+        string groups = Path.Combine(directory ?? Fixture, "scene-roof-groups.json");
+        if (directory is not null) File.WriteAllText(groups, RoofGroups());
+        else Assert.Equal(File.ReadAllText(groups).ReplaceLineEndings("\n"), RoofGroups());
+        // The map, its own building and a distant one name the door of roof-thrice a roof.
+        foreach (string scene in new[] { "cave", "river", "rooms", "shore", "stacked", "roof-thrice", "roof-groups" })
+        foreach (string form in scene.StartsWith("roof-", StringComparison.Ordinal) ? new[] { "whole" } : ["whole", "tiled"])
         {
-            string folder = Path.Combine(Fixture, "maps", scene);
-            string file = scene == "roof-thrice" ? Path.Combine(Fixture, "placement-cell-roof-thrice.json") : Path.Combine(folder, "whole.json");
+            string folder = Path.Combine(Fixture, "maps", scene == "roof-groups" ? "rooms" : scene);
+            string file = scene switch { "roof-thrice" => Path.Combine(Fixture, "placement-cell-roof-thrice.json"), "roof-groups" => groups, _ => Path.Combine(folder, "whole.json") };
             using var source = form == "whole"
                 ? MapDocumentSource.FromDocument(MapDocumentFile.ReadTextContents(
                     File.ReadAllText(file), new(), "scene generation"))
@@ -42,10 +48,24 @@ public sealed class MapSceneGenerationTraceTests
                 Append(output, scene, form, name, value - 1, MapSceneSource.Capture(source, assets, choose(value - 1)));
             }
         }
-        if (Environment.GetEnvironmentVariable("KE_MAP_SCENE_GENERATION_UPDATE") is { } directory)
+        if (directory is not null)
             File.WriteAllText(Path.Combine(directory, "scene-generation.tsv"), output.ToString());
         else
             Assert.Equal(File.ReadAllText(Path.Combine(Fixture, "scene-generation.tsv")).ReplaceLineEndings("\n"), output.ToString());
+    }
+
+    /// <summary>Two houses and four rooms of the map itself, in one group with a link, one of rooms in the houses, one of rooms in the map and one without a room.</summary>
+    static string RoofGroups()
+    {
+        var document = MapDocumentFile.Load(Path.Combine(Fixture, "maps", "rooms", "whole.json"));
+        var linked = FarRoomFixtures.Add(document, "east/roof", 14, 17, 20, 23);
+        MapPrefabReference House(string room) => FarRoomFixtures.World(MapPrefabChildKind.Record, room);
+        document.BuildingIntent = new(1, linked.RoofLinks,
+        [
+            new("halls", [FarRoomFixtures.Room(14), FarRoomFixtures.Room(17)]), new("house-rooms", [House("east/lower"), House("west/lower")]),
+            new("open-halls", [FarRoomFixtures.Room(20), FarRoomFixtures.Room(23)]), new("without-rooms", []),
+        ], [], []) { Roofs = linked.Roofs, Storeys = linked.Storeys };
+        return MapDocumentFile.SaveText(document);
     }
 
     static IEnumerable<(string, long, Func<long, MapSceneLimits>)> Limits(MapSceneLimits basis, MapSceneWork work, int tiles)
@@ -71,11 +91,9 @@ public sealed class MapSceneGenerationTraceTests
         Row(output, "A", string.Join(',', source.RequiredAssetIds));
         foreach (var row in data.Metadata)
         {
-            var b = row.Bounds;
-            Row(output, "R", Key(row.Key), Number(row.StorageOwner.X), Number(row.StorageOwner.Z), row.Digest,
-                Number(BitConverter.DoubleToInt64Bits(b.MinX)), Number(BitConverter.DoubleToInt64Bits(b.MinY)),
-                Number(BitConverter.DoubleToInt64Bits(b.MinZ)), Number(BitConverter.DoubleToInt64Bits(b.MaxX)),
-                Number(BitConverter.DoubleToInt64Bits(b.MaxY)), Number(BitConverter.DoubleToInt64Bits(b.MaxZ)));
+            var box = row.Bounds is { } b ? new[] { b.MinX, b.MinY, b.MinZ, b.MaxX, b.MaxY, b.MaxZ }.Select(v => Number(BitConverter.DoubleToInt64Bits(v)))
+                : Enumerable.Repeat("-", 6);
+            Row(output, ["R", Key(row.Key), Number(row.StorageOwner.X), Number(row.StorageOwner.Z), row.Digest, .. box]);
         }
         foreach (var owner in data.Owners.Values.OrderBy(row => row.Id, StringComparer.Ordinal))
             Row(output, "O", owner.Id, string.Join(',', owner.Resources.Select(Key)), string.Join(',', data.Dependencies[owner.Id]));

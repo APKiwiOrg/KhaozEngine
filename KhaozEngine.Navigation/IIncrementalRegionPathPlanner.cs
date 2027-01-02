@@ -52,5 +52,5 @@ internal interface IIncrementalRegionPathPlanner : IRegionPathPlanner
     /// <exception cref="InvalidOperationException">The call overlaps another call into the same pool.</exception>
     /// <exception cref="ObjectDisposedException"><paramref name="workspaces"/> is disposed.</exception>
     PathPlanRequest BeginPath(Vector3 start, NavGoalRegion goal, float agentRadius, PathQueryBudget budget,
-        PathPlanWorkspaces? workspaces);
+        PathPlanWorkspaces? workspaces, PlanningTurn? turn = null);
 }

@@ -48,6 +48,8 @@ public sealed class MapNativeAcquisitionOwnershipTests
         foreach (var patch in captured.Patches.Values)
             expected += 4L * patch.Heights.Length + 8L * patch.Cells.Length + 8L * patch.Presence.Length +
                 8L * patch.Records.Capacity + patch.Records.OfType<MapSpaceFootprint>().Sum(f => 4L * f.SlotCells.Count);
+        // The list of the one record that counts in the common patch: the list, and room for three names and three lists.
+        expected += 128 + 3 * 32 + 3 * 56;
         Assert.Equal(expected, admission.RetainedBytes);
         Assert.Equal(0, admission.WorkspaceBytes);
         Assert.Equal(new long[] { 25_420, 38_132, 50_844 }, boundaries.Select(b => b.RetainedBytes));

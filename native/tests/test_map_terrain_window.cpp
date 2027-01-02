@@ -319,6 +319,28 @@ TEST_CASE("terrain stamps reuse an overlapping part and reflect dependent edits"
         CHECK(posed.parts[i].content_stamp == first.parts[i].content_stamp);
 }
 
+TEST_CASE("a patch beside the window gives its paint to the fade and is not drawn" *
+          doctest::test_suite("map_terrain_window")) {
+    const window_fixture data(0);
+    const auto draw = [&](std::span<const space_patch_read> reads) {
+        auto view = data.view();
+        view.reads = reads;
+        return accepted(mesh_terrain_window(accepted(prepare_terrain_window(view, {}))));
+    };
+    const auto whole = data.view().reads;
+    auto reads = std::vector(whole.begin(), whole.end());
+    REQUIRE(reads.size() == 2);
+    const auto both = draw(reads);
+    const auto alone = draw(std::span(reads).first(1));
+    reads.back().aside = true;
+    const auto beside = draw(reads);
+    REQUIRE(both.parts.size() == 2);
+    REQUIRE(alone.parts.size() == 1);
+    REQUIRE(beside.parts.size() == 1);
+    CHECK(beside.parts.front().content_stamp == both.parts.front().content_stamp);
+    CHECK(alone.parts.front().content_stamp != both.parts.front().content_stamp);
+}
+
 TEST_CASE("terrain part stamps include each mesh row and exact source field" *
           doctest::test_suite("map_terrain_window")) {
     const window_fixture fixture(0);

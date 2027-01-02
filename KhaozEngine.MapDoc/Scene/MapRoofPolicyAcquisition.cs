@@ -26,9 +26,8 @@ internal static class MapRoofPolicyAcquisition
         // Required geometry comes from the neutral dependency closure, including linked rooms, groups,
         // parent support and complete acquired patches. A window's physical coverage is never inherited.
         foreach (var key in cell.Witness.Required)
-            if (key.Kind is "Patch" or "Record" or "Surface" && cell.Source.Data.MetadataByKey.TryGetValue(key, out var metadata))
+            if (key.Kind is "Patch" or "Record" or "Surface" && cell.Source.Data.MetadataByKey.TryGetValue(key, out var metadata) && metadata.Bounds is { } b)
             {
-                var b = metadata.Bounds;
                 bounds = new(Math.Min(bounds.MinX, b.MinX), 0, Math.Min(bounds.MinZ, b.MinZ),
                     Math.Max(bounds.MaxX, b.MaxX), 0, Math.Max(bounds.MaxZ, b.MaxZ));
             }

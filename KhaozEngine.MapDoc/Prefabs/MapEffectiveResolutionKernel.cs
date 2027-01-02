@@ -23,6 +23,8 @@ internal sealed record MapEffectiveResolutionInput(IReadOnlyList<MapPlacement> P
 {
     /// <summary>Digests of the patch objects in <see cref="Surfaces"/>, only when the input's builder owns them alone.</summary>
     internal MapPatchDigests? PatchDigests { get; init; }
+    /// <summary>The records in <see cref="Surfaces"/> that count, when a scene has read some patches for one record. Without it all of them do.</summary>
+    internal MapHeldRecords? Held { get; init; }
     /// <summary>The roofs of the whole map for a scene that holds a part of it. A whole document answers for itself.</summary>
     internal Scene.MapSceneRoofs? MapRoofs { get; init; }
     internal static MapEffectiveResolutionInput FromDocument(MapDocument document, string rootDigest = "") => new(document.Placements,
@@ -221,9 +223,9 @@ internal static class MapEffectiveResolutionKernel
         var digestParts = captured.DigestParts;
         observer?.EnterStage("Sorts");
         children.Sort((a, b) => { int kind = a.Key.Kind.CompareTo(b.Key.Kind); return kind != 0 ? kind : StringComparer.Ordinal.Compare(a.Key.Key, b.Key.Key); });
-        var surfaces = MapEffectiveSupport.Install(assets, children, transforms);
+        var surfaces = MapEffectiveSupport.Install(assets, children, transforms, authored.Surfaces.Memory);
         foreach (var surface in nativeSource?.Surfaces ?? authored.Surfaces.Refs) surfaces.Refs.Add(surface);
-        var digests = new MapPatchDigests();
+        var digests = new MapPatchDigests(surfaces.Memory);
         foreach (var patch in authored.Surfaces.Patches)
         {
             MapSurfacePatch copy = patch.Value.Clone();
@@ -240,7 +242,7 @@ internal static class MapEffectiveResolutionKernel
         MapStoreyDoc[] Storeys() => (authored.BuildingIntent?.Storeys ?? []).Concat(children.OfType<MapPrefabStoreyChild>()
             .Select(c => new MapStoreyDoc(1, c.Key.Key, c.Name, storeyOwners.GetValueOrDefault(c.Key.Key)))).ToArray();
         var localWater = children.OfType<MapPrefabWaterChild>().Select(c => c.Value).ToArray();
-        var context = new MapEffectiveContext(surfaces, transforms, Digest(), Storeys(), localWater, digests);
+        var context = new MapEffectiveContext(surfaces, transforms, Digest(), Storeys(), localWater, digests, authored.Held);
         IMapSurfaceSource Source(MapEffectiveContext value) => nativeSource is null ? new MapEffectiveSurfaceSource(value) : new MapComposedSurfaceSource(value, nativeSource);
         var source = Source(context);
         var placements = MapEffectivePlacementPreparation.Resolve(children, assets, transforms, source, queryLimits,
@@ -256,7 +258,7 @@ internal static class MapEffectiveResolutionKernel
         {
             var previousContext = context;
             var previousSource = source;
-            context = new(surfaces, transforms, Digest(), Storeys(), localWater, digests);
+            context = new(surfaces, transforms, Digest(), Storeys(), localWater, digests, authored.Held);
             source = Source(context);
             previousContext.PreparationOwnership?.Dispose();
             MapEffectiveProductPreparation.SourceOwnership(previousSource)?.Dispose();
@@ -446,11 +448,11 @@ internal sealed class MapEffectiveResolutionProduct
         {
             var productPreparation = Scene.MapSceneAdmission.Current?.PreparationScope;
             using var paintPreparation = Scene.MapSceneAdmission.Current?.BeginPreparation();
-            var scope = MapScopedSurfaces.CompleteEffective(context, _queryLimits).Scope with
-            {
-                DiscoverySurfaces = context.Surfaces.Refs.Where(context.IsPartialPaint).Select(s => s.Id)
-                    .Concat(paintTargets).ToHashSet(StringComparer.Ordinal),
-            };
+            var paints = context.Surfaces.Refs.Where(context.IsPartialPaint).Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
+            // Paint changes nothing beside its own patches, and takes cells and heights alone from the ground under them.
+            var scope = MapScopedSurfaces.Over(context, context.Surfaces.Patches.Values.Where(p => paints.Contains(p.Key.SurfaceId)),
+                new(Primitives.WorldFrame.Origin, default, default, null, null, Enum.GetValues<MapSurfaceRole>(), null, _queryLimits))
+                with { DiscoverySurfaces = paints.Concat(paintTargets).ToHashSet(StringComparer.Ordinal), GroundAlone = true };
             var view = SurfaceSource is MapComposedSurfaceSource ? Acquire(scope) : MapScopedSurfaces.CompleteEffective(context, _queryLimits);
             foreach (string target in paintTargets)
             {

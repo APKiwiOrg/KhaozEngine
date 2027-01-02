@@ -91,8 +91,8 @@ class capture {
                 continue;
             ++count;
             count +=
-                static_cast<std::size_t>(std::ranges::count_if(row.payload->data().records, [](const auto& record) {
-                    return std::holds_alternative<wall_strip>(record.value);
+                static_cast<std::size_t>(std::ranges::count_if(row.payload->data().records, [&](const auto& record) {
+                    return std::holds_alternative<wall_strip>(record.value) && view_.holds(row, record.id);
                 }));
         }
         admission_.reserve(count * charge::vector);
@@ -245,8 +245,8 @@ class capture {
         for (const auto& read : view_.reads)
             if (present(read))
                 strip_count +=
-                    static_cast<std::size_t>(std::ranges::count_if(read.payload->data().records, [](const auto& row) {
-                        return std::holds_alternative<wall_strip>(row.value);
+                    static_cast<std::size_t>(std::ranges::count_if(read.payload->data().records, [&](const auto& row) {
+                        return std::holds_alternative<wall_strip>(row.value) && view_.holds(read, row.id);
                     }));
         if (strip_count == 0)
             return 0;
@@ -258,7 +258,7 @@ class capture {
         for (const auto& read : view_.reads)
             if (present(read))
                 for (const auto& row : read.payload->data().records)
-                    if (std::holds_alternative<wall_strip>(row.value))
+                    if (std::holds_alternative<wall_strip>(row.value) && view_.holds(read, row.id))
                         strips.push_back(&row);
         std::ranges::sort(strips, ordinal_less{}, &topology_record::id);
 
@@ -277,7 +277,8 @@ class capture {
             for (const auto& read : view_.reads)
                 if (present(read))
                     for (const auto& row : read.payload->data().records)
-                        if (const auto* chain = std::get_if<boundary_chain>(&row.value))
+                        if (const auto* chain = std::get_if<boundary_chain>(&row.value);
+                            chain && view_.holds(read, row.id))
                             for (auto& match :
                                  std::ranges::equal_range(chains, record_ref{row.id, read.key}, before, reference))
                                 match.chain = chain;

@@ -46,9 +46,14 @@ public sealed class GroundPiecesSlopeProgressTests(ITestOutputHelper output)
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    [InlineData(false, false)]
     [InlineData(true, false)]
-    public void ABodyHeldBeforeItsSlopeCanLeaveUntilItsTimeRunsOut(bool overPieces, bool letGo)
+    public void ABodyHeldBeforeItsSlopeCanLeaveUntilItsTimeRunsOut(bool overPieces, bool letGo) => HoldBeforeTheSlope(overPieces, letGo);
+
+    [Fact]
+    [Trait(WholeMapOnly.Reason, WholeMapOnly.NoTimeLimit)]
+    public void ABodyHeldBeforeItsSlopeOnAWholeMapHasNoTimeThatRunsOut() => HoldBeforeTheSlope(overPieces: false, letGo: false);
+
+    private void HoldBeforeTheSlope(bool overPieces, bool letGo)
     {
         using var scene = new PiecesSlope(cut: 6, oldBlockBytes: 0);
         Vector3 top = PiecesSlope.Above - new Vector3(0.05f, 0f, 0f);

@@ -128,7 +128,7 @@ internal static class MapTerrainMesh
         return (float)(weight * weight * (3 - 2 * weight));
     }
 
-    static bool IsFeather(MapPaintCoverage paint) => paint.Feather && paint.OverlayCovers &&
+    internal static bool IsFeather(MapPaintCoverage paint) => paint.Feather && paint.OverlayCovers &&
         paint.Overlay != 0 && paint.Underlay != 0 && paint.Underlay != paint.Overlay;
 
     static IEnumerable<MapExactTriangle> Triangles(MapTerrainPartition partition, MapFaceRole role)

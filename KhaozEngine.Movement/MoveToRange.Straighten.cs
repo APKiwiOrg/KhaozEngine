@@ -13,6 +13,6 @@ public sealed partial class MoveToRange
     {
         if (!IsStraightened) return;
         _straightener!.FallBackOnce();
-        _follower.Reset<TPlanning>();
+        _follower.PlanAnew<TPlanning>();
     }
 }

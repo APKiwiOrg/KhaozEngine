@@ -27,6 +27,43 @@ public sealed class NativeMapRoofTests
     }
 
     [Fact]
+    public void WalkingFromBareGroundToABuilding_OpensItsRoof()
+    {
+        using var fixture = NativePresentationFixtures.Create();
+        var building = NativePresentationFixtures.Scope;
+        var bare = building with
+        {
+            DrawBounds = building.DrawBounds with { MinX = 14, MaxX = 46 },
+            Surfaces = building.Surfaces with { LocalMin = new(14, -16), LocalMax = new(46, 16) }
+        };
+        var scheduler = new ResidencyScheduler();
+        using var residency = new MapRenderResidency(fixture.State(bare), new ResidencyDevice(), null, scheduler);
+        ResidencyFixture.Complete(residency, scheduler);
+        var plan = Assert.Single(residency.AcceptedPlans);
+        Assert.NotEmpty(plan.Scene.SurfaceView.Witness.Records);
+        Assert.Null(plan.RoofEvaluation);
+        Assert.Empty(ColourOfRoofs(plan, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => plan.Update(NativePresentationFixtures.Frame(mode: (MapRoofMode)99)));
+
+        residency.SetWindows([bare, building]);
+        ResidencyFixture.Complete(residency, scheduler);
+        Assert.Empty(ColourOfRoofs(residency.AcceptedPlans[0], 1));
+        plan = residency.AcceptedPlans[1];
+        Assert.Equal([("roof-a", true), ("roof-b", true)], ColourOfRoofs(plan, 6));
+        Assert.Equal([("roof-a", false), ("roof-b", true)], ColourOfRoofs(plan, 1));
+        Assert.Equal([("roof-a", true), ("roof-b", false)], ColourOfRoofs(plan, 9));
+
+        residency.SetWindows([bare]);
+        ResidencyFixture.Complete(residency, scheduler);
+        Assert.Null(Assert.Single(residency.AcceptedPlans).RoofEvaluation);
+
+        static (string, bool)[] ColourOfRoofs(MapRenderPlan plan, float observer) =>
+            NativePresentationFixtures.Draw(plan, NativePresentationFixtures.Frame(observer)).Draws
+                .Where(d => d.Resource.Key.Kind == MapRenderKind.Roof)
+                .Select(d => (d.Resource.Key.OwnerId, d.Channels.HasFlag(MapDrawChannels.Colour))).Distinct().Order().ToArray();
+    }
+
+    [Fact]
     public void PlanRoofBufferChargesTheSharedAdmissionBeforeAllocation()
     {
         using var fixture = NativePresentationFixtures.Create(); var state = fixture.State(NativePresentationFixtures.Scope);

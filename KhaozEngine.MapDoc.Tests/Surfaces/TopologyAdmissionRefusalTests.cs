@@ -197,7 +197,7 @@ public sealed class TopologyAdmissionRefusalTests
             new(Surface().Frame, new[] { new MapWaterRect(0, 0, 1, 1) }, []), 0, 1);
         for (int i = 0; i < count; i++) patch.Records.Add(prism with { Id = "prism" + i });
         var finding = Assert.Single(Findings(world));
-        Assert.Equal(MapDocumentRefusal.SpaceRoomOccupancyInvalid, finding.Reason);
+        Assert.Equal(count == 0 ? MapDocumentRefusal.SpacePrismPatchMismatch : MapDocumentRefusal.SpaceRoomOccupancyInvalid, finding.Reason);
         Assert.Equal("room", finding.SpaceId);
         Assert.Equal((long)count, finding.ActualCount);
         Assert.Equal(1L, finding.ExpectedCount);

@@ -126,10 +126,14 @@ public sealed class ScopedAcquisitionTests
         Assert.Equal(new[] { new MapPatchKey("half", 0, 0), new("third", 1, 0) }, s.Witness.Present.Select(p => p.Key).OrderBy(k => k));
     }
 
-    [Fact]
-    public void Acquire_BoundSlotBudgetRefusesBeforeReading()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Acquire_BoundSlotBudgetRefusesBeforeReading(bool smallestCells)
     {
-        MapScopedSurfaces s = ScopeFixtures.Acquire(MapDocumentSurfaceSource.Capture(AcquisitionBoundFixtures.MicroBound()), AcquisitionBoundFixtures.MicroScope);
+        var (doc, scope) = smallestCells ? (AcquisitionBoundFixtures.AdversarialUnits(), AcquisitionBoundFixtures.AdversarialScope)
+            : (AcquisitionBoundFixtures.MicroBound(), AcquisitionBoundFixtures.MicroScope);
+        MapScopedSurfaces s = ScopeFixtures.Acquire(MapDocumentSurfaceSource.Capture(doc), scope);
         Assert.Equal((MapAcquireStatus.CapacityExceeded, 0), (s.Status, s.Witness.Present.Count));
         Assert.Contains("bound slots", s.Detail);
         Assert.Empty(s.Witness.Records);
@@ -140,9 +144,9 @@ public sealed class ScopedAcquisitionTests
     }
 
     [Fact]
-    public void Acquire_UnrepresentableBoundRangeIsNotRepresentableNotCapacity()
+    public void Acquire_UnrepresentableFootprintCellIsNotRepresentableNotCapacity()
     {
-        MapScopedSurfaces s = ScopeFixtures.Acquire(MapDocumentSurfaceSource.Capture(AcquisitionBoundFixtures.AdversarialUnits()), AcquisitionBoundFixtures.AdversarialScope);
+        MapScopedSurfaces s = ScopeFixtures.Acquire(AcquisitionBoundFixtures.PastExactValues(), AcquisitionBoundFixtures.MicroScope);
         Assert.Equal((MapAcquireStatus.NotRepresentable, 0, false), (s.Status, s.Witness.Present.Count, s.ReadWitness.Complete));
         Assert.Contains("overflow", s.Detail);
         Assert.Empty(s.Witness.Records);

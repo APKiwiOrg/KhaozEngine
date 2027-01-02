@@ -46,7 +46,7 @@ public sealed class NativeCaptureDependencyTests
     public void LiteralClosure_DiscoversBothOffCameraCastersAndExcludesTheFarPlacement()
     {
         var request = CaptureDependencyFixtures.Request();
-        var lightBounds = request.Source.Data.Metadata.Single(m => m.Key.Id == "point-a").Bounds;
+        var lightBounds = request.Source.Data.Metadata.Single(m => m.Key.Id == "point-a").Bounds!.Value;
         var light = request.Source.Acquire(MapCaptureDependencies.Scope(request.Scope, lightBounds));
         Assert.True(light.Scene is not null, string.Join(" | ", light.Findings));
         var result = MapCaptureDependencies.Compute(request);

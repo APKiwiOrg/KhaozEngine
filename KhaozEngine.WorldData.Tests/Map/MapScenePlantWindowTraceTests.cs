@@ -90,6 +90,25 @@ public sealed class MapScenePlantWindowTraceTests
             Window(trace, yard.Generation, Windows[1], Roomy(), chunks: true);
             if (form == "whole") ChangedBuildings(trace, yard.Generation, Windows[1]);
         }
+        // What its ground names stands in a patch with records of ground that no window here reads.
+        foreach (string form in new[] { "whole", "tiled" })
+        {
+            using var ledge = Open("ledge", form);
+            Row(trace, "M", "ledge", form);
+            foreach (var window in new[] { Windows[1], (-4, -4, 70, 4) }) Window(trace, ledge.Generation, window, Roomy(), chunks: true);
+        }
+        foreach (var (name, record, window) in new[]
+        {
+            ("shore", FarRecord.ChainOfOtherGround, Windows[1]), ("yard", FarRecord.ChainOfOtherGround, Windows[1]),
+            ("shore", FarRecord.StripOfTwoWindows, (-2, -2, 100, 4)), ("shore", FarRecord.RingOverNoGround, (-2, -2, 100, 4)),
+            ("shore", FarRecord.LineBehindARow, (-2, -2, 250, 4)), ("shore", FarRecord.WallBehindHeights, (-2, -2, 100, 4)),
+        })
+        {
+            string json = MapScenesFarPatch.Text(name, record);
+            using var far = OpenText(name, json);
+            Row(trace, "M", name, "generated", json);
+            Window(trace, far.Generation, window, Roomy(), chunks: true);
+        }
         Damaged(trace);
         Save(trace);
     }

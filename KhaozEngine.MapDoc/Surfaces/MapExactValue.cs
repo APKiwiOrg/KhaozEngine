@@ -59,6 +59,22 @@ public readonly struct MapExactValue : IEquatable<MapExactValue>, IComparable<Ma
     public MapExactValue Negate() => Normalize(-(Int128)Numerator, Denominator);
     public long Floor() => Numerator / Denominator - (Numerator % Denominator < 0 ? 1 : 0);
     public long Ceiling() => Numerator / Denominator + (Numerator % Denominator > 0 ? 1 : 0);
+
+    /// <summary>The quotient rounded down. Only the whole number has to fit, and not the fraction that <see cref="Divide"/> gives.</summary>
+    internal long FloorOfQuotient(MapExactValue divisor) => WholeQuotient(divisor, upper: false);
+    /// <summary>The quotient rounded up.</summary>
+    internal long CeilingOfQuotient(MapExactValue divisor) => WholeQuotient(divisor, upper: true);
+
+    long WholeQuotient(MapExactValue divisor, bool upper)
+    {
+        Int128 numerator = (Int128)Numerator * divisor.Denominator, denominator = (Int128)Denominator * divisor.Numerator;
+        if (denominator == 0) throw new ArgumentException("denominator must not be zero");
+        if (denominator < 0) { numerator = -numerator; denominator = -denominator; }
+        (Int128 whole, Int128 rest) = Int128.DivRem(numerator, denominator);
+        if (upper ? rest > 0 : rest < 0) whole += upper ? 1 : -1;
+        return whole >= long.MinValue && whole <= long.MaxValue ? (long)whole : throw new MapExactOverflowException();
+    }
+
     public double ToDouble() => (double)Numerator / Denominator;
 
     /// <summary>Rounds once to binary32, nearest with ties to even, without a binary64 intermediate.</summary>

@@ -14,6 +14,62 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   window, also when it names nothing that is unavailable. It used to give a complete one. A membership question in such
   a window refuses, because a floor with a room may be missing. `MapMembershipResult.Finding` now also names the indoor
   span and the patch when a patch that was not read refused the question.
+- A window of a map no longer takes in buildings that it does not touch because of a roof link or a roof group. A link
+  in the map itself that names a group, as unpacking a building leaves it, reached over the whole map, and a group over
+  all ground between its rooms. A link stands at its roof now, and a group comes with its links and buildings. A point
+  beside all ground, near an unpacked building with a roof, now answers that nothing is there. Before, such a window
+  could answer that geometry is missing, because it held a room of that building without the ground around it. A tool
+  that counts what a window holds, such as its objects, reads or bytes, finds fewer there. A roof that such a building
+  names stays a roof in every window. **Breaking.** `MapSceneResourceMetadata.Bounds` can be null.
+- A window of a map no longer follows connected ground from patch to patch. It read every patch of a long row, and more
+  than eight in a row refused it with `MaxRecordDepth`. It takes in the patches that it lies over, what touches them and
+  what those records name. A patch that is read for one record gives that record, its heights and those of its other
+  records that lie over the window, also where a pose has moved them. The rest is not in the window, and the terrain
+  there is not drawn. Neither is the ground next to it that a scene holds only for the fade at a common edge. A view, an
+  editor view included, shows no ground of a patch that its window does not lie over, and `MapTerrainPhysics.Compile`
+  makes no collision there. A wall strip or an opening that takes its heights from another patch now brings that patch,
+  where the window refused before. Where only the lines of other walls lead to a wall on a moved floor, it comes as long
+  as that floor lies within one slot of 64 cells of the window. A wall or stairs that stand over the window but
+  over no ground at all come only when something else brings the patch that stores them. The release before showed such a
+  wall by luck, because it read more patches. What a window reads to find a wall counts toward its limits, so one that
+  just kept a limit before can be refused now. The digest of a window (`MapReadWitness.ScopedDigest`) and the dependency
+  digest of its plants change where it got smaller. The engine saves neither. **Breaking** for a tool that reads
+  records, drawn terrain or collision of patches outside of its window.
+- `MapQueryLimits.MaxPageReads` is 128 by default. It was 32. A window holds the ground just beside its border whole, so
+  it reads more, and over ground with a patch in every square the old default refused nearly every window. The checks
+  that follow from this limit, `MaxPageMetadataChecks` and `MaxPageRangeOperations`, grow with it. The digest of a window
+  with the default limits changes, and the engine saves none. A caller that wants the old limit names it.
+- A window over ground with a footprint in each patch and another floor beside it opens. It could be refused as
+  `Corrupt` with `ReferenceMissing`, although the map is right, because a scene did not ask for the neighbours of a
+  patch that it had read before for one record alone.
+- A window of a map that ends less than a cell before a patch of ground opens. It was refused as `Corrupt` with
+  `ReferenceMissing` when that patch named another floor, because the window finds the patch and the scene had not read
+  it. The same refusal met an object or marker that takes its height from the ground beside such a patch, and two
+  buildings that paint one floor with such a patch between them. Ground that starts less than a cell beside a window is
+  now always in it, also when nothing else brings that floor. So is a moved floor whose own cell numbers are very large,
+  which the rounding of these numbers could hide from a window beside it or over its edge.
+- A room whose floor and ceiling have cells of two sizes with many digits, such as 2147483647/2147483629 m, opens. Its
+  window was refused as `NotRepresentable`. So was a window with its border just beside a multiple of 128 metres, and a
+  question at a place there, where a floor has cells of such a size, 33333333/100000000 m for one. The cell of a place
+  needs only its whole number to fit now, and not the fraction that gives it. Water near rooms over more than 4,194,304
+  floor cells of such a size is refused with `MaxBoundCells` now. The last release compiled it, because its count never
+  ran there.
+- A window of a map that asks for some roles of ground alone, or cuts the height, gives each record together with what
+  it names. A room over the ceiling of a cave could come without its parent when only the footprint of the cave had
+  asked for that ceiling, and the answer still said that it was complete.
+- `MapReanchorRecords` moves a room to another patch together with its ring, the `MapPrismDomain` that bounds it. Such
+  a move was always refused with `ReferenceMissing`, because its ring and the rings of the rooms inside it kept naming
+  the old patch.
+- A room and its ring, the `MapPrismDomain` that bounds it, are stored in one patch, of the map or of a building. The
+  editors of the engine always store them so. An edit that would part them, a save, a building file and every window that
+  reads one of the two are refused with the new `MapDocumentRefusal.SpacePrismPatchMismatch`, which names the room and
+  both patches. A room with no ring at all gives this reason instead of `SpaceRoomOccupancyInvalid`. **Breaking** for
+  code that stores them apart, and for a tool that adds a room to a building file before its ring. Before, a window over
+  such a room said that its geometry is missing.
+- A scene window over a part of a placed building that stands beyond its floors, such as the walls of a porch, stairs at
+  an outside wall or the room of a shed, holds these records, so the walls are drawn and solid there. A window had them
+  only when it also lay over the ground that stores them. A wall or stairs that reach out of the box around the floors,
+  rooms, objects and lights of the building are still missed there, as in the last release (#2603).
 - A scene window of a map finds a water body at its transformed place, as it does with a light and a marker. A body
   that was moved with a building before unpacking was found at its old place, and a window at the new place missed it.
 - An object is a roof in every window of a map as soon as the map or any standing building names it. Before, a window
@@ -1620,6 +1676,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `LoadSkinnedMesh` or `CreateSkinnedMeshView`.
 - An external glTF image is named by the file its bytes come from. A name with a percent escape and a `..` could take
   the identity of another file, so a model could draw with the picture of a model loaded before it.
+- A `ChatBox` that stands at its last line stays there when its height changes. When it became lower, it showed older
+  lines.
 - Fixed `AutomationHost.Dispose` hanging on macOS 27.3 while its listener waited for a connection. The listener
   now accepts with a cancellable call that disposal cancels before it stops the listener. (Closes #2221)
 

@@ -273,3 +273,4 @@ WaterDomainSelfIntersects	270
 WaterDomainTriangulationFailed	271
 ToolPublicationDuringMutationUnsupported	272
 ToolMutationCandidateRequired	273
+SpacePrismPatchMismatch	274

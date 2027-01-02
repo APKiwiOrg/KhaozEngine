@@ -4976,8 +4976,31 @@ the files with `KE_MAP_SESSION_OUTPUT`.
 
 [Scoped acquisition](src/worlddata/map/scoped_acquisition.hpp) asks a pinned session to discover a
 window, then follows record references by depth, anchor and ordinal ID. Only an unread anchor
-charges the record depth and read allowances. It captures the surfaces used by geometry and follows
-paint targets iteratively. Footprint bounds preflight every fresh slot before any of their patches are
+charges the record depth and read allowances. [`window_expansion`](src/worlddata/map/window_expansion.hpp)
+chooses the records: a patch that the window meets gives all of them and asks what touches it, and any
+other patch gives only what the window needs. Such a patch is `space_patch_read::aside`. Its payload is
+whole, `map_effective_view::holds` tells which of its records count, and the terrain mesh takes its paint
+for the fade and none of its faces. A scene keeps the same list for each patch that no window held whole
+(`scene_native_patch::held`), and its views give only the records in it. All stored records keep their pose.
+
+Before a scene reads anything, [`scene_ground_search`](src/worlddata/map/scene_ground_search.hpp) asks the index of the
+scene for every patch that one of its windows will find, by the rule of the search that finds it: the main window, the
+two metres around each seat on the ground, and the windows of plants. `search_reach` says for one floor how far beside
+a window its search can find a patch, and the scene asks as far as its widest floor needs. So each patch that a view
+meets is whole. A view also asks for patches by their slots alone, on each moved support floor and on the floor and the
+ceiling of each footprint under it (`effective_bound_slots`). Their ground may lie beside the window, so
+[`scene_slots`](src/worlddata/map/scene_slots.hpp) asks for the same slots, also for the footprints of placed buildings
+that end at ground of the map (`scene_built_footprint`), and the scene reads the patches in them that it does not have
+yet. The opened map keeps the cells of these footprints. `footprint_bytes` counts them, and no limit refuses them,
+because the opened map of C# keeps none and opens as well. So from about 227 cells on C++ holds more for such a room
+than C# counts for it. A patch with a list is read again, as a whole, when any of its records lies over the scene
+(`scene_reach`). A view that meets a patch which its scene did not read whole is incomplete with
+`unloaded` (`acquisition_window::holds_whole`) and takes nothing from it. `window_expansion::whole` is the only way by
+which a patch becomes one that the window meets. The window over painted buildings asks for cells and heights alone
+(`acquisition_request::ground_alone`). A list of names is charged before it is made and stays charged in the inventory
+of the product that keeps it (`held_bytes`).
+
+The acquisition captures the surfaces used by geometry and follows paint targets iteratively. Footprint bounds preflight every fresh slot before any of their patches are
 read. Bound slots are visited by footprint ID, cell, lower then upper bound, and slot Z then X.
 An unposed footprint skips cells outside the exact touching range when every corner of its slot is
 representable. The remaining cells still pass the exact interior overlap test.
@@ -4996,11 +5019,14 @@ windows across six maps in both forms, including 108 membership queries through 
 **Effective windows**
 
 An [effective context](src/worlddata/map/effective_source_input.hpp) supplies authored surfaces,
-borrowed local patches, digests, record poses and storey owners. The generated source pins that
-context, indexes transformed patch and incident bounds, and refuses a present cell that collapses
-after freezing its turned corners. A generated payload consumes its authored record count only on
-its first read in a session. Incident lookup charges the same metadata inspections as a full
-traversal before querying the index.
+borrowed local patches, digests, record poses and storey owners. The generated source pins that context,
+indexes transformed patch and incident bounds, and refuses a present cell that collapses after freezing
+its turned corners. A generated payload consumes its authored record count only on its first read in a
+session. Incident lookup charges the same metadata inspections as a full traversal before querying the
+index. The index holds a wall by the box around both of its chains, and a link by the box around its
+owners, openings and portals. Without one of them the record is not in the index and comes only when its
+patch is read for another record. A wall that still has one chain stands where that one lies, and only a
+window there says what is missing.
 
 A composed source groups native descriptors by pose in encounter order and visits the generated
 source last. Each posed group uses an inverse-turned discovery rectangle with a freeze-quantum
@@ -5111,6 +5137,9 @@ verified collision or selection resource. The traversal checks counts against re
 uses a fixed 16-level compound stack and retains no vertices. Opaque resources give zero reach.
 Dependency visitation preserves declared order and repetitions. A light, marker or water body with an entry in
 `nativeResourceTransforms`, as an unpacked building leaves it, is found at its transformed place.
+A roof link is found at its roof. A roof group has no bounds as soon as a link or a building of one of
+its rooms can bring it in, and `scene_resource::bounds` is empty. Any other group is found at the patches
+of its rooms, or everywhere when it has none.
 
 The scene scan accounts for rows, total and per-resource memberships, scanned bytes and metadata
 bytes in the managed order. Surface metadata reads only directory and index pages. Stored pages
@@ -5850,7 +5879,8 @@ lowest cell first, which gives the first face in key order. Each batch computes 
 use the coordinate directly, including a shift and mask for a power-of-two denominator. The first-face, cell, and
 parent queries share one evaluator. It uses the same integer areas for containment and height when dyadic coordinates and a common height scale pass
 the 126-bit bound before multiplication. Otherwise it uses the interval predicate and wide height arithmetic.
-A height is exact and only its reduced value has to fit 64-bit parts. Affine sides and exact values also use
+A height is exact and only its reduced value has to fit 64-bit parts. The cell under a place and the cells of a window need
+only their whole numbers to fit, and not the fraction that gives them. Affine sides and exact values also use
 bounded arithmetic for inline coefficients when their operand lengths prove the sums fit.
 Split-parent faces whose centres have non-dyadic horizontal coordinates use the wide evaluator. `map/ground_legacy.hpp` keeps the float recipes of the old tile ground and
 of the foliage support grid. Turned and scaled surfaces are not covered.
@@ -8919,6 +8949,12 @@ wrong library can no longer be compared. A Linux comparison can then take anothe
 Linux reuse again. The Mac requires a successful clean comparison with a partner. The issue also holds reuse off until
 someone closes it.
 
+Let the pull request that repairs the cause close the switch issue (`Closes #<number>`). Reuse then comes back by itself
+with the first green library run after the landing, and every day that the issue stays open longer costs each pull
+request the full build. If the difference needs no repair, close it by hand with the reason. No job closes it, because a
+green comparison does not show that the cause is gone. With reuse off both sides were compiled from nothing, so they are
+equal even while the cache would still serve a wrong object.
+
 The first and the last need no write right and do not wait for the job of `native-library.yml`. The switch issue is a
 record and a message. Only the trimming and that message depend on that job, so they come with the next Product CI
 run that ends.
@@ -9035,7 +9071,8 @@ The required GPU roster is independent of CTest registration. Both ABI and drive
 must contain cases, and their filters are case-sensitive. Driver-free jobs require the `gpu.Abi.` cases,
 and the staged Vulkan job requires the `gpu.Device.` and `gpu.Wait.` cases. The macOS native suite also
 requires every case in `gpu-metal.txt`, and with a window server the Cocoa cases named in
-`check-required-tests.py`. A tooling test fails when CMake registers a GPU case that these lists lack.
+`check-required-tests.py`. That script also names the physics cases of Linux and macOS alone. A tooling test fails when
+CMake registers a case of any domain that no list names, or a list names one that CMake does not register.
 When `render` is selected, driver-free jobs require every `render.Abi.` and `render.Cpu.` case in
 `render.txt`, and the staged and sanitized Vulkan driver jobs require every `render.Device.` case. A
 tooling test fails when CMake registers a render case that the list lacks. The managed GPU candidate job

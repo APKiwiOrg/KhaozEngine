@@ -38,7 +38,7 @@ public sealed class NativeCaptureProbeOwnershipTests
         var diagnostics = admission.ObserveAcquisition();
         using (admission.Enter())
         {
-            var bounds = state.Source.Data.Metadata.Single(m => m.Key.Id == "probe-0").Bounds;
+            var bounds = state.Source.Data.Metadata.Single(m => m.Key.Id == "probe-0").Bounds!.Value;
             var probe = MapSceneAcquisition.Run(state.Source, MapCaptureDependencies.Scope(scope, bounds), admission);
             Assert.NotNull(probe.Scene);
             using var receipt = probe.Scene.PreparationOwnership!;

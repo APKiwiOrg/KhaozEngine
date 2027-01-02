@@ -2,6 +2,7 @@
 
 #include "map_text.hpp"
 #include "refusal_error.hpp"
+#include "scene_generation.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -80,8 +81,9 @@ void scene_owners::add_native(scene_dependency_key name, map_tile_coord storage,
     encounter.push_back(owned);
 }
 
-void scene_owners::add_owned(scene_owner& owner, std::string_view id, scene_dependency_key name, scene_box bounds,
-                             std::span<const scene_dependency_key> dependencies, std::string digest) {
+void scene_owners::add_owned(scene_owner& owner, std::string_view id, scene_dependency_key name,
+                             std::optional<scene_box> bounds, std::span<const scene_dependency_key> dependencies,
+                             std::string digest) {
     const auto owned = key(name);
     if (rows.contains(owned))
         reject(refusal(refusal_reason::identity_duplicate).owner_id(id).entity_id(name.id).child_kind(name.kind));
@@ -94,14 +96,14 @@ void scene_owners::add_owned(scene_owner& owner, std::string_view id, scene_depe
     owner.resources.push_back(owned);
 }
 
-void scene_owners::complete_edges() {
+void scene_owners::complete_edges(const record_places& records) {
     std::set<std::pair<std::string_view, std::string_view>> seen;
     const auto add_edge = [&](std::string_view from, std::string_view to) {
         if (seen.emplace(from, to).second)
             owners.find(from)->second.owner_edges.push_back(to);
     };
     for (const auto key : encounter) {
-        const auto& row = rows.find(key)->second;
+        auto& row = rows.find(key)->second;
         const auto origin = row.owner;
         if (!origin)
             continue;
@@ -113,22 +115,40 @@ void scene_owners::complete_edges() {
             const auto destination = target->second.owner;
             if (!destination)
                 continue;
+            // Rooms and links bring a group in, so it needs no place, and none that spans the ground between its rooms.
+            if (key.kind == "RoofGroup")
+                row.bounds.reset();
+            if (dependency.kind == "RoofGroup")
+                target->second.bounds.reset();
             add_edge(*origin, *destination);
             if (key.kind == "RoofLink" || key.kind == "RoofGroup" || key.kind == "Light" ||
                 (key.kind == "Surface" && (source.instance || !source.attachments.empty())))
                 add_edge(*destination, *origin);
         }
     }
+    const auto native_rooms = [&](const scene_resource& group) {
+        std::optional<scene_box> place;
+        for (const auto dependency : group.dependencies) {
+            const auto record = records.find(dependency.id);
+            if (dependency.kind != "Record" || record == records.end())
+                continue;
+            const auto id = scene_patch_id(record->second);
+            if (const auto& patch = rows.find({"Patch", id})->second.bounds; patch)
+                place = place ? scene_union(*place, *patch) : *patch;
+        }
+        return place;
+    };
     for (const auto key : encounter) {
-        if (key.kind != "RoofLink" && key.kind != "RoofGroup" && key.kind != "Storey")
-            continue;
         auto& row = rows.find(key)->second;
-        std::optional<scene_box> bounds;
-        for (const auto dependency : row.dependencies)
-            if (const auto found = rows.find(dependency); found != rows.end())
-                bounds = bounds ? scene_union(*bounds, found->second.bounds) : found->second.bounds;
-        if (bounds)
-            row.bounds = *bounds;
+        if (key.kind == "RoofLink") {
+            const auto roof = std::ranges::find(row.dependencies, "Placement", &scene_dependency_key::kind);
+            if (const auto placed = roof == row.dependencies.end() ? rows.end() : rows.find(*roof);
+                placed != rows.end())
+                row.bounds = placed->second.bounds;
+        } else if (key.kind == "RoofGroup" && row.bounds) {
+            if (const auto place = native_rooms(row); place)
+                row.bounds = place;
+        }
     }
 }
 

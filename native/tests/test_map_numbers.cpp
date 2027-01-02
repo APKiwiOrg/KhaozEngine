@@ -8,10 +8,13 @@
 #include <array>
 #include <cstdlib>
 #include <fstream>
+#include <limits>
 #include <memory>
+#include <optional>
 #include <ostream>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace map_number_tests;
@@ -195,6 +198,58 @@ TEST_CASE("integer division agrees with the bitwise reference at word boundaries
             int128_detail::divide_normalized<int128_detail::divide_word_portable>(item.dividend, item.divisor);
         CHECK(general.quotient == expected.quotient);
         CHECK(general.remainder == expected.remainder);
+    }
+}
+
+TEST_CASE("a quotient rounds to a whole cell although its fraction is too long" * doctest::test_suite("map_numbers")) {
+    constexpr auto lowest = std::numeric_limits<std::int64_t>::min(),
+                   highest = std::numeric_limits<std::int64_t>::max();
+    const auto value = [](std::int64_t numerator, std::int64_t denominator) {
+        exact_value made;
+        REQUIRE(exact_value::make(numerator, denominator, made) == exact_status::ok);
+        return made;
+    };
+    const auto whole = [](exact_status status, std::int64_t cell) {
+        return status == exact_status::ok ? std::optional(cell) : std::nullopt;
+    };
+    const auto cells = [&](exact_value edge, exact_value unit) {
+        std::int64_t low{}, high{};
+        const auto down = edge.floor_of_quotient(unit, low), up = edge.ceiling_of_quotient(unit, high);
+        return std::pair(whole(down, low), whole(up, high));
+    };
+    for (const auto& [edge, unit] : {
+             std::pair{value(7, 2), value(1, 3)},
+             std::pair{value(-7, 2), value(1, 3)},
+             std::pair{value(5, 2), value(1, 4)},
+             std::pair{value(-5, 2), value(1, 4)},
+             std::pair{value(7, 2), value(-1, 3)},
+             std::pair{exact_value{}, value(1, 3)},
+             std::pair{value(highest, 3), value(1, 3)},
+             std::pair{value(lowest, 1), value(1, 1)},
+         }) {
+        exact_value quotient;
+        REQUIRE(edge.divide_by(unit, quotient) == exact_status::ok);
+        CHECK(cells(edge, unit) == std::pair(std::optional(quotient.floor()), std::optional(quotient.ceiling())));
+    }
+    struct too_long {
+        exact_value edge, unit;
+        std::optional<std::int64_t> floor, ceiling;
+    };
+    for (const auto& [edge, unit, floor, ceiling] : {
+             too_long{value(1125899895583625, 8796093022208), value(33333333, 100000000), 384, 385},
+             too_long{value(70368745585039, 549755813888), value(50000001, 100000000), 256, 257},
+             too_long{value(123145289996381, 137438953472), value(3333333, 10000000), 2687, 2688},
+             too_long{value(-164926760659075, 8589934592), value(10000001, 10000000), -19201, -19200},
+             too_long{value(1688849861671311, 4398046511104), value(1, 200000000), 76800000064, 76800000065},
+             too_long{value(1537210933678958120, 19257), value(3, 346630), highest - 1, highest},
+             too_long{value(922323419147753059, 6691), value(1, 66911), highest, std::nullopt},
+             too_long{value(-789257777549471, 8), value(2907, 271772729), lowest, lowest + 1},
+             too_long{value(-288226322198804771, 6348), value(7, 1421972), std::nullopt, lowest},
+         }) {
+        CAPTURE(edge.numerator());
+        exact_value quotient;
+        CHECK(edge.divide_by(unit, quotient) == exact_status::overflow);
+        CHECK(cells(edge, unit) == std::pair(floor, ceiling));
     }
 }
 

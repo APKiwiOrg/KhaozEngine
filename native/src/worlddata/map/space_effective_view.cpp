@@ -78,6 +78,13 @@ int compare_record_ref(record_ref a, record_ref b) noexcept {
     return anchors == 0 ? ordinal_compare(a.id, b.id) : anchors;
 }
 
+bool map_effective_view::holds(const space_patch_read& read, std::string_view record_id) const noexcept {
+    return !read.aside ||
+           std::ranges::binary_search(
+               records, record_ref{record_id, read.key},
+               [](record_ref a, record_ref b) { return compare_record_ref(a, b) < 0; }, &space_record_read::reference);
+}
+
 space_lookup_record map_effective_view::record(record_ref reference) const noexcept {
     if (record_index) {
         const auto found = std::ranges::lower_bound(
@@ -92,12 +99,13 @@ space_lookup_record map_effective_view::record(record_ref reference) const noexc
     if (found->payload == nullptr)
         return {found->status == surface_patch_status::present ? surface_patch_status::missing : found->status,
                 nullptr};
-    if (record_index)
+    if (record_index && !found->aside)
         return {surface_patch_status::missing, nullptr};
     const auto records_in_patch = found->payload->data().records;
     const auto record = std::ranges::find(records_in_patch, reference.id, &topology_record::id);
     if (record != records_in_patch.end())
-        return {found->status, &*record};
+        return holds(*found, reference.id) ? space_lookup_record{found->status, &*record}
+                                           : space_lookup_record{surface_patch_status::unloaded, nullptr};
     return {surface_patch_status::missing, nullptr};
 }
 

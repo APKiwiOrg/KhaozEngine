@@ -6,6 +6,7 @@
 #include "prefab_materialization.hpp"
 #include "prefab_reuse.hpp"
 #include "refusal_error.hpp"
+#include "room_rings.hpp"
 #include "water_block.hpp"
 
 #include <set>
@@ -64,7 +65,7 @@ void require_roofs(const prefab_asset& asset, const prefab_definition_index& def
 std::optional<prefab_child_refusal> validate_asset(const prefab_asset& asset, const verified_assets* assets,
                                                    std::span<const prefab_local_materialization> suppressed,
                                                    bool checked_structure, std::int64_t maximum_implicit_children,
-                                                   const prefab_reuse* reuse = nullptr) noexcept {
+                                                   const prefab_reuse* reuse = nullptr, bool history = false) noexcept {
     try {
         if (asset.payload_version != 1)
             return refusal(reason::schema_payload_version_unsupported)
@@ -114,6 +115,10 @@ std::optional<prefab_child_refusal> validate_asset(const prefab_asset& asset, co
                 return std::move(*error);
         }
         if (!checked_structure) {
+            if (!history) {
+                if (auto parted = parted_room_ring(asset.children))
+                    return std::move(*parted);
+            }
             require_roofs(asset, definitions);
             if (auto error = validate_materialization_structure(asset, reuse))
                 return std::move(*error);
@@ -142,13 +147,13 @@ validate_prefab_asset(const prefab_asset& asset, const verified_assets* assets,
 std::optional<prefab_child_refusal>
 validate_prefab_asset(const prefab_asset& asset, const verified_assets* assets,
                       std::optional<std::span<const prefab_local_materialization>> suppressed,
-                      const prefab_reuse* reuse) noexcept {
+                      const prefab_reuse* reuse, bool history) noexcept {
     if (assets && assets->owns(asset) &&
         (!suppressed || (suppressed->size() == asset.materialized_attachments.size() &&
                          (suppressed->empty() || suppressed->data() == asset.materialized_attachments.data()))))
         return {};
     return validate_asset(asset, assets, suppressed.value_or(asset.materialized_attachments), false,
-                          prefab_wire::limits{}.children, reuse);
+                          prefab_wire::limits{}.children, reuse, history);
 }
 
 std::optional<prefab_child_refusal>

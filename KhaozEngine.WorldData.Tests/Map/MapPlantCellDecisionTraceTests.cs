@@ -238,7 +238,7 @@ public sealed class MapPlantCellDecisionTraceTests
         }
         if (scene is "touching-room" or "touching-ring" or "indoor-span" or "posed-room-clear")
         {
-            patch.Records.Add(new MapSpaceDoc(Room.Id, MapSpaceKind.Room, Outside, null, [], [], [], []));
+            patch.Records.Add(new MapSpaceDoc(Room.Id, scene == "indoor-span" ? MapSpaceKind.Cave : MapSpaceKind.Room, Outside, null, [], [], [], []));
             if (scene is "touching-room" or "posed-room-clear")
                 patch.Records.Add(new MapPrismDomain("prism", 1, Room, Outside, "instance", "storey", new(Frame, [new(6, 5, 7, 6)], []), 0f, 2f));
             if (scene == "touching-ring")

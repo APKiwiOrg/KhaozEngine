@@ -32,13 +32,14 @@ hold the same kind of text.
 - `theme.json` is the theme of the first cases. Their rows do not change.
 - `detail.json` extends it. Every number, side, colour and state in it
   differs from its neighbours, so that a wrong one shows.
+- `nearer.json` stands in front of `detail.json`. It has a picture file with
+  the same name, and an icon font with a letter above the first 65,536.
 - `naked.json` gives no pad, no gap, no smallest size and no icons.
   `tiny.json` is the same theme with half a unit for each of them.
 
-Rows of the last three themes leave out every field whose bits are all
+Rows of all themes but the first leave out every field whose bits are all
 zero. `DetailWithoutTheme` has no theme at all. There each widget draws
-itself, and the record keeps only the number of sprites in each draw and the
-first 16 digits of the SHA-256 of their corners.
+itself, and the record holds its sprites.
 
 `ThemeParts` holds what no row shows: answers of the reader for changed
 files, places on the pages of an atlas, steps of motions, the log and the
@@ -46,7 +47,11 @@ frames of a window theme, and its end. Its cases named `shared code` hold
 what the drawing code outside the styles answers for many boxes, counts and
 texts. `DetailShared` shows the widgets where this code meets its limits, such
 as words that fill the centre of a ring or a chat that is resized at its last
-line.
+line. `DetailMemory` shows what widgets remember from one frame to the next, such
+as a slot that fades while its bag scrolls.
+
+`ThemeNames.txt.br` lists the styles, texts and icons that each widget asks
+for and that `naked.json` does not know. A developer reads them in the log.
 
 ## Sprites and uploads
 
@@ -58,10 +63,9 @@ corners of one sprite in the order of the vertices: `places`, `uvs`,
 they are equal. An `upload` line gives the form of a texture, the region and
 the SHA-256 of the bytes that went to the device.
 
-Without a theme a row gives only the number of sprites and a sum of their
-corners. The ring without a theme takes the corners of its plain sprites
-from `MathF.Cos` and `MathF.Sin`, which each system rounds in its own way, so
-`without-places-sha256` leaves these places out.
+The ring without a theme takes the corners of its plain sprites from
+`MathF.Cos` and `MathF.Sin`, which each system rounds in its own way. Their
+lines leave out `places` and nothing else.
 
 ## Pictures and fonts
 
@@ -72,6 +76,6 @@ its page and image dimensions, all frame rectangles, the allocated margins,
 and a SHA-256 of each RGBA page. The first frame of each of the three small
 pictures includes the full RGBA bytes as hexadecimal text.
 
-The widget fixtures use invariant culture and pin the displayed chat time
+All tests of the record use the invariant culture, which `RecordTest` sets, and pin the displayed chat time
 to noon in the host's time zone. The screen keys represent 1 at 1920×1080,
 4/3 at 2560×1440, 2 at 3840×2160, and compact sizing at 1280×720.

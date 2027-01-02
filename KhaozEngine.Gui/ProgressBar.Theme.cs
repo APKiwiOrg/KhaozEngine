@@ -80,7 +80,7 @@ public sealed partial class ProgressBar
         Rect inner = ownInsets ? InnerBounds : paint.HasPicture(fill) ? Bounds : track.Content;
         Rect active = FillRectFor(inner, Fraction);
         Vector4? tint = WidgetPaint.CallerColor(FillColor, _defaultFill);
-        float loss = TrailingValue(paint.Milliseconds, paint.ChangeMilliseconds("bar.loss"));
+        float loss = TrailingValue(paint.Milliseconds, FollowLoss ? paint.ChangeMilliseconds("bar.loss") : 0);
         if (loss > Fraction)
             paint.ClippedFill(inner, LossBounds(inner, active, loss), "bar.loss", StyleState.Rest, ref _themeLoss, Opacity);
         if (SegmentCount <= 1)

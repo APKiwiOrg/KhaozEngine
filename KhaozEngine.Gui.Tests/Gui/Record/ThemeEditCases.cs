@@ -76,7 +76,8 @@ internal static class ThemeEditCases
         }
         catch (ThemeRefusedException error)
         {
-            return string.Join('|', error.Reason, error.File, error.Part, error.Name, error.State, error.Field, error.Value, error.Limit, error.Minimum, error.Maximum, error.Found);
+            object?[] values = [error.Reason, error.File, error.Part, error.Name, error.State, error.Field, error.Value, error.Limit, error.Minimum, error.Maximum, error.Found];
+            return string.Join('|', values.Select(value => Convert.ToString(value, CultureInfo.InvariantCulture)));
         }
     }
 

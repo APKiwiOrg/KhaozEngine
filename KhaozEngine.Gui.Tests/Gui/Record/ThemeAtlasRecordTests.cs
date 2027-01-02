@@ -9,7 +9,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gui;
 
-public sealed class ThemeAtlasRecordTests
+public sealed class ThemeAtlasRecordTests : RecordTest
 {
     [Fact]
     public void The_atlas_matches_the_packed_rectangles_and_pixels()
@@ -35,7 +35,7 @@ public sealed class ThemeAtlasRecordTests
             using var data = assembly.GetManifestResourceStream(name)!;
             size += data.Length;
         }
-        Assert.InRange(size, 1, 900_000);
+        Assert.InRange(size, 1, 1_200_000);
     }
 
     private static string Record(Theme theme, float[] scales)

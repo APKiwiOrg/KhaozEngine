@@ -12,7 +12,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gui;
 
-public sealed class ThemeReaderRecordTests
+public sealed class ThemeReaderRecordTests : RecordTest
 {
     private static readonly RecordLines Lines = new("theme-reader-record-v1", "theme-reader-dictionary-v1");
 

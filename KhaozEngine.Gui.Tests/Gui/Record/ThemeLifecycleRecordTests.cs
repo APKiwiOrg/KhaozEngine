@@ -17,7 +17,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gui;
 
-public sealed class ThemeLifecycleRecordTests
+public sealed class ThemeLifecycleRecordTests : RecordTest
 {
     private static readonly Rect Bounds = new(20, 21, 220, 87);
 
@@ -26,6 +26,7 @@ public sealed class ThemeLifecycleRecordTests
     {
         var output = new StringBuilder("canvas-lifecycle-v1\n");
         RecordReload(output);
+        RecordFontReload(output);
         RecordQueuedScale(output);
         RecordUnthemed(output);
         string clean = RecordAfterFailure(null).Rows;
@@ -109,6 +110,30 @@ public sealed class ThemeLifecycleRecordTests
             try { pending.GetAwaiter().GetResult(); }
             catch (ThemeRefusedException) { }
         }
+    }
+
+    private static void RecordFontReload(StringBuilder output)
+    {
+        using var fixture = new CanvasRecordFixture();
+        using var scene = new CanvasRecordScene(fixture, 0, development: true);
+        SpriteFont font = scene.FontOf("text");
+        var area = new TextArea(new(20, 100, 120, 60), font, font);
+        area.SetText("words that wrap in the box");
+        scene.Record(new("another-font-file", 0, WidgetState.Rest), output, s =>
+        {
+            void Draw(double time) => s.At(time, () =>
+            {
+                ThemeDraw.Text(s.Batch, Bounds, "text", LocalizedText.Raw("Gate"));
+                area.Draw(s.Batch, s.White);
+                new Label(Bounds, LocalizedText.Raw("Forge"), font).Draw(s.Batch);
+                s.Note("width", RecordBits.Float(font.Measure("Forge").X));
+            });
+            Draw(0);
+            fixture.Theme.WriteFile("primary.ttf", MappedFont.Shifted());
+            s.Before(1000, () => { });
+            s.Theme.PendingPreparation?.GetAwaiter().GetResult();
+            Draw(1010);
+        });
     }
 
     private static void RecordQueuedScale(StringBuilder output)

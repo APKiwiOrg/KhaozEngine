@@ -69,10 +69,14 @@ internal sealed class CanvasRecordScene : IDisposable
         _rig.CommandList.SetFramebuffer(_target);
         if (theme is null)
         {
-            _record = new(null!);
+            var plain = new CanvasRecordNames(null);
+            plain.Register(NativeCanvas.Token(White.Handle), "fixture:white");
+            plain.Register(NativeCanvas.Token(Gear.Handle), "fixture:gear");
+            plain.Register(NativeCanvas.Token(_rig.Font.Atlas.Handle), "fixture:font");
+            _record = new(plain);
             _rig.CommandList.SpriteDraw = call =>
             {
-                if (_output is { } output) SpriteRecord.Sum(output, call, places: !SystemCurves || !call.Textures.Resources.Contains(White.Handle));
+                if (_output is { } output) SpriteRecord.Draw(output, plain, call, places: !SystemCurves || !call.Textures.Resources.Contains(White.Handle));
             };
             return;
         }

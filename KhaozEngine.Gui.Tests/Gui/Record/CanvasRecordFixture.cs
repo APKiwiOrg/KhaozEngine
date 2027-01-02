@@ -49,6 +49,18 @@ internal sealed class CanvasRecordFixture : IDisposable
             Save(name, PngWriter.Encode([.. Enumerable.Repeat(color, width).SelectMany(pixel => pixel)], width, 1), Detail);
     }
 
+    internal const string Nearer = "nearer";
+
+    /// <summary>Adds a theme in front of the detail theme, which has files of its own with the same names.</summary>
+    internal CanvasRecordFixture WithNearer()
+    {
+        Theme.Offer(Nearer);
+        CopyTheme("nearer.json", Nearer);
+        Theme.WriteFile("signs.ttf", MappedFont.FarLetter(), Nearer);
+        Picture("stamp", 30, 20, 15, Nearer, keep: false);
+        return this;
+    }
+
     internal const string Naked = "naked";
 
     /// <summary>Adds the theme that gives no pad, no smallest size, no gap and no icons.</summary>
@@ -86,7 +98,7 @@ internal sealed class CanvasRecordFixture : IDisposable
     internal static Stream Open(string name) => Assembly.GetExecutingAssembly().GetManifestResourceStream(ResourceRoot + name)
         ?? throw new FileNotFoundException("Canvas record fixture is missing.", name);
 
-    private void Picture(string name, int width, int height, int seed, string theme = ThemeFixture.Main)
+    private void Picture(string name, int width, int height, int seed, string theme = ThemeFixture.Main, bool keep = true)
     {
         var rgba = new byte[width * height * 4];
         for (int y = 0; y < height; y++)
@@ -98,13 +110,13 @@ internal sealed class CanvasRecordFixture : IDisposable
             rgba[at + 2] = (byte)(25 + ((x + y) * 11 + seed * 61) % 210);
             rgba[at + 3] = (byte)((x + 2 * y + seed) % 4 * 85);
         }
-        Save(name, PngWriter.Encode(rgba, width, height), theme);
+        Save(name, PngWriter.Encode(rgba, width, height), theme, keep);
     }
 
-    private void Save(string name, byte[] picture, string theme)
+    private void Save(string name, byte[] picture, string theme, bool keep = true)
     {
         Theme.WriteFile(name + ".png", picture, theme);
-        if (Environment.GetEnvironmentVariable(RecordGolden.Renew) is { Length: > 0 } folder)
+        if (keep && Environment.GetEnvironmentVariable(RecordGolden.Renew) is { Length: > 0 } folder)
         {
             Directory.CreateDirectory(folder);
             File.WriteAllBytes(Path.Combine(folder, name + ".png"), picture);

@@ -228,7 +228,7 @@ internal static class DetailHolderCases
         FrameChrome.DrawClose(s.Batch, s.White, new(700, 200, 12, 47), false);
     });
 
-    private sealed class DetailWindow(Rect bounds, string style, Action<SpriteBatch> draw, bool closes = true) : IStackWindow
+    internal sealed class DetailWindow(Rect bounds, string style, Action<SpriteBatch> draw, bool closes = true) : IStackWindow
     {
         public Rect Bounds { get; set; } = bounds;
         public bool IsOpen { get; set; } = true;

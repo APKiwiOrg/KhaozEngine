@@ -7,7 +7,7 @@ using Xunit;
 namespace KhaozEngine.Tests.Gui;
 
 /// <summary>Records the parts of a theme that no row shows: files, pages, names, fonts and their end.</summary>
-public sealed class ThemePartRecordTests
+public sealed class ThemePartRecordTests : RecordTest
 {
     private static readonly RecordLines Lines = new("theme-part-record-v1", "theme-part-dictionary-v1");
 

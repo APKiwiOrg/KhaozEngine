@@ -16,7 +16,7 @@ internal static class SpriteRecord
     private static readonly (string Name, int Start, int Count, bool Always)[] Fields =
         [("places", 0, 2, true), ("uvs", 2, 2, true), ("colors", 4, 4, true), ("locals", 8, 2, false), ("shape", 10, 4, false), ("mode", 14, 2, false)];
 
-    internal static void Draw(StringBuilder output, CanvasRecordNames names, in TreeViewDrawRig.SpriteCall call)
+    internal static void Draw(StringBuilder output, CanvasRecordNames names, in TreeViewDrawRig.SpriteCall call, bool places = true)
     {
         output.Append("sprite-draw\nsprite-pass\tblend=").Append(Blend(call.Pipeline.Blend));
         foreach (IGpuBindableResource resource in call.Textures.Resources)
@@ -34,19 +34,10 @@ internal static class SpriteRecord
 
         ReadOnlySpan<float> vertices = call.Vertices.Floats(call.Start * VertexFloats * sizeof(float), (int)call.Count * VertexFloats);
         for (int at = 0; at < vertices.Length; at += CornerCount * VertexFloats)
-            Quad(output, vertices.Slice(at, CornerCount * VertexFloats));
+            Quad(output, vertices.Slice(at, CornerCount * VertexFloats), places);
     }
 
-    /// <summary>Only the number of sprites and the sum of their corners, for widgets that no theme draws.</summary>
-    internal static void Sum(StringBuilder output, in TreeViewDrawRig.SpriteCall call, bool places)
-    {
-        float[] vertices = call.Vertices.Floats(call.Start * VertexFloats * sizeof(float), (int)call.Count * VertexFloats).ToArray();
-        for (int at = 0; !places && at < vertices.Length; at += VertexFloats) vertices.AsSpan(at, Fields[0].Count).Clear();
-        output.Append("sprites=").Append(call.Count / CornerCount).Append(places ? "\tsha256=" : "\twithout-places-sha256=")
-            .Append(Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes<float>(vertices))).AsSpan(0, 16)).Append('\n');
-    }
-
-    private static void Quad(StringBuilder output, ReadOnlySpan<float> quad)
+    private static void Quad(StringBuilder output, ReadOnlySpan<float> quad, bool places)
     {
         // Both triangles start at the first corner and share the third one.
         if (!Vertex(quad, 3).SequenceEqual(Vertex(quad, 0)) || !Vertex(quad, 4).SequenceEqual(Vertex(quad, 2)))
@@ -54,6 +45,7 @@ internal static class SpriteRecord
         output.Append("sprite");
         foreach (var (name, start, count, always) in Fields)
         {
+            if (start == 0 && !places) continue;
             ReadOnlySpan<float> first = Vertex(quad, 0).Slice(start, count);
             bool same = true, empty = true;
             foreach (int corner in Corners)

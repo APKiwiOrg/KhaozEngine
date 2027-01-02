@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "extends": "detail",
+  "fonts": { "signs": { "file": "signs.ttf" } },
+  "icons": { "font": "signs", "names": { "far": "1f600" } },
+  "styles": {
+    "window": { "parent": "bare", "steps": { "come": 100, "go": 100 }, "rest": { "fill": "#101010" }, "selected": { "fill": "#f0f0f0" } },
+    "inset": { "parent": "bare", "change": 100, "rest": { "inner": { "offset": [0, 2], "soft": 4, "color": "#000000a0" } }, "hover": { "inner": "none" } },
+    "raised": { "parent": "bare", "change": 100, "rest": { "shadow": { "offset": [0, 2], "soft": 4, "color": "#000000a0" } }, "hover": { "shadow": "none" } },
+    "still.light": { "parent": "bare", "rest": { "light": "walk" } },
+    "loud": { "parent": "bare", "steps": { "come": 100, "from": [0, -9], "go": 80, "stay": 150, "flare": 120 }, "rest": { "light": "walk" } }
+  }
+}

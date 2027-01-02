@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using System.Text;
@@ -12,7 +11,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gui;
 
-public sealed class CanvasWidgetRecordTests
+public sealed class CanvasWidgetRecordTests : RecordTest
 {
     private static readonly (string Widget, string Part, Action<CanvasRecordScene> Draw)[] Widgets =
     [
@@ -185,14 +184,6 @@ public sealed class CanvasWidgetRecordTests
     }
 
     private static SortedDictionary<string, string> Draw(bool reverse)
-    {
-        CultureInfo previous = CultureInfo.CurrentCulture;
-        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-        try { return DrawCases(reverse); }
-        finally { CultureInfo.CurrentCulture = previous; }
-    }
-
-    private static SortedDictionary<string, string> DrawCases(bool reverse)
     {
         using var fixture = new CanvasRecordFixture();
         var results = new Dictionary<string, SortedDictionary<string, string>>();

@@ -1,24 +1,23 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Text;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gui;
 
-public sealed class CanvasDetailRecordTests
+public sealed class CanvasDetailRecordTests : RecordTest
 {
     private static readonly RecordLines Lines = new("canvas-record-v1", "canvas-dictionary-v1");
 
     private static readonly DetailCase[] Cases =
     [
         .. DetailPaintCases.All, .. DetailTimeCases.All, .. DetailPlaceCases.All, .. DetailSpriteCases.All,
-        .. DetailControlCases.All, .. DetailOverlayCases.All, .. DetailHolderCases.All, .. DetailProbeCases.All, .. DetailBorderCases.All, .. DetailRareCases.All, .. DetailCornerCases.All, .. DetailChangeCases.All, .. DetailSharedCases.All, .. Naked(), .. Tiny(), .. WithoutTheme(),
+        .. DetailControlCases.All, .. DetailOverlayCases.All, .. DetailHolderCases.All, .. DetailProbeCases.All, .. DetailBorderCases.All, .. DetailRareCases.All, .. DetailCornerCases.All, .. DetailChangeCases.All, .. DetailSharedCases.All, .. DetailMemoryCases.All, .. Naked(), .. Tiny(), .. WithoutTheme(),
     ];
 
     /// <summary>The first frames of the widgets under a theme that gives no pad, no smallest size and no icons.</summary>
-    private static IEnumerable<DetailCase> Naked()
+    internal static IEnumerable<DetailCase> Naked()
     {
         string[] names = ["sliders", "toggles", "buttons", "tabs", "labels and panels", "number fields", "text fields", "text areas", "bars in all directions", "dropdowns", "context menus", "dialogs", "rings", "notices",
             "tooltips", "ribbons", "immediate widgets", "slots", "lists", "frames", "windows", "sheets", "chats", "rows", "measures", "direct calls on screen 0",
@@ -62,24 +61,18 @@ public sealed class CanvasDetailRecordTests
 
     private static SortedDictionary<string, string> Draw(bool reverse)
     {
-        CultureInfo previous = CultureInfo.CurrentCulture;
-        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-        try
+        using var fixture = new CanvasRecordFixture().WithDetail().WithNaked().WithTiny().WithNearer();
+        var records = new string[Cases.Length];
+        foreach (var screen in Enumerable.Range(0, Cases.Length).GroupBy(index => (Cases[index].Theme, Cases[index].Screen)))
         {
-            using var fixture = new CanvasRecordFixture().WithDetail().WithNaked().WithTiny();
-            var records = new string[Cases.Length];
-            foreach (var screen in Enumerable.Range(0, Cases.Length).GroupBy(index => (Cases[index].Theme, Cases[index].Screen)))
-            {
-                using var scene = new CanvasRecordScene(fixture, screen.Key.Screen, theme: screen.Key.Theme);
-                foreach (int index in reverse ? screen.Reverse() : screen)
-                    records[index] = Record(scene, Cases[index]);
-            }
-            var families = new SortedDictionary<string, string>(StringComparer.Ordinal);
-            for (int i = 0; i < records.Length; i++)
-                families[Cases[i].Family] = families.GetValueOrDefault(Cases[i].Family, "canvas-record-v1\n") + records[i];
-            return families;
+            using var scene = new CanvasRecordScene(fixture, screen.Key.Screen, theme: screen.Key.Theme);
+            foreach (int index in reverse ? screen.Reverse() : screen)
+                records[index] = Record(scene, Cases[index]);
         }
-        finally { CultureInfo.CurrentCulture = previous; }
+        var families = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        for (int i = 0; i < records.Length; i++)
+            families[Cases[i].Family] = families.GetValueOrDefault(Cases[i].Family, "canvas-record-v1\n") + records[i];
+        return families;
     }
 
     private static string Record(CanvasRecordScene scene, DetailCase entry)

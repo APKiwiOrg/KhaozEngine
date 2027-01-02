@@ -6,7 +6,7 @@ using KhaozEngine.Render2D.Internal;
 
 namespace KhaozEngine.Tests.Gui;
 
-internal sealed class CanvasRecordNames(WindowTheme theme)
+internal sealed class CanvasRecordNames(WindowTheme? theme)
 {
     private readonly Dictionary<ulong, string> _images = new();
     private readonly Dictionary<ulong, string> _fonts = new();
@@ -20,7 +20,7 @@ internal sealed class CanvasRecordNames(WindowTheme theme)
 
     internal void Update()
     {
-        ThemeAssets assets = theme.Assets;
+        ThemeAssets assets = theme!.Assets;
         if (ReferenceEquals(_indexedAssets, assets) && ReferenceEquals(_indexedAtlas, assets.Atlas)) return;
         _indexedAssets = assets;
         _indexedAtlas = assets.Atlas;
@@ -43,7 +43,8 @@ internal sealed class CanvasRecordNames(WindowTheme theme)
         ? file : throw new InvalidOperationException("A row references an unregistered font.");
 
     internal string Texture(TreeViewDrawRig.Texture texture) =>
-        _images.TryGetValue(texture.NativeToken, out string? name) ? name : throw new InvalidOperationException("A sprite references an unregistered picture.");
+        _images.TryGetValue(texture.NativeToken, out string? name) ? name :
+        theme is null ? FormattableString.Invariant($"picture:{texture.Width}x{texture.Height}") : throw new InvalidOperationException("A sprite references an unregistered picture.");
 
     internal string Picture(ulong token, ReadOnlySpan<float> rectangle)
     {

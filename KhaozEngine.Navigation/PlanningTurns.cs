@@ -14,8 +14,9 @@ internal sealed class PlanningTurns
     internal const int Places = 16;
 
     /// <summary>What all searches of a tick spend together.</summary>
-    // Units of the search and never time, so a replay ends its searches on the same ticks. 30 m take about 650,000.
-    internal const int WorkOfATick = 3_200_000;
+    // Units of the search and never time, so every server ends its searches on the same ticks, a slow one just takes
+    // longer. 30 m take up to 650,000. The dearest unit measured took 2.4 ns, which makes 5.8 ms of a tick of 33.
+    internal const int WorkOfATick = 2_400_000;
 
     /// <summary>The searches of one number that a change of the map may break.</summary>
     // A mover beside somebody who edits now and then gets its route, and 16 beside one who never stops do not keep

@@ -22,7 +22,7 @@ public sealed class PlanningTurnsTests
     [InlineData(5000, 0, FiveMetres, 0, 40, 417, 0)]
     [InlineData(0, 5000, FiveMetres, 40, 0, 0, 1250)]
     [InlineData(5000, 1, FiveMetres, 0, 0, 312, 1)]
-    [InlineData(200, 0, ThirtyMetres, 0, 0, 49, 0)]
+    [InlineData(200, 0, ThirtyMetres, 0, 0, 61, 0)]
     public void NobodyWaitsLongerThanTheRowsSay(int near, int far, int work, int busyNear, int busyFar,
         int longestNear, int longestFar)
     {
@@ -33,7 +33,7 @@ public sealed class PlanningTurnsTests
 
         Assert.Equal((longestNear, longestFar), (crowd.LongestWait(nearOnes), crowd.LongestWait(farOnes)));
         Assert.All(crowd.Ticks, tick => Assert.InRange(tick.Starts, 0, 16));
-        Assert.All(crowd.Ticks, tick => Assert.InRange(tick.Work, 0, 3_200_000));
+        Assert.All(crowd.Ticks, tick => Assert.InRange(tick.Work, 0, 2_400_000));
     }
 
     [Fact]
@@ -71,9 +71,9 @@ public sealed class PlanningTurnsTests
     }
 
     [Theory]
-    [InlineData(1, 3_200_000)]
-    [InlineData(3, 1_066_666)]
-    [InlineData(16, 200_000)]
+    [InlineData(1, 2_400_000)]
+    [InlineData(7, 342_857)]
+    [InlineData(16, 150_000)]
     public void TheSearchesOfATickShareItsWorkEvenly(int searches, int share)
     {
         var turns = new PlanningTurns();
@@ -99,12 +99,12 @@ public sealed class PlanningTurnsTests
         PlanningTurn first = new(), second = new(), third = new();
 
         int alone = turns.Ask(first);
-        turns.Spend(first, 2_000_000);
+        turns.Spend(first, 1_500_000);
         int next = turns.Ask(second);
-        turns.Spend(second, 1_000_001);
+        turns.Spend(second, 750_001);
         int last = turns.Ask(third);
 
-        Assert.Equal((3_200_000, 1_200_000, 0), (alone, next, last));
+        Assert.Equal((2_400_000, 900_000, 0), (alone, next, last));
         Assert.Equal(PlanningWait.Turn, third.Waits);
     }
 
@@ -126,7 +126,7 @@ public sealed class PlanningTurnsTests
         turns.Ask(asleep);
 
         Assert.False(early);
-        Assert.Equal(3_200_000, found);
+        Assert.Equal(2_400_000, found);
         Assert.All(gone, mover => Assert.False(mover.Searches));
         Assert.Equal(PlanningWait.Turn, asleep.Waits);
     }

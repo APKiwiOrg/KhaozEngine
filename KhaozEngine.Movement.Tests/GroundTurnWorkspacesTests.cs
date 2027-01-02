@@ -53,19 +53,27 @@ public sealed class GroundTurnWorkspacesTests
         Assert.Equal(8, host.Pool.Waits);
     }
 
-    [Fact]
-    public void AMoverAloneHasItsRouteInTheTickInWhichItAsks()
+    // Most ways take less than the work of a tick, and then the route is there in the tick in which the mover asks.
+    [Theory]
+    [InlineData(120, 1)]
+    [InlineData(350, 2)]
+    public void AMoverAlonePlansInAsManyTicksAsInAPoolOfItsOwn(int metres, int ticks)
     {
-        using PathWorldLoader pieces = Row();
-        pieces.Load(new(0, 0), new(2, 0));
+        using PathWorldLoader pieces = new PathWorldLoader(Flat(384, 16, PiecesField.Tuning.CapsuleRadius)).LoadAll();
+        Vector3 start = new(5.5f, 0f, 8.5f), goal = start + new Vector3(metres, 0f, 0f);
         using var host = new TurnHost();
-        TurnMover mover = host.Add(pieces.Navigation, LongStart, LongGoal);
+        TurnMover mover = host.Add(pieces.Navigation, start, goal);
+        using PathPlanWorkspaces own = pieces.Navigation.CreatePlanningWorkspaces(1);
+        using PathPlanRequest today = ((IIncrementalRegionPathPlanner)TurnHost.PlannerOf(pieces.Navigation)).BeginPath(start,
+            Goal(goal), pieces.Navigation.AgentRadius, PathQueryBudget.Default, own);
 
-        long work = host.Tick().Work;
-
-        Assert.True(mover.IsDone);
-        // More than it would get as one of sixteen.
-        Assert.InRange(work, PlanningTurns.WorkOfATick / PlanningTurns.Places + 1, PlanningTurns.WorkOfATick);
+        for (int tick = 1; tick <= ticks; tick++)
+        {
+            host.Tick();
+            today.Advance(new(PlanningTurns.WorkOfATick));
+            Assert.Equal((tick == ticks, tick == ticks), (mover.IsDone, today.State == PathPlanState.Ready));
+        }
+        SameRoute(today, mover.Request);
     }
 
     [Fact]

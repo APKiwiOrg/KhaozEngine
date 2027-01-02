@@ -94,7 +94,7 @@ def report(result):
     lines = ["| Windows objects with the same key | Compared | Different |", "|---|---:|---:|",
              f"| This run and the stored copy | {result.stored:,} | {result.stored_different:,} |",
              f"| The build job and the world data job | {result.jobs:,} | {result.jobs_different:,} |", "",
-             f"The stored copy has no object for {result.new:,} keys of this run. They are new, and nothing was compared with them."]
+             f"No stored copy holds {result.new:,} of the keys of this run. They are new, and nothing was compared with them."]
     if result.stored_is_foreign:
         lines += ["", "**No object of the stored copy was compared, because it shares no key with this run.** "
                   "A new option or header of every object does that."]

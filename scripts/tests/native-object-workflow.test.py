@@ -382,8 +382,8 @@ class LibraryRunTests(unittest.TestCase):
             self.assertIn(f"${{{{ env.BUILD_DIR }}}}/{policy.FILL_RECORD}", kept[results])
             self.assertEqual((f"{temp}/fresh/{store}", filled), fetched.pop(f"native-objects-{store}-win-x64"))
         self.assertEqual({}, fetched)
-        restore, check = (step("native-object-bytes-win-x64", "id", name) for name in ("objects", "compare"))
-        self.assertEqual((filled, True), (restore["if"], restore["continue-on-error"]))
+        fills, restore, check = (step("native-object-bytes-win-x64", "id", name) for name in ("fills", "objects", "compare"))
+        self.assertEqual((filled, True, True), (restore["if"], restore["continue-on-error"], fills.get("continue-on-error")))
         self.assertEqual("found", ScopedRun({"steps.objects.outputs.cache-matched-key": "found"}).text(check["env"]["RESTORED"]))
         finding = f"{policy.FINDING}-win-x64"
         upload, = (item for item in job["steps"] if item.get("with", {}).get("name") == finding)

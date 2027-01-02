@@ -408,9 +408,9 @@ Only the Windows Vulkan `rest` shard downloads these fixtures. It uses the Produ
 verified stage and keeps discovery and execution evidence for the managed cases. See the
 [Windows Vulkan leg](CROSS-PLATFORM.md#windows-vulkan-leg).
 
-Native builds of pull requests and merge groups can reuse compiled objects. The library run saves the Linux
-archives on `main`. The Native library workflow promotes the Mac archive from the tested landing.
-The Linux and Mac comparisons control reuse, and an open issue labelled `native-object-cache-off` can disable it. See
+Native builds of pull requests and merge groups can reuse compiled objects. The Native library workflow saves the
+objects of Linux and Windows from the library run and those of the Mac from the tested landing, and keeps one copy of each
+on `main`. The comparison of each platform controls its reuse, and an open issue labelled `native-object-cache-off` can disable it. See
 [Object cache of Product CI](../native/README.md#object-cache-of-product-ci) before you close one.
 
 Held task and integration PRs carry `ci/product-only` until their landing gate. Product CI runs
@@ -560,6 +560,10 @@ working run takes the tests of the projects that changed themselves and then the
 measured times. The verdict names the projects it leaves to Product CI. When the change is about one of those, run the
 classes that matter yourself.
 
+Measured times come from the last five runs on this machine, in all worktrees. The gate takes the middle one, so that
+one run on a full Mac does not cut the suites into more parts for good. A step of a minute or more says in the verdict
+which load it had and how many parts of the same run went on beside it, at its start and at its end.
+
 On macOS, the local working and final gates can reuse SDL's compiler and SDK probe answers from another
 worktree. Each preset has its own answers. The store holds boolean results from successful clean configures
 under `$XDG_CACHE_HOME/khaozengine/native-gate/configure-probes`, with `~/.cache` as the default cache home.
@@ -581,6 +585,17 @@ commands, the gate refuses first-party functions and macros outside the `khaoz_`
 test helpers, and Product CI probes for itself. Qualified builds and direct configures in empty build folders also
 run their own probes. To clear a configured folder's answers, run its CMake configure with `--fresh` directly or delete the
 build folder. The gate starts a fresh unseeded configure if the same folder later runs in CI.
+
+Under the same conditions the gate keeps what CMake found out about the four compilers and about threads, in
+`compiler-answers` beside them. The key is the compiler, the SDK, the version of CMake, the presets and the domains. It
+keeps a detection only when every answer was yes, so a no is always found out anew. When a tool that CMake missed is there
+by now, it detects again as well. CMake's cache is the same either way. A detection also leaves variables of its own that
+no cache holds, so each toolchain has two keys of SDL answers, and each of them fills once.
+
+The native build takes objects that another worktree compiled from the same input. The
+[object store](../native/README.md#object-store) says what makes an object equal, where the objects lie and how to empty
+the store. The verdict says how many compiles it answered, or why the build was a plain one. `--final` uses it as well,
+because Product CI builds the same commit without it. `--no-object-store` compiles everything here.
 
 The gate uses the host's measured class times to divide long managed suites. It aims for about 110 seconds per
 part, including test-host startup, and gives any longer class its own part. The last part runs every class the

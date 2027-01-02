@@ -251,10 +251,6 @@ TEST_SUITE("RenderGltfSkinParity") {
 TEST_SUITE("RenderGltfSkinRepositoryModels") {
     TEST_CASE("PlayerMatchesManagedSkinsAnimationsAndCoverage") {
         const auto root = repository_root();
-        if (!std::filesystem::exists(root / player)) {
-            khaoz::test::skip_case("the repository character model is absent");
-            return;
-        }
         for (const auto& arithmetic : arithmetic_forms)
             compare_skins(arithmetic, root, "repo ", {player});
         if (khaoz::test::env_value("KHAOZ_GLTF_SKIN_BENCH") == "1")

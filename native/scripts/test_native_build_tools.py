@@ -2,6 +2,7 @@
 
 from contextlib import redirect_stderr, redirect_stdout
 import hashlib
+from http.client import IncompleteRead
 from io import BytesIO, StringIO
 from pathlib import Path
 import runpy
@@ -35,6 +36,13 @@ def open_fixture(url, *, timeout):
 
 def unexpected_download(url, *, timeout):
     raise AssertionError(f"Unexpected download for {url}")
+
+
+class BrokenBody(BytesIO):
+    """A chunked body that ends in the middle of a chunk."""
+
+    def read(self, *_):
+        raise IncompleteRead(b"half", 4)
 
 
 def make_tool(directory, filename, programs):
@@ -109,6 +117,17 @@ class NativeBuildToolsTests(unittest.TestCase):
         self.assertEqual(len(delays), 3)
         self.assertTrue(0 < delays[0] < delays[1] < delays[2])
 
+    def test_a_body_that_breaks_off_is_fetched_again(self):
+        bodies, delays = iter((BrokenBody(), BytesIO(b"release bytes"))), []
+        self.enterContext(patch.object(native_build_tools, "urlopen",
+                                       lambda url, *, timeout: addinfourl(next(bodies), {}, REDIRECT_URL)))
+        self.enterContext(patch.object(native_build_tools, "sleep", delays.append))
+        with tempfile.TemporaryDirectory() as scratch, redirect_stderr(StringIO()):
+            archive = Path(scratch) / "tool.zip"
+            native_build_tools.download(ASSET_URL, archive)
+            self.assertEqual(archive.read_bytes(), b"release bytes")
+        self.assertEqual(len(delays), 1)
+
     def test_download_exhaustion_keeps_the_final_http_error(self):
         delays = []
         failures = iter([502, 503, 504, 618])
@@ -162,6 +181,32 @@ class NativeBuildToolsTests(unittest.TestCase):
             tools["ccache"]["version"] = "4.14.3"
             with self.assertRaises(ValueError):
                 native_build_tools.install(settings, "linux-x64", root / "other")
+
+    def test_a_windows_build_goes_on_without_a_ccache_that_cannot_be_installed(self):
+        with tempfile.TemporaryDirectory() as directory, redirect_stderr(StringIO()):
+            root = Path(directory)
+            ccache = {**make_tool(root, "ccache.tar.gz", {"ccache.exe": "ccache version 4.14.4"}), "version": "4.14.4"}
+            settings = {"shipping": {"win-x64": {
+                "build_tools": {
+                    "cmake": make_tool(root, "cmake.tar.gz", {
+                        "cmake.exe": "cmake version 4.4.5", "ctest.exe": "ctest version 4.4.5"}),
+                    "ninja": make_tool(root, "ninja.tar.gz", {"ninja.exe": "1.13.2"}),
+                },
+                "toolchain": {"cmake_version": "4.4.5", "generator_version": "1.13.2"},
+            }}}
+            for number, (change, expected) in enumerate((({}, {"ccache"}), ({"version": "4.14.3"}, set()),
+                                                         ({"sha256": "0" * 64}, set()))):
+                settings["shipping"]["win-x64"]["build_tools"]["ccache"] = {**ccache, **change}
+                with self.subTest(change):
+                    tools = native_build_tools.install(settings, "win-x64", root / f"tools-{number}")
+                    self.assertEqual({"cmake", "ctest", "ninja"} | expected, set(tools))
+
+            def open_all_but_ccache(url, *, timeout):
+                return addinfourl(BrokenBody(), {}, url) if "ccache" in url else open_fixture(url, timeout=timeout)
+
+            with (patch.object(native_build_tools, "urlopen", open_all_but_ccache),
+                  patch.object(native_build_tools, "sleep", lambda _: None)):
+                self.assertNotIn("ccache", native_build_tools.install(settings, "win-x64", root / "tools-broken"))
 
     def test_archive_hash_mismatch_refuses_before_extraction(self):
         with tempfile.TemporaryDirectory() as scratch:

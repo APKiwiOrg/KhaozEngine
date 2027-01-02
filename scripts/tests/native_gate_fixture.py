@@ -507,6 +507,9 @@ class GateCase(unittest.TestCase):
         self.addCleanup(self.fixture.restore, self.fixture.git("rev-parse", "HEAD"))
 
     def cache(self, name, value):
+        if name.startswith(("classes/", "timings")):
+            # The middle of the last times would hide the value.
+            self.cache(f"recent/{name}", {})
         file = self.fixture.times / name
         if file.exists():
             self.addCleanup(file.write_bytes, file.read_bytes())

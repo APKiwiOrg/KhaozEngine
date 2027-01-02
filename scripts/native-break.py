@@ -37,6 +37,7 @@ import native_break_csharp as csharp
 from native_break_faults import CONTROL, ROOT, ControlFailure, Fault, Record, read_faults
 from native_break_runs import end_tree
 from native_break_work import contents, private_folder, run_folder
+from native_gate.object_store_folder import held
 
 def kind_of(fault):
     return "C#" if fault.is_csharp else "own build" if cpp.wants_own_build(fault) else "guard"
@@ -72,7 +73,9 @@ def run_phase(kind, path):
         if kind == "build":
             built = {"C++": {}, "C#": {}}
             if native:
-                built["C++"] = cpp.build_faults(cpp.DevBuild(Path(plan["build"])), run, native, jobs, record)
+                folder = Path(plan["build"])
+                with held(folder):
+                    built["C++"] = cpp.build_faults(cpp.DevBuild(folder), run, native, jobs, record)
             built["C#"] = csharp.build_faults(run, managed, jobs, record)
             state.write_text(json.dumps(built), encoding="utf-8")
         else:

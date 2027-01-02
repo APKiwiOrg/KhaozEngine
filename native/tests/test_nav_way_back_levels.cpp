@@ -363,5 +363,17 @@ TEST_SUITE("nav_way_back") {
                     CHECK_FALSE(world.allows(nav_test::back_rule, feet, {x, place.feet.y, z}));
                 }
             }
+        // Just a step down it may go.
+        level_map low(14, 14, 2);
+        low.radius = 0.3;
+        for (int z = 0; z < low.height; ++z)
+            for (int x = 0; x < low.width; ++x)
+                low.at({x < 6 ? std::size_t{0} : std::size_t{1}, x, z}) = x < 6 ? 0.0F : z < 6 ? 2.5F : 2.12F;
+        const edge_world step(baked(low));
+        const auto feet = step.at(1.45F, 1.65F);
+        const auto place = step.ask(feet);
+        REQUIRE(place.verdict == back);
+        REQUIRE(feet.y - place.feet.y > 0.37F);
+        CHECK(step.allows(nav_test::back_rule, feet, place.feet));
     }
 }

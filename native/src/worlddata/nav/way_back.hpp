@@ -143,8 +143,9 @@ template <class Ground> class way_back_request {
 template <class Ground>
 [[nodiscard]] std::optional<node> way_back(const Ground& ground, khaoz_nav_vector feet) noexcept;
 
-/// Whether a step of a body on its way back leads on: it ends no farther from the place and close to the straight line
-/// there, and the place is then still the one to go back to or a walk away. Never from where the body may stand.
+/// Whether a step of a body on its way back leads on: it ends no farther from the place, close to the straight line
+/// there and no more than a step of height down, and the place is then still the one to go back to, or another one is
+/// that lies at least a centimetre nearer, or the place is a walk away. Never from where the body may stand.
 template <class Ground> [[nodiscard]] bool steps_back(const Ground& ground, khaoz_nav_segment step) noexcept;
 
 } // namespace khaoz::worlddata::nav

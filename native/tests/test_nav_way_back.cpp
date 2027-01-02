@@ -410,6 +410,16 @@ TEST_SUITE("nav_way_back") {
         uint8_t answer = 7;
         CHECK(khaoz_nav_check_segments(world.map(), 3, &step, 1, &answer) == KHAOZ_ERROR_INVALID_ARGUMENT);
         CHECK(answer == 7);
+        // Just beyond the middle between two stands the other one is the nearest. The step leads on where that lies a
+        // centimetre nearer than the first one did, here by 1, 7 and 13 millimetres.
+        const auto between = world.at(1.45F, 1.22F);
+        REQUIRE(world.place(between) == node{1, 7, 4});
+        for (const auto& [x, leads] : {std::pair{1.458F, false}, {1.465F, false}, {1.471F, true}}) {
+            CAPTURE(x);
+            const auto end = world.at(x, 1.252F);
+            CHECK(world.place(end) == node{1, 7, 5});
+            CHECK(world.allows(back_rule, between, end) == leads);
+        }
     }
 
     TEST_CASE("a route from near an edge holds and waits for every block that its start can depend on") {
@@ -550,13 +560,17 @@ TEST_SUITE("nav_way_back") {
         using stage = request::stage;
         using place = nav_test::nav::block_place;
         std::map<stage, int> waits;
+        uint32_t most_at_the_rim = 0;
         const auto ask = [&](const nav_test::loaded_world& loaded, khaoz_nav_vector feet, std::span<const place> gone) {
             auto list = loaded.world->with({}, gone);
             nav_test::nav::world_ground ground({list, 0, 0});
             request question(ground, feet);
             std::size_t loads = 0;
             while (question.next() != nav_test::nav::operation::done) {
-                question.step(4);
+                const bool rim = question.now() == stage::rim;
+                const auto taken = question.step(4);
+                if (rim)
+                    most_at_the_rim = std::max(most_at_the_rim, taken);
                 if (!ground.waits())
                     continue;
                 REQUIRE(loads++ < gone.size());
@@ -670,5 +684,7 @@ TEST_SUITE("nav_way_back") {
             CAPTURE(static_cast<int>(at));
             CHECK(waits[at] > 0);
         }
+        // One look at the rim can read several columns, and pays for each.
+        CHECK(most_at_the_rim > 4);
     }
 }

@@ -550,8 +550,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   during its run for the edge. Its route now begins with the nearest stand that a straight way leads to.
   - A start that was admitted keeps its route. `AllowsSegment` and `FindStands` keep their answers, and `GroundPursuit`
     still refuses a charge from there, now with `GroundPursuitDetail.InvalidEntry`.
-  - The way leads to the ground that carries the body. No step of it goes down by more than a step height, so it never
-    leads over the edge, also where the floor lies little more than a step below.
+  - The way leads to the ground that carries the body. It never goes down by more than a step height at once, also where
+    the floor lies little more than a step below the edge.
   - It also leads back from over an overhang that ends below the edge.
   - A ledge that is narrower than the body still answers `Unreachable`.
 - A body that runs for an edge goes on with its run when its goal moves and the new route leads over the same edge

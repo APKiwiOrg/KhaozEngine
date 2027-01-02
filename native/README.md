@@ -2807,8 +2807,8 @@ that each accepted one reaches, and passes it to the geometry, named-node, skin 
 undefined behaviour sanitizers. `render.Cpu.GltfAbi` exercises the token, external requests, image selection, buffer
 checks and build budgets. `render.Cpu.GltfMemory` fails every C++ allocation in turn in the reader and at the ABI. `render.Cpu.GltfParity` and `render.Cpu.GltfRepositoryModels` compare the reader with lists
 written through SharpGLTF, described in [`tests/fixtures/gltf/README.md`](tests/fixtures/gltf/README.md). The
-repository case takes the checkout from `KHAOZ_REPOSITORY_ROOT`, by default the one it was built from, and skips when
-no model is there. `render.Cpu.GltfSkinParity` and `render.Cpu.GltfSkinRepositoryModels` compare skinned meshes,
+repository case takes the checkout from `KHAOZ_REPOSITORY_ROOT`, by default the one whose build folder it runs in, and
+fails when a model is missing. `render.Cpu.GltfSkinParity` and `render.Cpu.GltfSkinRepositoryModels` compare skinned meshes,
 skeletons, clips and the coverage record with C# lists in all three arithmetic forms, for the models under
 `tests/fixtures/gltf/skin-models` and for `Player.glb`. `render.Cpu.GltfMaterialParity` and
 `render.Cpu.GltfMaterialRepositoryModels` compare the material records and the single material of the built and

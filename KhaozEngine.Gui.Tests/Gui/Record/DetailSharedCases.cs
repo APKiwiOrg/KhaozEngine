@@ -58,7 +58,7 @@ internal static class DetailSharedCases
                 ring.Draw(s.Batch, s.White, s.Font, null);
             });
         }
-        foreach (float inner in (float[])[46, 54, 70]) Draw(RadialMenuMetrics.Default with { InnerRadius = inner }, "Forge", "Mend the gate", "Hold to take it", "Ever and ever", true);
+        foreach (float inner in (float[])[14, 22, 46, 54, 70]) Draw(RadialMenuMetrics.Default with { InnerRadius = inner }, "Forge", "Mend the gate", "Hold to take it", "Ever and ever", true);
         Draw(RadialMenuMetrics.Default with { InnerRadius = 51, LabelScale = 1.1f }, "Forge", "tttttttt mmmmmmmmm mm", "aaaa s", "mmmmmmmm iiiiiiii aaaaaaa", true);
         for (int more = 0; more < 8; more++) Draw(RadialMenuMetrics.Default with { InnerRadius = 76, BorderThickness = 5 }, "The old " + new string('i', 2 * more), "Mend", "Hold", "Once", false);
     }

@@ -290,6 +290,7 @@ public sealed partial class ChatBox
     {
         var (padding, composerHeight, spacing, themed) = ThemeLayout();
         _timeGap = padding.X;
+        bool atEnd = _scroll.ScrollOffset >= _scroll.MaxScroll - 0.5f;
         _scroll.ItemSpacing = spacing;
 
         _composerVisible = !themed || (Bounds.Height >= composerHeight && Bounds.Width > 0);
@@ -301,6 +302,7 @@ public sealed partial class ChatBox
             ? MathF.Max(0f, historyFrameHeight - padding.Y - padding.W)
             : MathF.Max(0f, Bounds.Height - padding.Y - padding.W - composerHeight - ComposerGap);
         _scroll.Bounds = new Rect(Bounds.X + padding.X, Bounds.Y + padding.Y, innerWidth, historyHeight);
+        if (atEnd) _scroll.ScrollTo(_scroll.MaxScroll);
         Composer.Bounds = !_composerVisible ? new Rect(Bounds.X, Bounds.Y, 0, 0) : themed
             ? new Rect(Bounds.X, Bounds.Bottom - composerHeight, Bounds.Width, composerHeight)
             : new Rect(Bounds.X + padding.X, Bounds.Bottom - padding.W - composerHeight, innerWidth, composerHeight);
@@ -344,8 +346,7 @@ public sealed partial class ChatBox
         _columns = measurer is SpriteFont font && WidgetPaint.FindTheme(font, _themeBatch) is not null
             ? ReadColumns(font, timeZone, wrapWidth)
             : default;
-        float previousMaxScroll = _scroll.MaxScroll;
-        bool wasAtBottom = CachedHistoryVersion < 0 || _scroll.ScrollOffset >= previousMaxScroll - 0.5f;
+        bool wasAtBottom = CachedHistoryVersion < 0 || _scroll.ScrollOffset >= _scroll.MaxScroll - 0.5f;
         _rows.Clear();
         _cachedLines.Clear();
 

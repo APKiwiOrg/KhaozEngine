@@ -8,6 +8,9 @@ namespace KhaozEngine.Gui
     public sealed partial class RadialMenu
     {
         const int MaximumCenterLines = 5;
+
+        // A block as high as the circle leaves no width for its first and last line.
+        const float CenterBlockFill = 0.9f;
         const byte CenterText = 0;
         const byte CenterMuted = 1;
         const byte CenterDisabled = 2;
@@ -141,10 +144,10 @@ namespace KhaozEngine.Gui
         {
             for (int pass = 0; pass < 3; pass++)
             {
-                float height = CenterBlockHeight();
-                if (height > radius * 2f)
+                float height = CenterBlockHeight(), limit = radius * 2f * CenterBlockFill;
+                if (height > limit)
                 {
-                    float scale = radius * 2f / height;
+                    float scale = limit / height;
                     for (int i = 0; i < _drawCenterLineCount; i++)
                     {
                         _drawCenterScales[i] *= scale;

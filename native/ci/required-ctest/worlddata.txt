@@ -305,6 +305,7 @@ worlddata.MapFolderForms
 worlddata.MapFolderPlantPages
 worlddata.MapFolderRecordBorders
 worlddata.MapFolderConvert
+worlddata.MapFolderPaintHomes
 worlddata.MapFolderConvertPlants
 worlddata.MapFolderCheck
 worlddata.MapFolderConvertScene

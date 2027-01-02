@@ -1,4 +1,5 @@
 #include "folder_convert_rows.hpp"
+#include "folder_links.hpp"
 #include "folder_paint_homes.hpp"
 
 #include "../json/js_escape.hpp"
@@ -18,9 +19,8 @@ void rows::assign_floor(const floor_row& floor, square_place square) {
 }
 
 std::optional<square_place> rows::first_patch_square(std::string_view floor) const {
-    const auto first = std::ranges::lower_bound(patches_, floor, ordinal_less{}, [](const patch_row& patch) {
-        return std::string_view(patch.key.surface_id);
-    });
+    const auto first = std::ranges::lower_bound(
+        patches_, floor, ordinal_less{}, [](const patch_row& patch) { return std::string_view(patch.key.surface_id); });
     return first != patches_.end() && first->key.surface_id == floor ? std::optional(slot_square(first->key.view()))
                                                                      : std::nullopt;
 }
@@ -62,9 +62,12 @@ void rows::place_paint(std::pmr::vector<floor_row> paint) {
         std::string quoted("\"");
         json::append_escaped(quoted, lead.floor);
         quoted.push_back('"');
-        if (const auto brought = find_home({R"("Surface")", quoted}))
+        // A building that is gone only keeps its names. When format 9 refuses the map, nobody knows who lives.
+        const bool lives = links_ == nullptr || links_->refused != nullptr ||
+                           links_->homes.contains(link_name{check_kind::surface, lead.floor});
+        if (const auto brought = lives ? find_home({R"("Surface")", quoted}) : std::nullopt)
             return brought;
-        refuse_target(convert_fault::missing_target, {"surface", lead.paint}, {"Surface", lead.floor});
+        refuse_target(convert_fault::missing_target, {"surface", lead.paint}, {"Surface", quoted});
     };
     const auto square_of_span = [&](const painted_lead& lead) -> std::optional<square_place> {
         const auto& floor = paint[static_cast<std::size_t>(&lead - leads.data())];

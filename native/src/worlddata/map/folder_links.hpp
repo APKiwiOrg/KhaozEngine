@@ -122,8 +122,7 @@ struct linked_marker {
 struct map_links {
     explicit map_links(conversion::conversion_memory& memory)
         : texts(&memory), links(&memory), backs(&memory), paints(&memory), boxes(&memory), markers(&memory),
-          plants(&memory),
-          homes(&memory), models(&memory) {}
+          plants(&memory), homes(&memory), models(&memory) {}
 
     std::pmr::monotonic_buffer_resource texts;
     std::pmr::vector<map_link> links;

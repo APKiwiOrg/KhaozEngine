@@ -4,6 +4,7 @@
 #include "worlddata/map/composed_source.hpp"
 #include "worlddata/map/folder_areas.hpp"
 #include "worlddata/map/resource_pose.hpp"
+#include "worlddata/map/search_margin.hpp"
 #include "worlddata/map/surface_ranges.hpp"
 #include "worlddata/map/surface_scope.hpp"
 
@@ -35,21 +36,19 @@ constexpr auto infinity = std::numeric_limits<double>::infinity();
 
 /// The numbers of the margin in section 5 of the format text, in their order.
 struct format_margin {
+    double posed_paint_cells;
+    double cells;
     double least;
     double steps;
     double step;
-    double cells;
 };
 
-format_margin margin_of_the_text() {
-    const auto text = read_bytes("docs/MAP-FOLDER-FORMAT.md");
-    constexpr std::string_view line = "margin = max(";
+std::vector<double> numbers_behind(std::string_view text, std::string_view line) {
     const auto at = text.find(line);
-    REQUIRE(at != std::string::npos);
-    REQUIRE(text.find(line, at + 1) == std::string::npos);
-    const auto formula = std::string_view(text).substr(at, text.find('\n', at) - at);
+    REQUIRE(at != std::string_view::npos);
+    REQUIRE(text.find(line, at + 1) == std::string_view::npos);
     std::vector<double> numbers;
-    for (const auto word : split(formula, ' ')) {
+    for (const auto word : split(text.substr(at, text.find('\n', at) - at), ' ')) {
         const auto digit = word.find_first_of("0123456789");
         if (digit == std::string_view::npos)
             continue;
@@ -58,8 +57,16 @@ format_margin margin_of_the_text() {
         REQUIRE(read.ec == std::errc{});
         numbers.push_back(static_cast<double>(value));
     }
-    REQUIRE(numbers.size() == 4);
-    return {numbers[0], numbers[1], numbers[2], numbers[3]};
+    return numbers;
+}
+
+format_margin margin_of_the_text() {
+    const auto text = read_bytes("docs/MAP-FOLDER-FORMAT.md");
+    const auto cells = numbers_behind(text, "cells  = ");
+    const auto margin = numbers_behind(text, "margin = max(");
+    REQUIRE(cells.size() == 2);
+    REQUIRE(margin.size() == 3);
+    return {cells[0], cells[1], margin[0], margin[1], margin[2]};
 }
 
 /// A patch of four by three cells in the slot (x, z).
@@ -159,18 +166,25 @@ TEST_CASE("a floor in a square is found as far away as the format text says, and
                 const auto far = pose ? std::max(std::abs(static_cast<double>(slot) * 64 + 8),
                                                  std::max(std::abs(static_cast<double>(slot) * 64 + 12), 147.0))
                                       : 0;
-                const auto margin = std::max(text.least, text.steps * far * size / text.step) + text.cells * size;
-                CHECK(search_reach(scope, {metres, scale, far}) <= margin);
-
                 const auto box = widened_box(points_of(patch, frame, pose));
-                const auto found = search_area(scope, patch, frame, pose);
-                CHECK(covers(-found.box[0], -std::nextafter(box.min_x - margin, -infinity)));
-                CHECK(covers(-found.box[1], -std::nextafter(box.min_z - margin, -infinity)));
-                CHECK(covers(found.box[2], std::nextafter(box.max_x + margin, infinity)));
-                CHECK(covers(found.box[3], std::nextafter(box.max_z + margin, infinity)));
-                // One centimetre less on any side would cut something off.
-                CHECK_FALSE(covers(-found.box[0] - 1, -std::nextafter(box.min_x - margin, -infinity)));
-                CHECK_FALSE(covers(found.box[3] - 1, std::nextafter(box.max_z + margin, infinity)));
+                for (const bool posed_paint : {false, true}) {
+                    if (posed_paint && !pose)
+                        continue;
+                    CAPTURE(posed_paint);
+                    const auto cells = posed_paint ? text.posed_paint_cells : text.cells;
+                    const auto margin = std::max(text.least, text.steps * far * size / text.step) + cells * size;
+                    const auto searched = posed_paint ? search_margin::posed_paint_cells : search_margin::turned_cells;
+                    CHECK(search_reach(scope, {metres, scale, far, searched}) <= margin);
+
+                    const auto found = search_area(scope, patch, frame, pose, size, searched);
+                    CHECK(covers(-found.box[0], -std::nextafter(box.min_x - margin, -infinity)));
+                    CHECK(covers(-found.box[1], -std::nextafter(box.min_z - margin, -infinity)));
+                    CHECK(covers(found.box[2], std::nextafter(box.max_x + margin, infinity)));
+                    CHECK(covers(found.box[3], std::nextafter(box.max_z + margin, infinity)));
+                    // One centimetre less on any side would cut something off.
+                    CHECK_FALSE(covers(-found.box[0] - 1, -std::nextafter(box.min_x - margin, -infinity)));
+                    CHECK_FALSE(covers(found.box[3] - 1, std::nextafter(box.max_z + margin, infinity)));
+                }
             }
 }
 

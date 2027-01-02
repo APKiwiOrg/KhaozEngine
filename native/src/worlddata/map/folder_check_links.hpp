@@ -106,7 +106,6 @@ class folder_places {
     [[nodiscard]] std::optional<check_failure> compare_names(check_kind kind, name_list& expected, name_list& found,
                                                              const map_links& links, check_report& report) const;
     [[nodiscard]] std::optional<check_failure> compare_boxes(const map_links& links, check_report& report) const;
-    [[nodiscard]] std::optional<check_failure> compare_paint(const map_links& links, check_report& report) const;
     [[nodiscard]] std::optional<check_failure> compare_plants(const map_links& links, check_report& report);
 
     std::pmr::monotonic_buffer_resource texts_;

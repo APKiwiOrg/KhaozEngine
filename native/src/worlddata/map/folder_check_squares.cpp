@@ -1,6 +1,7 @@
 #include "folder_check_facts.hpp"
 #include "folder_check_input.hpp"
 #include "folder_check_links.hpp"
+#include "folder_check_paint.hpp"
 #include "folder_check_values.hpp"
 #include "folder_convert_rows.hpp"
 #include "folder_links.hpp"
@@ -20,6 +21,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <map>
 #include <optional>
@@ -87,13 +89,16 @@ class old_squares {
                 const fp::FpScope& scope, conversion::conversion_memory& memory, folder_places& places)
         : facts_(facts), places_(places), input_(input), root_(*input.lease.picture().root), links_(links),
           moves_(moves), scope_(scope), stands_(&memory), kept_(&memory), left_(&memory), gone_(&memory),
-          poses_(&memory), floors_(&memory), settings_floors_(&memory), first_patches_(&memory), storeys_(&memory) {
+          poses_(&memory), floors_(&memory), paint_(&memory), settings_floors_(&memory), first_patches_(&memory),
+          storeys_(&memory) {
         if (const auto* transforms = root_.resource_transforms())
             for (const auto& row : transforms->rows())
                 poses_.emplace(link_name{kind_of(row.kind), row.owner_id}, row.pose);
         for (const auto& floor : root_.surfaces())
             if (floor.id && floor.frame)
                 floors_.emplace(*floor.id, &floor);
+        for (const auto& row : links_.paints)
+            paint_.insert(row.paint.id);
     }
 
     void read() {
@@ -249,11 +254,15 @@ class old_squares {
         });
         // A floor that follows a patch of another floor needs the square of that one first.
         std::vector<std::pair<link_name, patch_key_view>> follow;
-        for (const auto& [id, surface] : floors_)
+        for (const auto& [id, surface] : floors_) {
+            if (paint_.contains(id))
+                continue;
             if (const auto anchor = floor({check_kind::surface, id}, *surface))
                 follow.emplace_back(link_name{check_kind::surface, id}, *anchor);
+        }
         for (const auto& [name, anchor] : follow)
             own_row(name, patch_square(anchor));
+        place_paint();
         // They keep the order that they have among themselves.
         std::string_view last;
         for (const auto& surface : root_.surfaces())
@@ -295,6 +304,26 @@ class old_squares {
             return room->anchor->view();
         }
         return std::nullopt;
+    }
+    /// A room in paint leads to the slot of its patch, so no paint has a square before all of it has one.
+    void place_paint() {
+        const painted_ground ground{[&](link_name floor) { return home(floor); },
+                                    [&](link_name paint) { return span_square(paint.id); }};
+        const auto homes = spread_paint(links_.paints, ground, stands_.get_allocator().resource());
+        for (std::size_t at = 0; at < homes.size(); ++at)
+            if (const auto& name = links_.paints[at].paint; homes[at])
+                own_row(name, *homes[at]);
+            else
+                settings_floors_.insert(name.id);
+    }
+    [[nodiscard]] square_place span_square(std::string_view floor) const {
+        if (const auto first = first_patches_.find(floor); first != first_patches_.end())
+            return slot_square(first->second);
+        const auto found = floors_.find(floor);
+        const auto* surface = found == floors_.end() ? nullptr : found->second;
+        const bool anchored = surface != nullptr && surface->indoor_span && surface->indoor_span->parent_space &&
+                              surface->indoor_span->parent_space->anchor;
+        return anchored ? patch_square(surface->indoor_span->parent_space->anchor->view()) : square_place{};
     }
     /// The square of the lower corner of a slot, whatever window its patch has.
     [[nodiscard]] square_place slot_square(patch_key_view key) const {
@@ -508,6 +537,8 @@ class old_squares {
     std::pmr::map<std::string_view, square_place, ordinal_less> gone_;
     std::pmr::map<link_name, effective_transform, link_name_less> poses_;
     std::pmr::map<std::string_view, const root_surface*, ordinal_less> floors_;
+    /// The floors of the map that paint and have no transform.
+    std::pmr::set<std::string_view, ordinal_less> paint_;
     std::pmr::set<std::string_view, ordinal_less> settings_floors_;
     std::pmr::map<std::string_view, patch_key_view, ordinal_less> first_patches_;
     std::pmr::map<std::string_view, named_storey, ordinal_less> storeys_;

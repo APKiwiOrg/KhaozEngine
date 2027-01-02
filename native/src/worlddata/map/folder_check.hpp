@@ -206,9 +206,7 @@ enum class row_fault : std::uint8_t {
     /// mark of a turned floor in the wrong place.
     spare,
     /// The right row with another box than the format text gives the thing, by whole centimetres.
-    other_box,
-    /// Paint or a patch of it that does not stand with the floor that it paints.
-    other_square
+    other_box
 };
 
 /// A row of a page that is not as the map asks for it.

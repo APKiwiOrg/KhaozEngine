@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <map>
@@ -137,6 +138,7 @@ inline std::string with_floor_digests(std::string text) {
     const auto lease = std::get<std::unique_ptr<open_map>>(opened)->lease();
     const auto& root = *lease.picture().root;
     const khaoz::fp::FpScope scope;
+    std::size_t next = 0;
     for (const auto& surface : root.surfaces()) {
         const auto id = surface.id.value_or("");
         std::vector<patch_digest> patches;
@@ -145,10 +147,11 @@ inline std::string with_floor_digests(std::string text) {
                 patches.push_back({patch.data().key, std::get<digest256>(surface_patch_digest(patch))});
         const auto digest = surface_digest(surface, patch_list_text(std::move(patches), scope), scope);
         constexpr std::string_view member = R"("semanticSha256":")";
-        const auto row = text.find("{\"id\":\"" + id + "\",\"frame\":");
+        const auto row = text.find("{\"id\":\"" + id + "\",\"frame\":", next);
         REQUIRE(row != std::string::npos);
         const auto at = text.find(member, row) + member.size();
         text.replace(at, text.find('"', at) - at, digest.value_or(""));
+        next = at;
     }
     return text;
 }

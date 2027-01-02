@@ -54,6 +54,18 @@ files::result<files::opened_file> open_plain(const files::opened_file& folder, c
     return open_plain(std::get<files::opened_file>(child), name.filename());
 }
 
+/// Charges the length of an open file and then reads it.
+files::result<files::file_bytes> read_charged(const files::opened_file& file, std::uint64_t limit,
+                                              folder_budget& budget) {
+    auto measured = files::read_payload(file, {0});
+    const auto* longer = std::get_if<files::error>(&measured);
+    if (longer == nullptr || longer->reason != io_reason::limit_exceeded || !longer->actual || *longer->actual > limit)
+        return measured;
+    if (!budget.charge(*longer->actual))
+        throw budget_exceeded{};
+    return files::read_payload(file, {*longer->actual});
+}
+
 /// Whether the disk spells the name of a file and of its folder as the format does. A system that does not tell capital
 /// letters apart opens another spelling too, and the same map would then be damaged on every other system.
 bool spelled_exactly(const std::filesystem::path& root, const std::filesystem::path& name) {
@@ -82,7 +94,7 @@ folder_answer<folder_source> folder_source::open(std::string_view directory) noe
 }
 
 folder_answer<folder_bytes> folder_source::read_path(const folder_file& file, std::string_view path,
-                                                     std::uint64_t limit) const {
+                                                     std::uint64_t limit, folder_budget* unmeasured) const {
     const std::filesystem::path name(path);
     auto read = [&]() -> files::result<files::file_bytes> {
         const auto folder = files::open_directory(root_);
@@ -91,7 +103,10 @@ folder_answer<folder_bytes> folder_source::read_path(const folder_file& file, st
         const auto opened = open_plain(std::get<files::opened_file>(folder), name);
         if (const auto* failure = std::get_if<files::error>(&opened))
             return *failure;
-        return files::read_payload(std::get<files::opened_file>(opened), {limit});
+        const auto& plain = std::get<files::opened_file>(opened);
+        if (unmeasured != nullptr)
+            return read_charged(plain, limit, *unmeasured);
+        return files::read_payload(plain, {limit});
     }();
     folder_failure answer{folder_fault::missing, file};
     if (const auto* failure = std::get_if<files::error>(&read)) {
@@ -113,11 +128,11 @@ folder_answer<folder_bytes> folder_source::start(folder_budget& budget) const no
     const folder_file file{folder_kind::world};
     return folder_guarded(file, [&]() -> folder_answer<folder_bytes> {
         const auto most = folder_limit(file.kind);
-        auto found = read_path(file, "world.jsonl", std::min(most, budget.left()));
+        budget_scope charged(budget);
+        auto found = read_path(file, "world.jsonl", std::min(most, budget.left()), &budget);
         if (const auto* content = std::get_if<folder_bytes>(&found)) {
-            if (budget.charge(content->bytes.capacity()))
-                return found;
-            return folder_failure{folder_fault::over_budget, file};
+            charged.keep(content->bytes.capacity());
+            return found;
         }
         auto& failure = std::get<folder_failure>(found);
         if (failure.fault == folder_fault::over_limit && failure.found_bytes <= most)

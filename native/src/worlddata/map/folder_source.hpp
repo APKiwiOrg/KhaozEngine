@@ -64,9 +64,10 @@ class folder_source {
 
     explicit folder_source(std::filesystem::path root) : root_(std::move(root)), counts_(std::make_unique<counts>()) {}
 
-    /// Reads a path that folder_path has made, so its parts are plain ASCII names.
+    /// Reads a path that folder_path has made, so its parts are plain ASCII names. When nobody has said how long the
+    /// file is, the budget gets the charge for its length before a byte is read.
     [[nodiscard]] folder_answer<folder_bytes> read_path(const folder_file& file, std::string_view path,
-                                                        std::uint64_t limit) const;
+                                                        std::uint64_t limit, folder_budget* unmeasured = nullptr) const;
 
     std::filesystem::path root_;
     std::unique_ptr<counts> counts_;

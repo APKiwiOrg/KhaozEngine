@@ -166,6 +166,7 @@ std::optional<refusal> surface_digest_refusal(const root_surface& surface) {
 std::string hex_text(std::span<const std::byte> digest) {
     constexpr std::string_view hex = "0123456789abcdef";
     std::string text;
+    text.reserve(2 * digest.size());
     for (const auto byte : digest) {
         text.push_back(hex[std::to_integer<unsigned>(byte) >> 4U]);
         text.push_back(hex[std::to_integer<unsigned>(byte) & 0xfU]);

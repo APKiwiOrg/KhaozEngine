@@ -236,6 +236,12 @@ TEST_SUITE_BEGIN("map_folder_memory");
 
 TEST_CASE("a map and its pages charge what they take") {
     check_charges([](folder_budget& budget) { return map_folder::open(yard, budget); });
+    {
+        // No page tells how long a start page is, and this one is more than small change.
+        const made_world world({12, 1});
+        const auto place = world.place();
+        check_charges([&](folder_budget& budget) { return map_folder::open(place, budget); });
+    }
     folder_budget first;
     const auto opened = map_folder::open(yard, first);
     REQUIRE(std::holds_alternative<map_folder>(opened));

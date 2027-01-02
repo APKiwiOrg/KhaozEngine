@@ -354,16 +354,17 @@ output of `Build: GPU test output`. A red `Test: managed native render packet on
 run after it. Without a native build the job runs the packet alone on the retained stage. The build archives CTest reports in `native-results-<rid>`
 and the world data job in `native-worlddata-results-<rid>`. The archive of the build also holds
 `shipping-objects.txt`, the SHA-256 and path of each object that it compiled for the library, so that
-two builds can be compared without the identifiers and time stamps that a linker adds.
+two builds can be compared without the identifiers and time stamps that a linker adds. In a library run both Windows
+archives hold `object-fill.json`, which says with which Visual C++ tools the job filled its object store.
 The managed and physics jobs keep their TRX reports in `native-managed-results-<rid>` and
 `native-physics-results-<rid>`. The shipping recipe lives under `native/` and is part of the stage identity.
 The native build and lint contracts are in the [native README](../../native/README.md).
 
-Linux native builds of a pull request and of a merge group reuse compiled objects. Only a library run on
-`main`, a dispatch with `native-library`, saves them, after it compared its library from nothing with the
-library that a pull request or merge group tested. That run routes none of the change lanes, leaves out every
-job that does not build, package or check the library, and passes `full: false` to `ci-finish`, so it never
-marks its tree as tested. Its jobs and the switch that turns reuse off are described under
+Linux and Windows native builds of a pull request and of a merge group reuse compiled objects. Only a library run on
+`main`, a dispatch with `native-library`, hands them over, after it compared its Linux library from nothing with the
+library that a pull request or merge group tested, and its Windows objects with each other and the stored ones. That
+run routes none of the change lanes, leaves out every job that does not build, package or check the library, and passes
+`full: false` to `ci-finish`, so it never marks its tree as tested. Its jobs and the switch that turns reuse off are described under
 [Object cache of Product CI](../../native/README.md#object-cache-of-product-ci). A failed dispatch counts as a
 failed full run to `ci-scope`, so a red library run makes the next push to `main` run in full.
 The clean library dispatch also compares the Mac shipping object digests. Its 18:10 UTC schedule starts a build

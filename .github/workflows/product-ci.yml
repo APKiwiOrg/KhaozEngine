@@ -369,7 +369,7 @@ jobs:
       - id: takeover
         name: Find tested native stages to take over
         if: inputs.native-library && inputs.carry-native && github.ref == 'refs/heads/main' && github.actor == 'github-actions[bot]' && steps.plan.outputs.native == 'true'
-        # A search that runs out of time reports nothing, and both platforms build as usual.
+        # A search that runs out of time reports nothing, and the Mac builds as usual.
         timeout-minutes: 6
         continue-on-error: true
         env:
@@ -380,14 +380,6 @@ jobs:
         with:
           name: native-takeover-stage-osx-arm64
           path: ${{ runner.temp }}/native-takeover/osx-arm64
-          if-no-files-found: error
-          retention-days: 1
-          overwrite: ${{ github.run_attempt > 1 }}
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: contains(fromJSON(steps.takeover.outputs.rids || '[]'), 'win-x64')
-        with:
-          name: native-takeover-stage-win-x64
-          path: ${{ runner.temp }}/native-takeover/win-x64
           if-no-files-found: error
           retention-days: 1
           overwrite: ${{ github.run_attempt > 1 }}
@@ -402,12 +394,8 @@ jobs:
             matrix=$(jq -c '.include |= map(select(.runner | startswith("ubuntu")))' <<< "$matrix")
           fi
           physics=$(jq -c '.include |= map(select(.runner | startswith("macos") | not))' <<< "$matrix")
-          take_over() {
-            jq -c --argjson taken "${TAKEN_OVER:-[]}" \
-              '.include |= map(if .rid as $rid | $taken | index($rid) then .runner = "ubuntu-26.04" | .takeover = true else . end)'
-          }
-          matrix=$(take_over <<< "$matrix")
-          physics=$(take_over <<< "$physics")
+          matrix=$(jq -c --argjson taken "${TAKEN_OVER:-[]}" \
+            '.include |= map(if .rid as $rid | $taken | index($rid) then .runner = "ubuntu-26.04" | .takeover = true else . end)' <<< "$matrix")
           llvm=$(python3 -B native/scripts/native_build_recipe.py linux_verification)
           {
             for rid in linux-x64 linux-arm64 osx-arm64 win-x64; do
@@ -992,15 +980,28 @@ jobs:
         run: |
           python -B native/scripts/install-build-tools.py "$RID" "$RUNNER_TEMP/native-build-tools" \
             --archive-cache "$RUNNER_TEMP/native-build-tool-archives" >> "$GITHUB_OUTPUT"
+      # No digest means that this machine can use no ccache, and then nothing is restored and everything is compiled.
+      - name: Read the digest of the Visual C++ tools
+        id: windows-tools
+        if: runner.os == 'Windows' && contains(fromJSON(needs.scope.outputs.reuse-objects || '[]'), matrix.rid)
+        continue-on-error: true
+        uses: ./.github/actions/native-windows-test
+        with:
+          mode: tools
+          cmake: ${{ steps.tools.outputs.cmake }}
+          ccache: ${{ steps.tools.outputs.ccache }}
       - name: Restore native objects
         id: objects
-        if: contains(fromJSON(needs.scope.outputs.reuse-objects || '[]'), matrix.rid)
+        if: >-
+          contains(fromJSON(needs.scope.outputs.reuse-objects || '[]'), matrix.rid) &&
+          (runner.os != 'Windows' || steps.windows-tools.outputs.digest)
         continue-on-error: true
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/native-objects
-          key: native-objects-v1-build-${{ matrix.rid }}-${{ needs.scope.outputs.objects-hash }}-${{ github.run_id }}
-          restore-keys: native-objects-v1-build-${{ matrix.rid }}-${{ needs.scope.outputs.objects-hash }}-
+          path: native/out/native-objects
+          key: native-objects-v2-${{ matrix.rid }}-${{ steps.windows-tools.outputs.digest || needs.scope.outputs.objects-hash }}-${{ github.run_id }}
+          restore-keys: native-objects-v2-${{ matrix.rid }}-${{ steps.windows-tools.outputs.digest || needs.scope.outputs.objects-hash }}-
+          enableCrossOsArchive: true
       - name: Provision pinned Linux build image
         if: ${{ !matrix.takeover && runner.os == 'Linux' }}
         shell: bash
@@ -1019,12 +1020,14 @@ jobs:
           CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
           CTEST_EXE: ${{ steps.tools.outputs.ctest }}
           NINJA_EXE: ${{ steps.tools.outputs.ninja }}
-          OBJECTS: ${{ inputs.native-library && 'fill' || steps.objects.outcome == 'success' && 'reuse' || 'compile' }}
+          OBJECTS: ${{ inputs.native-library && 'fill' || steps.objects.outputs.cache-matched-key && 'reuse' || 'compile' }}
           CCACHE_EXE: ${{ steps.tools.outputs.ccache }}
         run: |
-          mkdir -p "$RUNNER_TEMP/native-objects"
+          # A restore that broke names no key and can leave half a folder.
+          if [[ "$OBJECTS" != reuse ]]; then rm -rf native/out/native-objects; fi
+          mkdir -p native/out/native-objects
           docker run --rm --network none --pull never -i -v "$PWD:/src" -v "$BUILD_TOOLS:$BUILD_TOOLS:ro" -w /src/native \
-            -v "$RUNNER_TEMP/native-objects:/objects" -e OBJECTS -e CCACHE_EXE \
+            -v "$PWD/native/out/native-objects:/objects" -e OBJECTS -e CCACHE_EXE \
             -e RID -e PRESET -e DOMAINS -e BUILD_PYTHON -e CMAKE_EXE -e CTEST_EXE -e NINJA_EXE \
             -e KHAOZ_REPOSITORY_ROOT=/src -e KE_SAVE_KILLS -e GITHUB_ACTIONS \
             khaoz-native-manylinux bash -euxo pipefail -s <<'OFFLINE'
@@ -1059,15 +1062,6 @@ jobs:
           OFFLINE
           python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest "--domains=$DOMAINS" "--rid=$RID" --without-tests worlddata
           sh native/scripts/stage-library.sh "$BUILD_DIR" "$RID" "$RUNNER_TEMP/native-stage" "$IMAGE"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: inputs.native-library && !matrix.takeover && runner.os == 'Linux'
-        with:
-          name: native-objects-build-${{ matrix.rid }}
-          path: ${{ runner.temp }}/native-objects
-          if-no-files-found: error
-          retention-days: 1
-          compression-level: 0
-          overwrite: ${{ github.run_attempt > 1 }}
       - name: Test X11 and Wayland in separate desktop sessions
         if: ${{ !matrix.takeover && runner.os == 'Linux' && contains(format(';{0};', env.DOMAINS), ';platform;') }}
         timeout-minutes: 10
@@ -1178,6 +1172,7 @@ jobs:
           fi
           echo "$message" >> "$GITHUB_STEP_SUMMARY"
       - name: Build and test Windows
+        id: windows-build
         if: ${{ !matrix.takeover && runner.os == 'Windows' }}
         uses: ./.github/actions/native-windows-test
         with:
@@ -1185,6 +1180,17 @@ jobs:
           cmake: ${{ steps.tools.outputs.cmake }}
           ctest: ${{ steps.tools.outputs.ctest }}
           ninja: ${{ steps.tools.outputs.ninja }}
+          ccache: ${{ steps.tools.outputs.ccache }}
+          objects: ${{ inputs.native-library && 'fill' || steps.objects.outputs.cache-matched-key && 'reuse' || '' }}
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: inputs.native-library && !matrix.takeover && (runner.os == 'Linux' || steps.windows-build.outputs.filled == 'true')
+        with:
+          name: native-objects-build-${{ matrix.rid }}
+          path: native/out/native-objects
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+          overwrite: ${{ github.run_attempt > 1 }}
       - name: Report where Windows native tests crashed
         if: ${{ !matrix.takeover && failure() && runner.os == 'Windows' }}
         # The debugger loads symbols from the network. A job that runs into its own limit uploads nothing.
@@ -1255,6 +1261,7 @@ jobs:
             ${{ env.BUILD_DIR }}/ctest*.xml
             ${{ env.BUILD_DIR }}/shipping-objects.txt
             ${{ env.BUILD_DIR }}/qualified-build.json
+            ${{ env.BUILD_DIR }}/object-fill.json
           if-no-files-found: ignore
           retention-days: 7
           overwrite: ${{ github.run_attempt > 1 }}
@@ -1279,7 +1286,7 @@ jobs:
           retention-days: 7
           overwrite: ${{ github.run_attempt > 1 }}
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: ${{ !matrix.takeover && matrix.rid == 'win-x64' }}
+        if: matrix.rid == 'win-x64'
         with:
           name: windows-vulkan-test-fixtures
           path: |
@@ -1287,8 +1294,7 @@ jobs:
             ${{ env.BUILD_DIR }}/khaoz_gpu_window_fixture.dll
             ${{ env.BUILD_DIR }}/khaoz_native_stale_abi_fixture.dll
           if-no-files-found: error
-          # A library run passes a stage on for seven more days, and the fixtures stay with the run that built it.
-          retention-days: 90
+          retention-days: 7
           overwrite: ${{ github.run_attempt > 1 }}
       - name: Verify the Metal Cocoa fixture pair
         if: ${{ !matrix.takeover && matrix.rid == 'osx-arm64' }}
@@ -1366,9 +1372,6 @@ jobs:
     if: needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 75
-    permissions:
-      contents: read
-      actions: read
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.scope.outputs.native-physics-matrix) }}
@@ -1383,38 +1386,50 @@ jobs:
         with:
           persist-credentials: false
       - name: Restore recipe build tool archives
-        if: ${{ !matrix.takeover && runner.os != 'Windows' }}
+        if: runner.os != 'Windows'
         id: build-tool-archives
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/native-build-tool-archives
           key: native-build-tool-archives-${{ matrix.rid }}-${{ hashFiles('native/ci/build-recipe.json') }}
       - id: tools
-        if: ${{ !matrix.takeover }}
         name: Install and verify recipe build tools
         shell: bash
         run: |
           python -B native/scripts/install-build-tools.py "$RID" "$RUNNER_TEMP/native-build-tools" \
             --archive-cache "$RUNNER_TEMP/native-build-tool-archives" >> "$GITHUB_OUTPUT"
       - name: Provision pinned Linux build image
-        if: ${{ !matrix.takeover && runner.os == 'Linux' }}
+        if: runner.os == 'Linux'
         shell: bash
         env:
           IMAGE: ${{ matrix.image }}
         run: |
           docker build --build-arg BASE_IMAGE="$IMAGE" --build-arg DOMAINS \
             --tag khaoz-native-manylinux --file native/ci/manylinux.Dockerfile native
+      # No digest means that this machine can use no ccache, and then nothing is restored and everything is compiled.
+      - name: Read the digest of the Visual C++ tools
+        id: windows-tools
+        if: runner.os == 'Windows' && contains(fromJSON(needs.scope.outputs.reuse-objects || '[]'), matrix.rid)
+        continue-on-error: true
+        uses: ./.github/actions/native-windows-test
+        with:
+          mode: tools
+          cmake: ${{ steps.tools.outputs.cmake }}
+          ccache: ${{ steps.tools.outputs.ccache }}
       - name: Restore native objects
         id: objects
-        if: contains(fromJSON(needs.scope.outputs.reuse-objects || '[]'), matrix.rid)
+        if: >-
+          contains(fromJSON(needs.scope.outputs.reuse-objects || '[]'), matrix.rid) &&
+          (runner.os != 'Windows' || steps.windows-tools.outputs.digest)
         continue-on-error: true
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/native-objects
-          key: native-objects-v1-worlddata-${{ matrix.rid }}-${{ needs.scope.outputs.objects-hash }}-${{ github.run_id }}
-          restore-keys: native-objects-v1-worlddata-${{ matrix.rid }}-${{ needs.scope.outputs.objects-hash }}-
+          path: native/out/native-objects
+          key: native-objects-v2-${{ matrix.rid }}-${{ steps.windows-tools.outputs.digest || needs.scope.outputs.objects-hash }}-${{ github.run_id }}
+          restore-keys: native-objects-v2-${{ matrix.rid }}-${{ steps.windows-tools.outputs.digest || needs.scope.outputs.objects-hash }}-
+          enableCrossOsArchive: true
       - name: 'Test: native world data on Linux offline'
-        if: ${{ !matrix.takeover && runner.os == 'Linux' }}
+        if: runner.os == 'Linux'
         shell: bash
         env:
           IMAGE: ${{ matrix.image }}
@@ -1423,12 +1438,14 @@ jobs:
           CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
           CTEST_EXE: ${{ steps.tools.outputs.ctest }}
           NINJA_EXE: ${{ steps.tools.outputs.ninja }}
-          OBJECTS: ${{ inputs.native-library && 'fill' || steps.objects.outcome == 'success' && 'reuse' || 'compile' }}
+          OBJECTS: ${{ inputs.native-library && 'fill' || steps.objects.outputs.cache-matched-key && 'reuse' || 'compile' }}
           CCACHE_EXE: ${{ steps.tools.outputs.ccache }}
         run: |
-          mkdir -p "$RUNNER_TEMP/native-objects"
+          # A restore that broke names no key and can leave half a folder.
+          if [[ "$OBJECTS" != reuse ]]; then rm -rf native/out/native-objects; fi
+          mkdir -p native/out/native-objects
           docker run --rm --network none --pull never -i -v "$PWD:/src" -v "$BUILD_TOOLS:$BUILD_TOOLS:ro" -w /src/native \
-            -v "$RUNNER_TEMP/native-objects:/objects" -e OBJECTS -e CCACHE_EXE \
+            -v "$PWD/native/out/native-objects:/objects" -e OBJECTS -e CCACHE_EXE \
             -e RID -e PRESET -e DOMAINS -e BUILD_PYTHON -e CMAKE_EXE -e CTEST_EXE -e NINJA_EXE \
             -e KHAOZ_REPOSITORY_ROOT=/src -e KE_SAVE_KILLS -e GITHUB_ACTIONS \
             khaoz-native-manylinux bash -euxo pipefail -s <<'OFFLINE'
@@ -1450,25 +1467,28 @@ jobs:
           "$CTEST_EXE" -LE gpu-driver -j 4 --preset "$PRESET" --test-dir "$build" --no-tests=error --output-junit "$build/ctest.xml"
           OFFLINE
           python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest "--domains=$DOMAINS" --require-save-kills
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: inputs.native-library && !matrix.takeover && runner.os == 'Linux'
-        with:
-          name: native-objects-worlddata-${{ matrix.rid }}
-          path: ${{ runner.temp }}/native-objects
-          if-no-files-found: error
-          retention-days: 1
-          compression-level: 0
-          overwrite: ${{ github.run_attempt > 1 }}
       - name: 'Test: native world data on Windows'
-        if: ${{ !matrix.takeover && runner.os == 'Windows' }}
+        id: windows-build
+        if: runner.os == 'Windows'
         uses: ./.github/actions/native-windows-test
         with:
           mode: worlddata
           cmake: ${{ steps.tools.outputs.cmake }}
           ctest: ${{ steps.tools.outputs.ctest }}
           ninja: ${{ steps.tools.outputs.ninja }}
+          ccache: ${{ steps.tools.outputs.ccache }}
+          objects: ${{ inputs.native-library && 'fill' || steps.objects.outputs.cache-matched-key && 'reuse' || '' }}
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: inputs.native-library && (runner.os == 'Linux' || steps.windows-build.outputs.filled == 'true')
+        with:
+          name: native-objects-worlddata-${{ matrix.rid }}
+          path: native/out/native-objects
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+          overwrite: ${{ github.run_attempt > 1 }}
       - name: Report where Windows native tests crashed
-        if: ${{ !matrix.takeover && failure() && runner.os == 'Windows' }}
+        if: failure() && runner.os == 'Windows'
         # The debugger loads symbols from the network. A job that runs into its own limit uploads nothing.
         timeout-minutes: 10
         shell: pwsh
@@ -1476,7 +1496,7 @@ jobs:
           scripts/windows-page-heap.ps1 -Report "$env:RUNNER_TEMP/native-worlddata-crash-report-win-x64"
           -Symbols (Join-Path $PWD $env:BUILD_DIR) -Dumps "$env:RUNNER_TEMP/native-dumps"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: ${{ !matrix.takeover && failure() && runner.os == 'Windows' }}
+        if: failure() && runner.os == 'Windows'
         with:
           name: native-worlddata-crash-report-win-x64
           path: ${{ runner.temp }}/native-worlddata-crash-report-win-x64
@@ -1484,20 +1504,16 @@ jobs:
           retention-days: 7
           overwrite: ${{ github.run_attempt > 1 }}
       - name: 'Keep test results: native-worlddata-results-${{ matrix.rid }}'
-        if: ${{ !matrix.takeover && !cancelled() }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: native-worlddata-results-${{ matrix.rid }}
-          path: ${{ env.BUILD_DIR }}/ctest*.xml
+          path: |
+            ${{ env.BUILD_DIR }}/ctest*.xml
+            ${{ env.BUILD_DIR }}/object-fill.json
           if-no-files-found: ignore
           retention-days: 7
           overwrite: ${{ github.run_attempt > 1 }}
-      - name: Take over the world data result of that build
-        if: matrix.takeover
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PRODUCERS: ${{ needs.scope.outputs.takeover-producers }}
-        run: python3 -B scripts/native-object-cache.py world-data --rid "$RID" --producers "$PRODUCERS"
 
   native-managed-linux-x64:
     name: 'Test: native-managed-linux-x64${{ matrix.none }}'
@@ -2553,6 +2569,7 @@ jobs:
           domains: ${{ env.DOMAINS }}
           llvm: ${{ needs.scope.outputs.native-llvm }}
       - name: Restore sanitizer objects
+        id: objects
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/native-objects
@@ -2563,7 +2580,9 @@ jobs:
           BUILD_TOOLS: ${{ steps.image.outputs.folder }}
           CMAKE_EXE: ${{ steps.image.outputs.cmake }}
           NINJA_EXE: ${{ steps.image.outputs.ninja }}
+          RESTORED: ${{ steps.objects.outputs.cache-matched-key }}
         run: |
+          if [[ -z "$RESTORED" ]]; then rm -rf "$RUNNER_TEMP/native-objects"; fi
           mkdir -p "$RUNNER_TEMP/native-objects"
           docker run --rm --network none --pull never -i -v "$PWD:/src" -v "$BUILD_TOOLS:$BUILD_TOOLS:ro" \
             -v "$RUNNER_TEMP/native-objects:/objects" -w /src -e CCACHE_DIR=/objects \
@@ -2586,7 +2605,7 @@ jobs:
           retention-days: 7
           overwrite: ${{ github.run_attempt > 1 }}
 
-  # A library run saves its objects only behind the byte check of its platform.
+  # The finding names the key under which native-library.yml may save the objects of this run, or none.
   native-object-bytes-linux-x64:
     name: 'Test: native-object-bytes-linux-x64'
     needs: [scope, native-build-linux-x64, native-worlddata]
@@ -2619,9 +2638,10 @@ jobs:
         name: Compare the library from nothing with the one the landing tested
         env:
           GH_TOKEN: ${{ github.token }}
+          OBJECTS_HASH: ${{ needs.scope.outputs.objects-hash }}
         run: |
           python3 -B scripts/native-object-cache.py compare --rid "$RID" --stage "$RUNNER_TEMP/native-stage" \
-            --results "$RUNNER_TEMP/native-results" --finding "$RUNNER_TEMP/finding/native-object-compare-$RID.json" >> "$GITHUB_OUTPUT"
+            --objects-hash "$OBJECTS_HASH" --results "$RUNNER_TEMP/native-results" --finding "$RUNNER_TEMP/finding/native-object-compare-$RID.json" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:
@@ -2639,29 +2659,6 @@ jobs:
       - name: Record a Mac object difference
         if: ${{ !cancelled() && env.RID == 'osx-arm64' && steps.compare.outputs.status == 'different' }}
         run: echo 'The Mac comparison found different object bytes.'
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: env.RID != 'osx-arm64' && github.ref == 'refs/heads/main' && (steps.compare.outputs.status == 'equal' || steps.compare.outputs.status == 'no-partner')
-        with:
-          name: native-objects-build-${{ env.RID }}
-          path: ${{ runner.temp }}/native-objects
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: env.RID != 'osx-arm64' && github.ref == 'refs/heads/main' && (steps.compare.outputs.status == 'equal' || steps.compare.outputs.status == 'no-partner')
-        with:
-          path: ${{ runner.temp }}/native-objects
-          key: native-objects-v1-build-${{ env.RID }}-${{ needs.scope.outputs.objects-hash }}-${{ github.run_id }}
-      - name: Empty the object folder
-        if: env.RID != 'osx-arm64' && github.ref == 'refs/heads/main' && (steps.compare.outputs.status == 'equal' || steps.compare.outputs.status == 'no-partner')
-        run: rm -rf "$RUNNER_TEMP/native-objects"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: env.RID != 'osx-arm64' && github.ref == 'refs/heads/main' && (steps.compare.outputs.status == 'equal' || steps.compare.outputs.status == 'no-partner')
-        with:
-          name: native-objects-worlddata-${{ env.RID }}
-          path: ${{ runner.temp }}/native-objects
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: env.RID != 'osx-arm64' && github.ref == 'refs/heads/main' && (steps.compare.outputs.status == 'equal' || steps.compare.outputs.status == 'no-partner')
-        with:
-          path: ${{ runner.temp }}/native-objects
-          key: native-objects-v1-worlddata-${{ env.RID }}-${{ needs.scope.outputs.objects-hash }}-${{ github.run_id }}
 
   native-object-bytes-linux-arm64:
     name: 'Test: native-object-bytes-linux-arm64'
@@ -2693,9 +2690,89 @@ jobs:
       RID: osx-arm64
     steps: *native_object_bytes_steps
 
+  # The library of cl holds its time and a new debug ID, so Windows compares its objects, and with the stored ones.
+  native-object-bytes-win-x64:
+    name: 'Test: native-object-bytes-win-x64'
+    needs: [scope, native-build-win-x64, native-worlddata]
+    if: >-
+      !cancelled() && inputs.native-library && needs.scope.result == 'success' &&
+      needs.native-build-win-x64.result == 'success' && needs.native-worlddata.result == 'success'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-results-win-x64
+          path: ${{ runner.temp }}/fills/build
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-worlddata-results-win-x64
+          path: ${{ runner.temp }}/fills/worlddata
+      # A record that is missing or broken becomes the finding of the comparison.
+      - id: fills
+        name: Read with which Visual C++ tools both jobs filled a store, and the numbers of its artifacts
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/native-object-cache.py windows-tools "$RUNNER_TEMP/fills" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.fills.outputs.tools
+        with:
+          artifact-ids: ${{ steps.fills.outputs.build }}
+          path: ${{ runner.temp }}/fresh/build
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.fills.outputs.tools
+        with:
+          artifact-ids: ${{ steps.fills.outputs.worlddata }}
+          path: ${{ runner.temp }}/fresh/worlddata
+      - id: objects
+        name: Restore the stored objects
+        if: steps.fills.outputs.tools
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: native/out/native-objects
+          key: native-objects-v2-win-x64-${{ steps.fills.outputs.tools }}-${{ github.run_id }}
+          restore-keys: native-objects-v2-win-x64-${{ steps.fills.outputs.tools }}-
+          enableCrossOsArchive: true
+      # The entries of ccache do not depend on the system, so the ccache of Linux unpacks them.
+      - id: tools
+        name: Install and verify recipe build tools
+        run: python3 -B native/scripts/install-build-tools.py linux-x64 "$RUNNER_TEMP/native-build-tools" >> "$GITHUB_OUTPUT"
+      - id: compare
+        name: Compare the objects of both jobs with each other and with the stored ones
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CCACHE_EXE: ${{ steps.tools.outputs.ccache }}
+          RESTORED: ${{ steps.objects.outputs.cache-matched-key }}
+          BUILD: ${{ steps.fills.outputs.build }}
+          WORLDDATA: ${{ steps.fills.outputs.worlddata }}
+        run: |
+          python3 -B scripts/native-object-cache.py compare-windows --fills "$RUNNER_TEMP/fills" --objects "$RUNNER_TEMP/fresh" \
+            --artifacts "$BUILD" "$WORLDDATA" \
+            --stored native/out/native-objects --restored "$RESTORED" --ccache "$CCACHE_EXE" \
+            --finding "$RUNNER_TEMP/finding/native-object-compare-win-x64.json" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: native-object-compare-win-x64
+          path: ${{ runner.temp }}/finding
+          if-no-files-found: ignore
+          retention-days: 30
+          overwrite: ${{ github.run_attempt > 1 }}
+      - name: Record a byte-equal library
+        if: steps.compare.outputs.status == 'equal'
+        run: echo 'The Windows objects from nothing equal the stored ones.'
+
   ci-passed:
     name: CI passed
-    needs: [test-secrets, scope, base-checks, linux, product-test-output, product-tests, windows-test-output, windows-tests, tooling, gpu-test-output, metal-test-output, metal-pr-test-output, native-managed-mac-test-output, water-x64, water-arm64, native-build-linux-x64, native-build-linux-arm64, native-build-osx-arm64, native-build-win-x64, native-managed-linux-x64, native-managed-linux-arm64, native-managed-osx-arm64, native-managed-win-x64, native-worlddata, native-physics, native-lint, native-tidy, native-sanitized, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-faults-linux-x64, native-gpu-sanitized-linux-x64, gpu-pr, gpu-pr-metal, terrain-pr, terrain-pr-macos, tooling-pr, tooling-pr-macos, native-object-bytes-linux-x64, native-object-bytes-linux-arm64, native-object-bytes-osx-arm64]
+    needs: [test-secrets, scope, base-checks, linux, product-test-output, product-tests, windows-test-output, windows-tests, tooling, gpu-test-output, metal-test-output, metal-pr-test-output, native-managed-mac-test-output, water-x64, water-arm64, native-build-linux-x64, native-build-linux-arm64, native-build-osx-arm64, native-build-win-x64, native-managed-linux-x64, native-managed-linux-arm64, native-managed-osx-arm64, native-managed-win-x64, native-worlddata, native-physics, native-lint, native-tidy, native-sanitized, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-faults-linux-x64, native-gpu-sanitized-linux-x64, gpu-pr, gpu-pr-metal, terrain-pr, terrain-pr-macos, tooling-pr, tooling-pr-macos, native-object-bytes-linux-x64, native-object-bytes-linux-arm64, native-object-bytes-osx-arm64, native-object-bytes-win-x64]
     if: ${{ always() && !inputs.tooling-only }}
     runs-on: ubuntu-26.04
     # Usually a minute. A landing's results have twelve minutes to arrive, repeats and rate limits included.
@@ -2761,7 +2838,7 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
           REQUIRED: >-
-            test-secrets scope native-build-linux-x64 native-build-linux-arm64 native-build-osx-arm64 native-build-win-x64 native-worlddata native-pack native-smoke native-smoke-unsupported native-object-bytes-linux-x64 native-object-bytes-linux-arm64
+            test-secrets scope native-build-linux-x64 native-build-linux-arm64 native-build-osx-arm64 native-build-win-x64 native-worlddata native-pack native-smoke native-smoke-unsupported native-object-bytes-linux-x64 native-object-bytes-linux-arm64 native-object-bytes-win-x64
             ${{ needs.scope.outputs.carry-native != 'true' && 'native-object-bytes-osx-arm64' || '' }}
         run: echo "jobs=$(jq -r --arg required "$REQUIRED" '($required | split(" ")) as $r | keys - $r | join(" ")' <<< "$NEEDS")" >> "$GITHUB_OUTPUT"
       # Before the finish, which records a full pass for other runs to reuse. A pull request never has the full Metal suite.
@@ -2839,10 +2916,10 @@ jobs:
                 needs.scope.outputs.reuse == 'true' || needs.scope.outputs.pr-gpu != 'true') &&
                 'metal-pr-test-output' || '',
                 contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && needs.scope.outputs.pr-full != 'true' &&
-                'native-object-bytes-linux-x64 native-object-bytes-linux-arm64 native-object-bytes-osx-arm64' || '') || '' }}
+                'native-object-bytes-linux-x64 native-object-bytes-linux-arm64 native-object-bytes-osx-arm64 native-object-bytes-win-x64' || '') || '' }}
           allow-skipped-always: >-
             ${{ !inputs.native-library && (inputs.linux-only || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
-                '["gpu-pr","GPU","gpu-pr-metal","GPU Metal","terrain-pr","Terrain format","terrain-pr-macos","Terrain format macOS","tooling-pr","Tooling validation","tooling-pr-macos","Tooling validation macOS","metal-test-output","Build: Metal landing test output","metal-pr-test-output","Build: Metal test output","base-checks","Test: against the base","native-object-bytes-linux-x64","Test: native-object-bytes-linux-x64","native-object-bytes-linux-arm64","Test: native-object-bytes-linux-arm64","native-object-bytes-osx-arm64","Test: native-object-bytes-osx-arm64"]' ||
+                '["gpu-pr","GPU","gpu-pr-metal","GPU Metal","terrain-pr","Terrain format","terrain-pr-macos","Terrain format macOS","tooling-pr","Tooling validation","tooling-pr-macos","Tooling validation macOS","metal-test-output","Build: Metal landing test output","metal-pr-test-output","Build: Metal test output","base-checks","Test: against the base","native-object-bytes-linux-x64","Test: native-object-bytes-linux-x64","native-object-bytes-linux-arm64","Test: native-object-bytes-linux-arm64","native-object-bytes-osx-arm64","Test: native-object-bytes-osx-arm64","native-object-bytes-win-x64","Test: native-object-bytes-win-x64"]' ||
                 needs.scope.outputs.pr-full == 'true' && needs.scope.outputs.pr-full-skips || '[]' }}
           full: >-
             ${{ (inputs.linux-only || inputs.native-library || needs.scope.outputs.reuse == 'true' || needs.scope.outputs.group-reuse == 'true') && 'false' ||

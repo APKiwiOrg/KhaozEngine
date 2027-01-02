@@ -406,9 +406,9 @@ Only the Windows Vulkan `rest` shard downloads these fixtures. It uses the Produ
 verified stage and keeps discovery and execution evidence for the managed cases. See the
 [Windows Vulkan leg](CROSS-PLATFORM.md#windows-vulkan-leg).
 
-Native builds of pull requests and merge groups can reuse compiled objects. The library run saves the Linux
-archives on `main`. The Native library workflow promotes the Mac archive from the tested landing.
-The Linux and Mac comparisons control reuse, and an open issue labelled `native-object-cache-off` can disable it. See
+Native builds of pull requests and merge groups can reuse compiled objects. The Native library workflow saves the
+objects of Linux and Windows from the library run and those of the Mac from the tested landing, and keeps one copy of each
+on `main`. The comparison of each platform controls its reuse, and an open issue labelled `native-object-cache-off` can disable it. See
 [Object cache of Product CI](../native/README.md#object-cache-of-product-ci) before you close one.
 
 Held task and integration PRs carry `ci/product-only` until their landing gate. Product CI runs

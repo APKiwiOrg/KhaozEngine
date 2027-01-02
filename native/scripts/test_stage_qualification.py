@@ -4,8 +4,9 @@ from contextlib import redirect_stdout
 import hashlib
 import io
 import json
+import ntpath
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import platform
 import re
 import runpy
@@ -13,13 +14,16 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
+from compile_commands import unlaunch_compile_commands
 from native_source import GROUND_CORPUS_SETS, NATIVE, pack_source_identity
 from native_build_recipe import needs_pinned_llvm, read_recipe
 from native_macos_toolchain import MacToolchain
 from native_notices import MissingVendorNotice, render_notices
+from native_object_cache import TARGET_NAMESPACE
 from native_stage import LIBRARIES, StageRefusal, validate, write_inventory
 from native_sub_builds import POSE_PASSES, WORLDMATH
 from ninja_qualification import COMPILE_EVIDENCE, shipping_compile_commands, shipping_notice_inputs
@@ -473,6 +477,47 @@ set_target_properties(stray PROPERTIES POSITION_INDEPENDENT_CODE ON PREFIX "" SU
                 BUILD(rid, "fixture", build, [], native, objects=objects, ccache=wrapper)
             self.assertFalse((build / "qualified-build.json").exists())
 
+    @unittest.skipIf(platform.system() == "Windows", "Fixture uses a POSIX toolchain")
+    def test_a_windows_build_reuses_objects_of_the_same_compiler_only(self):
+        ccache = recipe_ccache(self)
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            native, rid = native_project(root)
+            for name in ("scripts/preprocess-cl-for-cache.py", "ci/build-recipe.json"):
+                (native / name).parent.mkdir(exist_ok=True)
+                shutil.copy2(NATIVE / name, native / name)
+            git(root, "add", "native")
+            git(root, "commit", "-qm", "Install cache inputs")
+            toolchains = [root / name for name in ("toolchain", "other")]
+            for folder in toolchains:
+                folder.mkdir()
+                for part in ("cl.exe", "c2.dll"):
+                    (folder / part).write_text(f'#!/bin/sh\nexec "{shutil.which("cc") or shutil.which("gcc")}" "$@"\n')
+                    (folder / part).chmod(0o755)
+            compiler, other = (folder / "cl.exe" for folder in toolchains)
+
+            def compiled(driver=compiler, **options):
+                build = root / "build"
+                # The host's own flags and library name stand in.
+                with (mock.patch.dict(os.environ, CC=str(driver), PATH=f"{compiler.parent}{os.pathsep}{os.environ['PATH']}"),
+                      mock.patch.dict(BUILD.__globals__, audit_target_flags=lambda *_, **__: {}),
+                      mock.patch.dict(LIBRARIES, {"win-x64": LIBRARIES[rid]})):
+                    try:
+                        BUILD("win-x64", "fixture", build, [], native, objects=root / "objects", ccache=ccache, **options)
+                        receipt = json.loads((build / "qualified-build.json").read_text())
+                    finally:
+                        shutil.rmtree(build)
+                return receipt["reused_objects"], receipt["cache_misses"]
+
+            self.assertEqual((0, 2), compiled(compile_all=True))
+            self.assertEqual((2, 0), compiled())
+            # cl.exe stays the same when only the optimizer behind it changes.
+            with compiler.with_name("c2.dll").open("a") as optimizer:
+                optimizer.write("# serviced\n")
+            self.assertEqual((0, 2), compiled())
+            with self.assertRaises(ValueError):
+                compiled(other)
+
     def test_macos_fingerprint_changes_with_the_xcode_compiler_or_sdk(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -602,6 +647,37 @@ set_target_properties(stray PROPERTIES POSITION_INDEPENDENT_CODE ON PREFIX "" SU
                 else:
                     with self.assertRaises(ValueError):
                         shipping_compile_commands(build, launcher=ccache, require_launcher=True)
+
+    def test_a_windows_compile_names_everything_that_its_object_records_to_the_cache(self):
+        folder, launcher = "D:/work/build", "D:/tools/ccache.exe"
+        cl = "C:/Program Files/VC/bin/HostX64/x64/cl.exe"
+        setting = f"{launcher};{TARGET_NAMESPACE}"
+        command = (r'D:\tools\ccache.exe namespace=D:/work/build/src/CMakeFiles/core.dir "C:\Program Files\VC\bin\HostX64\x64\cl.exe" '
+                   r"/nologo /Z7 /Fosrc\CMakeFiles\core.dir\a.cpp.obj /Fdsrc\CMakeFiles\core.dir\ /FS -c D:\work\a.cpp")
+        with tempfile.TemporaryDirectory() as temp:
+            build = Path(temp)
+            (build / "CMakeCache.txt").write_text(f"CMAKE_CXX_COMPILER:FILEPATH={cl}\n"
+                                                  f"CMAKE_CXX_COMPILER_LAUNCHER:STRING={setting}\n")
+
+            def plain(text, allowed=setting):
+                entry = {"directory": folder, "file": "a.cpp", "output": r"src\CMakeFiles\core.dir\a.cpp.obj", "command": text}
+                with mock.patch.multiple("compile_commands", os=SimpleNamespace(name="nt", path=ntpath), Path=PureWindowsPath):
+                    entry, = unlaunch_compile_commands(build, [entry], launcher=allowed)
+                return entry["arguments"]
+
+            self.assertEqual([cl.replace("/", "\\"), "/nologo"], plain(command)[:2])
+            plain(command.replace("core.dir\\ /FS", r"core.dir\core.pdb /FS"))
+            plain(command.replace("/FS", r"/MP /FS /Yusrc\pch.hpp"))
+            without_database = re.sub(r"/Fd\S+ ", "", command)
+            plain(without_database)
+            for reason, text in (("another target", without_database.replace("CMakeFiles/core.dir", "CMakeFiles/core.di")),
+                                 ("no target", re.sub(r"namespace=\S+ ", "", command)),
+                                 ("a shared program database", command.replace(r"/Fdsrc\CMakeFiles\core.dir", "/Fdsrc")),
+                                 ("an option ccache leaves out", command.replace("/FS", "/MP /FS"))):
+                with self.subTest(reason=reason), self.assertRaises(ValueError):
+                    plain(text)
+            with self.assertRaises(ValueError):
+                plain(command, launcher)
 
     def test_assembles_exactly_four_parts_before_copying(self):
         with tempfile.TemporaryDirectory() as temp:

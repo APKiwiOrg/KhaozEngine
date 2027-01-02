@@ -1,7 +1,11 @@
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('shipping', 'native', 'worlddata', 'library')]
-    [string]$Mode
+    [ValidateSet('shipping', 'native', 'worlddata', 'library', 'tools')]
+    [string]$Mode,
+    # fill compiles everything into the object store and reuse builds from it. The mode tools only says the digest of
+    # the Visual C++ tools, which is empty when nothing can be reused on this machine.
+    [ValidateSet('', 'fill', 'reuse')]
+    [string]$Objects = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -15,6 +19,28 @@ if (!$vs) {
 Import-Module (Join-Path $vs 'Common7/Tools/Microsoft.VisualStudio.DevShell.dll')
 Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation `
     -DevCmdArguments "-arch=$($recipe.msvc_arch) -host_arch=$($recipe.msvc_arch) -vcvars_ver=$($recipe.msvc_toolset)"
+if ($Objects -eq 'reuse' -or $Mode -eq 'tools') {
+    $digest = ''
+    try {
+        $PSNativeCommandUseErrorActionPreference = $false
+        $answer = @(& python -B native/scripts/msvc-tools-digest.py --ccache "$env:CCACHE_EXE" 2>&1 | ForEach-Object { "$_" })
+        if ($LASTEXITCODE -eq 0 -and $answer -and $answer[-1] -match '^[0-9a-f]{64}$') { $digest = $answer[-1] }
+        $reason = $answer -join ' '
+    } catch {
+        $reason = "$_"
+    } finally {
+        $PSNativeCommandUseErrorActionPreference = $true
+    }
+    "digest=$digest" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+    if (!$digest) {
+        $Objects = ''
+        $message = "Windows compiles everything without ccache. $reason"
+        Write-Host "::warning::$message"
+        $message | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
+    }
+    # The shell of the step ends with the code of the last program, and a doubt is no failure.
+    if ($Mode -eq 'tools') { exit 0 }
+}
 $env:CC = $recipe.cc
 $env:CXX = $recipe.cxx
 $buildDirectory = if ($env:BUILD_DIR) { $env:BUILD_DIR } else { "native/out/build/$env:PRESET" }
@@ -26,6 +52,18 @@ if ($Mode -in 'shipping', 'native') {
     $testSelection = @('--without-tests', 'worlddata')
 }
 $buildSelection = @(if ($Mode -eq 'library') { '--library-only' } else { $testSelection })
+# The byte check of the run reads this record. Any code but 0 leaves the store empty and the build goes on without ccache.
+$fillRecord = if ($Objects -eq 'fill') { Join-Path $env:RUNNER_TEMP 'object-fill.json' }
+if ($fillRecord) {
+    $PSNativeCommandUseErrorActionPreference = $false
+    python -B native/scripts/check-msvc-object-cache.py --ccache "$env:CCACHE_EXE" --record $fillRecord
+    if ($LASTEXITCODE -ne 0) { $Objects = '' }
+    $PSNativeCommandUseErrorActionPreference = $true
+}
+if ($Objects) {
+    $buildSelection += '--objects', 'native/out/native-objects', '--ccache', $env:CCACHE_EXE
+    if ($Objects -eq 'fill') { $buildSelection += '--compile-all' }
+}
 $archiveCache = Join-Path $env:RUNNER_TEMP 'native-build-tool-archives'
 
 $PSNativeCommandUseErrorActionPreference = $false
@@ -55,6 +93,10 @@ if ($compileExit -ne 0) {
         Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
     Write-Host "Recorded $($diagnostics.Count) lines in the job summary."
     exit $compileExit
+}
+if ($fillRecord) {
+    Copy-Item -LiteralPath $fillRecord -Destination $buildDirectory -ErrorAction Ignore
+    "filled=$(($Objects -eq 'fill').ToString().ToLowerInvariant())" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
 }
 
 $build = Join-Path $PWD $buildDirectory

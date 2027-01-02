@@ -1,6 +1,7 @@
 """Install recipe tools only after checking their release archive hashes."""
 
 import hashlib
+from http.client import HTTPException
 from pathlib import Path
 import re
 import shutil
@@ -26,7 +27,8 @@ def download(url, archive):
                 source_url = source.geturl()
                 shutil.copyfileobj(source, output)
             return
-        except OSError as error:
+        # A body that breaks off is an HTTPException and no OSError.
+        except (OSError, HTTPException) as error:
             if isinstance(error, HTTPError):
                 host = urlsplit(error.url).hostname
                 failure = f"HTTP {error.code}"
@@ -94,14 +96,23 @@ def install(recipe, rid, destination, *, archive_cache=None):
              "ninja": command(ninja_bin, "ninja", extension)}
     expected = {"cmake": f"cmake version {toolchain['cmake_version']}",
                 "ctest": f"ctest version {toolchain['cmake_version']}", "ninja": toolchain["generator_version"]}
-    if "ccache" in specifications:
-        spec = specifications["ccache"]
-        ccache_bin = install_tool(spec, destination / "ccache", archive_cache)
-        tools["ccache"] = command(ccache_bin, "ccache", extension)
-        expected["ccache"] = f"ccache version {spec['version']}"
     for name, path in tools.items():
         verify_version(path, expected[name])
+    if "ccache" in specifications:
+        try:
+            tools["ccache"] = install_ccache(specifications["ccache"], destination / "ccache", archive_cache, extension)
+        except (OSError, HTTPException, ValueError, subprocess.CalledProcessError) as error:
+            # A Windows build goes on without it. The others compile through it, also when they reuse nothing.
+            if rid != "win-x64":
+                raise
+            print(f"::warning::ccache could not be installed: {error}", file=sys.stderr)
     return tools
+
+
+def install_ccache(specification, destination, archive_cache, extension):
+    program = command(install_tool(specification, destination, archive_cache), "ccache", extension)
+    verify_version(program, f"ccache version {specification['version']}")
+    return program
 
 
 def verify_version(path, expected):

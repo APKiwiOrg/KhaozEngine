@@ -152,7 +152,7 @@ class StepTests(unittest.TestCase):
 
 
 class FetchTests(unittest.TestCase):
-    BUILD, LIBRARY_RUN = 41, 42
+    BUILD = 41
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -162,15 +162,14 @@ class FetchTests(unittest.TestCase):
         upload, = (step["with"] for step in steps("product-ci.yml", "native-build-win-x64") if "khaoz_gpu_wait_fixture.dll" in str(step.get("with")))
         self.name, self.libraries = upload["name"], [Path(line).name for line in upload["path"].split("\n") if line]
         self.archive = self.host.publish(self.BUILD, self.name, self.libraries)
-        self.host.publish(self.LIBRARY_RUN, "khaoz-native-stage-win-x64", ["inventory.json"])
-        self.host.stage(self.LIBRARY_RUN, taken_over={"run": self.BUILD, "attempt": 1})
+        self.host.stage(self.BUILD)
 
     def fetch(self):
         with self.host.online(), redirect_stdout(io.StringIO()):
             FIXTURES["fetch"](json.loads(self.host.receipt.read_text()), self.host.library, self.root / "fixtures")
 
     # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2548
-    def test_the_fixtures_of_a_passed_on_stage_come_from_its_first_build(self):
+    def test_the_fixtures_come_from_the_build_of_the_stage(self):
         self.fetch()
         found = {path.name: path.read_text() for path in (self.root / "fixtures").glob("*.dll")}
         self.assertEqual({name: f"{name} of {self.BUILD}" for name in self.libraries}, found)

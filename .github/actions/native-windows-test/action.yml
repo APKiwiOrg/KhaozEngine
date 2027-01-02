@@ -2,7 +2,7 @@ name: Windows native validation
 description: Compile the pinned Windows native library and optionally exercise its CTest suites.
 inputs:
   mode:
-    description: Shipping library and tests, native tests, worlddata tests, or library only.
+    description: Shipping library and tests, native tests, worlddata tests, library only, or only the digest of the tools.
     required: true
   cmake:
     description: Previously installed CMake, or empty to install the pinned tools.
@@ -13,6 +13,21 @@ inputs:
   ninja:
     description: Previously installed Ninja.
     default: ''
+  ccache:
+    description: Previously installed ccache, for the digest of the tools and for objects.
+    default: ''
+  objects:
+    description: >-
+      fill compiles everything into native/out/native-objects, and reuse builds from the objects there. Empty builds
+      without ccache.
+    default: ''
+outputs:
+  digest:
+    description: Digest of the Visual C++ tools, or empty when nothing can be reused on this machine.
+    value: ${{ steps.build.outputs.digest }}
+  filled:
+    description: Whether a fill left its objects.
+    value: ${{ steps.build.outputs.filled }}
 runs:
   using: composite
   steps:
@@ -31,6 +46,7 @@ runs:
         python -B native/scripts/install-build-tools.py win-x64 "$RUNNER_TEMP/native-build-tools" \
           --archive-cache "$RUNNER_TEMP/native-build-tool-archives" >> "$GITHUB_OUTPUT"
     - name: Compile and validate Windows native output
+      id: build
       shell: pwsh
       env:
         MODE: ${{ inputs.mode }}
@@ -38,6 +54,8 @@ runs:
         CMAKE_EXE: ${{ inputs.cmake || steps.tools.outputs.cmake }}
         CTEST_EXE: ${{ inputs.ctest || steps.tools.outputs.ctest }}
         NINJA_EXE: ${{ inputs.ninja || steps.tools.outputs.ninja }}
+        CCACHE_EXE: ${{ inputs.ccache || steps.tools.outputs.ccache }}
+        OBJECTS: ${{ inputs.objects }}
         KHAOZ_REPOSITORY_ROOT: ${{ github.workspace }}
         KE_SAVE_KILLS: '1'
-      run: scripts/native-windows-ci.ps1 -Mode $env:MODE
+      run: scripts/native-windows-ci.ps1 -Mode $env:MODE -Objects "$env:OBJECTS"

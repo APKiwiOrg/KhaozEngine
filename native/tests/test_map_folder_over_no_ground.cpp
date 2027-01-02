@@ -69,6 +69,36 @@ std::string line_at(const std::string& id, const std::string& key,
     return changed_everywhere(line, {R"("heightUnits":null)", R"("heightUnits":)" + std::to_string(height)});
 }
 
+using renaming = std::pair<std::string, std::string>;
+
+/// Puts other names into a text, in the order in which they stand there.
+std::string renamed(std::string_view text, const std::vector<renaming>& names) {
+    std::string made;
+    for (const auto& [from, to] : names) {
+        const auto at = text.find(from);
+        REQUIRE(at != text.npos);
+        made.append(text.substr(0, at)).append(to);
+        text.remove_prefix(at + from.size());
+    }
+    return made.append(text);
+}
+
+/// How a window ends, and what its rooms and its ground say about it.
+std::string ending(const scene_manifest& manifest, const std::shared_ptr<const scene_source>& source,
+                   const ground_box& box) {
+    const auto scope = scope_of(box, scene_channels::all);
+    const auto answer = acquire_scene(manifest, source, scope, {});
+    auto text = "status " + std::to_string(static_cast<int>(answer.status));
+    for (const auto* error : {&answer.detail, &answer.capacity})
+        if (*error)
+            text.append(", ").append(whole_text(**error));
+    if (answer.scene)
+        for (const auto& line : product_of(manifest, source, scope, answer).lines)
+            if (line.starts_with("rooms ") || line.starts_with("no triangles "))
+                text.append(", ").append(line);
+    return text;
+}
+
 struct room_ring {
     std::string_view room;
     std::string_view home;
@@ -291,6 +321,169 @@ TEST_CASE("a patch that is read for one record does not give a window the transf
     // Both rooms stand in the same patch, and only one of them is turned.
     CHECK(transforms_in({6, 31, 7, 32}).empty());
     CHECK(transforms_in(in_the_tent(2, 2)) == names{"tent-domain"});
+}
+
+/// A map in whose ground names lead back or nowhere. The writer makes no such map, so the finished files change.
+struct damaged_ground {
+    /// The records of each patch of the floor, from its square on, and the other names that are put into them.
+    std::vector<std::vector<std::string>> records;
+    std::vector<std::vector<renaming>> names;
+
+    [[nodiscard]] std::vector<ground_strip> strips() const {
+        std::vector<ground_strip> strips;
+        for (std::size_t n = 0; n < records.size(); ++n) {
+            auto& strip = strips.emplace_back(ground_strip{"floor", 6 + static_cast<std::int32_t>(n)});
+            strip.records = records[n];
+        }
+        strips.push_back({"moved", 0});
+        return strips;
+    }
+    void damage(const moved_ground& map) const {
+        for (std::size_t n = 0; n < names.size(); ++n)
+            map.damage({6 + static_cast<std::int32_t>(n), 0},
+                       [&](const std::string& text) { return renamed(text, names[n]); });
+    }
+};
+
+constexpr ground_box damaged_ground_box{400, 30, 401, 31};
+
+/// Both formats end a window beside such records, in the next square and on the ground of their patch in the same way.
+void ends_alike(const both_formats& map) {
+    for (const auto& box : {ground_box{40, 40, 41, 41}, {70, 11.5, 71, 12.5}, damaged_ground_box}) {
+        CAPTURE(box.min_x);
+        CHECK(ending(scene_manifest{}, map.ten(), box) == ending(*map.map, map.nine, box));
+    }
+}
+
+/// Ten thousand records that each name the next one. One patch has no room for all of them.
+template <typename Row, typename Name>
+damaged_ground ten_thousand(std::vector<std::string> first, const Row& row, const Name& name) {
+    constexpr int patches = 10, in_one = 1000;
+    damaged_ground made{std::vector<std::vector<std::string>>(patches), std::vector<std::vector<renaming>>(patches)};
+    made.records.front() = std::move(first);
+    for (int n = 0; n < patches * in_one; ++n) {
+        const auto patch = static_cast<std::size_t>(n / in_one);
+        row(made.records[patch], n, patch_key("floor", 6 + n / in_one, -1));
+        if (n + 1 < patches * in_one)
+            name(made.names[patch], n + 1, patch_key("floor", 6 + (n + 1) / in_one, -1));
+    }
+    return made;
+}
+
+TEST_CASE("walls and stairs of a damaged map whose names lead back or nowhere end every question as in format 9") {
+    const auto key = patch_key("floor", 6, -1);
+    const auto wall_named = [](int n) { return "wall-" + std::to_string(10'000 + n); };
+    const auto add_wall = [&](std::vector<std::string>& rows, int n, const std::string&) {
+        rows.push_back(R"({"type":"strip","id":")" + wall_named(n) + R"(","lowerChain":)" + named("line-00000", key) +
+                       R"(,"upperChain":)" + named("upper-line", key) + R"(,"facing":2,"materialId":1})");
+    };
+    const auto stairs = [&](const std::string& id) {
+        return R"({"type":"link","id":")" + id + R"(","upperSpace":)" + named("outside", key) + R"(,"lowerSpace":)" +
+               named("outside", key) + R"(,"openings":[],"portals":[],"geometryOwners":[)" + named("line-00000", key) +
+               "]}";
+    };
+    const std::string lower = R"("lowerChain":{"id":")", carrier = R"("geometryOwners":[{"id":")";
+    const auto line = [&](const std::string& id) { return renaming{lower + "line-00000", lower + id}; };
+    const auto carried_by = [&](const std::string& id) { return renaming{carrier + "line-00000", carrier + id}; };
+    std::vector<std::string> others{line_at("line-00000", key, {{10, -12}, {14, -12}}),
+                                    line_at("upper-line", key, {{10, -12}, {14, -12}}, 300),
+                                    space("outside", R"(1,"parent":null)"), stairs("stairs-a"), stairs("stairs-b")};
+    damaged_ground made{{others}, {}};
+    for (const int n : {0, 1})
+        add_wall(made.records.front(), n, key);
+    std::string held = wall_named(0);
+    bool asked_above = true, all_stand_somewhere = true;
+    SUBCASE("a wall is a line of its own") { made.names = {{line(wall_named(0))}}; }
+    SUBCASE("two walls are a line of each other") {
+        made.names = {{line(wall_named(1)), line(wall_named(0))}};
+        asked_above = false;
+    }
+    SUBCASE("a line of a wall is a room") { made.names = {{line("outside")}}; }
+    SUBCASE("a line of a wall is missing") {
+        made.names = {{line("gone")}};
+        held.clear();
+    }
+    SUBCASE("each of ten thousand walls is a line of the one before it") {
+        made = ten_thousand(others, add_wall, [&](std::vector<renaming>& names, int n, const std::string& patch) {
+            names.emplace_back(R"("lowerChain":)" + named("line-00000", key),
+                               R"("lowerChain":)" + named(wall_named(n), patch));
+        });
+        asked_above = false;
+    }
+    SUBCASE("stairs stand on themselves") {
+        made.names = {{carried_by("stairs-a")}};
+        held = "stairs-b";
+    }
+    SUBCASE("two stairs stand on each other") {
+        made.names = {{carried_by("stairs-b"), carried_by("stairs-a")}};
+        held = "line-00000";
+    }
+    SUBCASE("what carries stairs is missing") {
+        made.names = {{carried_by("gone")}};
+        held = "stairs-b";
+        all_stand_somewhere = false;
+    }
+    const moved_ground ground({512, 0, 0, 0, 1}, made.strips(), {}, "one");
+    made.damage(ground);
+    const both_formats map(ground);
+    ends_alike(map);
+    if (!asked_above)
+        return;
+    // Format 9 finds them by their patch alone, and there it says what is wrong with them. Nobody can say where stairs
+    // stand that nothing carries.
+    const ground_box above{11, 11.5, 12, 12.5};
+    CHECK(ending(scene_manifest{}, map.ten(), above) ==
+          ending(*map.map, map.nine, all_stand_somewhere ? damaged_ground_box : above));
+    if (!held.empty())
+        CHECK(records_in(map, above).contains(held));
+}
+
+TEST_CASE("rooms of a damaged map whose parents lead back or nowhere end every question as in format 9") {
+    const auto key = patch_key("floor", 6, -1), outside = named("outside", key);
+    const auto room_named = [](int n) { return "room-" + std::to_string(10'000 + n); };
+    // A hundred rooms in a row, each a quarter of a metre wide.
+    const auto add_room = [&](std::vector<std::string>& rows, int n, const std::string& home) {
+        const auto id = room_named(n);
+        const int x = n % 100, z = -(n / 100);
+        const auto outline = R"("rects":[{"minX":")" + std::to_string(x) + R"(","minZ":")" + std::to_string(z - 1) +
+                             R"(","maxX":")" + std::to_string(x + 1) + R"(","maxZ":")" + std::to_string(z) +
+                             R"("}],"rings":[])";
+        rows.push_back(space(id, R"(2,"parent":)" + outside));
+        rows.push_back(changed(ring({id, home, outside, outline}),
+                               {R"("denominator":1},"heightUnitMetres")", R"("denominator":4},"heightUnitMetres")"}));
+    };
+    // The room and its ring both name the parent.
+    const auto add_child = [&](std::vector<renaming>& names, const std::string& parent) {
+        names.insert(names.end(), 2, {R"("parent":)" + outside, R"("parent":)" + parent});
+    };
+    const std::vector<std::string> others{space("outside", R"(1,"parent":null)")};
+    damaged_ground made{{others}, {{}}};
+    for (const int n : {0, 1})
+        add_room(made.records.front(), n, key);
+    bool whole = false;
+    SUBCASE("nothing is wrong") { whole = true; }
+    SUBCASE("a room is its own parent") { add_child(made.names.front(), named(room_named(0), key)); }
+    SUBCASE("two rooms are parents of each other") {
+        add_child(made.names.front(), named(room_named(1), key));
+        add_child(made.names.front(), named(room_named(0), key));
+    }
+    SUBCASE("the parent of a room is a ring") { add_child(made.names.front(), named(room_named(0) + "-domain", key)); }
+    SUBCASE("the parent of a room is missing") { add_child(made.names.front(), named("gone", key)); }
+    SUBCASE("each of ten thousand rooms is the parent of the one before it") {
+        made = ten_thousand(others, add_room, [&](std::vector<renaming>& names, int n, const std::string& patch) {
+            add_child(names, named(room_named(n), patch));
+        });
+    }
+    const moved_ground ground({512, 0, 0, 0, 1}, made.strips(), {}, "one");
+    made.damage(ground);
+    const both_formats map(ground);
+    ends_alike(map);
+    const auto above = ending(scene_manifest{}, map.ten(), {0.125, 0.0625, 0.375, 0.1875}),
+               on_ground = ending(*map.map, map.nine, damaged_ground_box);
+    // Each window meets the limit of the depth at a room of its own.
+    const auto until_depth = [](const std::string& text) { return text.substr(0, text.find("MaxRecordDepth ")); };
+    CHECK(until_depth(above) == until_depth(on_ground));
+    CHECK((above == ending(scene_manifest{}, map.ten(), {40, 40, 41, 41})) == whole);
 }
 
 TEST_CASE("every window asks for the records over it, and only a search around one patch does not") {

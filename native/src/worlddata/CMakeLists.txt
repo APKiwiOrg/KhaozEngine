@@ -2197,7 +2197,8 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_search_boxes.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_convert_scene.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_plant_pages.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_links.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_values.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/test_map_folder_memory.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_plants.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_folder_memory.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_over_no_ground.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_folder_plants.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_names.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_read.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_product.cpp" APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
     khaoz_add_doctest(worlddata.MapFolderDigests 10 --test-suite=map_folder_digests)
@@ -2241,7 +2242,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapFolderPlants 12 --test-suite=map_folder_plants)
     khaoz_add_doctest(worlddata.MapFolderClearing 6 --test-suite=map_folder_clearing)
     khaoz_add_doctest(worlddata.MapFolderWalls 4 --test-suite=map_folder_walls)
-    khaoz_add_doctest(worlddata.MapFolderOverNoGround 11 --test-suite=map_folder_over_no_ground)
+    khaoz_add_doctest(worlddata.MapFolderOverNoGround 13 --test-suite=map_folder_over_no_ground)
     khaoz_add_doctest(worlddata.MapFolderStoredWindows 2 --test-suite=map_folder_stored_windows)
     khaoz_add_doctest(worlddata.MapFolderSharing 8 --test-suite=map_folder_sharing)
     khaoz_add_doctest(worlddata.MapFolderWindow 31 --test-suite=map_folder_window)

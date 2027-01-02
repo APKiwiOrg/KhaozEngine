@@ -40,6 +40,13 @@ std::optional<covered_cells> cells_of(const topology_record& record) noexcept {
     return std::nullopt;
 }
 
+/// Whether a record gives another one its place: a line does that for a wall, and everything but stairs for stairs. So
+/// no damaged map leads back to a record.
+bool carries(const topology_record& carrier, const topology_record& record) noexcept {
+    return std::holds_alternative<wall_strip>(record.value) ? std::holds_alternative<boundary_chain>(carrier.value)
+                                                            : !std::holds_alternative<vertical_link>(carrier.value);
+}
+
 } // namespace
 
 /// Finds the place of records whose names all lead to something that is loaded.
@@ -68,8 +75,7 @@ class folder_standing_records::places {
         visit_carriers(record, [&](const record_ref& reference) {
             if (const auto answer = rows_.patch(reference.anchor); const auto* more = std::get_if<not_loaded>(&answer))
                 add(*more, missing);
-            else if (const auto* carrier = stored_.find(reference);
-                     carrier != nullptr && !std::holds_alternative<vertical_link>(carrier->value))
+            else if (const auto* carrier = stored_.find(reference); carrier != nullptr && carries(*carrier, record))
                 wait_for(*carrier, missing);
         });
     }

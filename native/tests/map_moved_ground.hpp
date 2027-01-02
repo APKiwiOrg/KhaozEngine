@@ -161,6 +161,12 @@ class moved_ground {
 
     [[nodiscard]] std::string nine() const { return copy_.place() + "/whole.json"; }
     [[nodiscard]] std::string ten() const { return copy_.place(); }
+    /// Changes the ground of a square in both formats, as another program would that checks nothing.
+    template <typename Edit> void damage(square_place square, const Edit& edit) const {
+        const auto ground = folder_path({folder_kind::ground, square}).value_or("");
+        copy_.save(ground, edit(copy_.read(ground)));
+        copy_.write({"whole.json", edit(copy_.read("whole.json"))});
+    }
 
   private:
     map_copy copy_{"river"};

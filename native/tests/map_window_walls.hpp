@@ -176,7 +176,9 @@ class map_walls {
     template <typename Visit> void visit_lines(const topology_record& record, const Visit& visit) const {
         visit_carriers(record, [&](const record_ref& carrier) {
             visit(carrier.anchor);
-            if (const auto* wall = stored(carrier); wall != nullptr && std::holds_alternative<wall_strip>(wall->value))
+            if (const auto* wall = stored(carrier); wall != nullptr &&
+                                                    std::holds_alternative<wall_strip>(wall->value) &&
+                                                    !std::holds_alternative<wall_strip>(record.value))
                 visit_lines(*wall, visit);
         });
     }

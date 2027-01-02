@@ -77,11 +77,15 @@ void add_uncovered(const khaoz::fp::FpScope& fp, const wet_triangle& water, std:
     }
 }
 
-std::optional<std::string> first_uncovered(const khaoz::fp::FpScope& fp, const wet_area& water, const wet_area& cover,
-                                           const scene_box& window) {
-    for (const auto& [layer, triangles] : water) {
-        const auto at = cover.find(layer);
-        const auto by = at == cover.end() ? std::span<const wet_triangle>{} : std::span(at->second);
+struct covered_water {
+    const wet_area& water;
+    const wet_area& cover;
+};
+
+std::optional<std::string> first_uncovered(const khaoz::fp::FpScope& fp, covered_water areas, const scene_box& window) {
+    for (const auto& [layer, triangles] : areas.water) {
+        const auto at = areas.cover.find(layer);
+        const auto by = at == areas.cover.end() ? std::span<const wet_triangle>{} : std::span(at->second);
         uncovered_water found;
         for (const auto& triangle : triangles)
             if (!apart(triangle.box, window))
@@ -193,9 +197,9 @@ std::optional<std::string> wet_area_difference(const authored_water& raw, std::s
                 for (const auto& triangle : region.triangles)
                     given[{cell.key.space, region.kind}].push_back(placed(fp, triangle));
         }
-        if (const auto lost = first_uncovered(fp, authored, given, window))
+        if (const auto lost = first_uncovered(fp, {.water = authored, .cover = given}, window))
             difference.append(side).append(" lacks ").append(*lost);
-        else if (const auto surplus = first_uncovered(fp, given, authored, window))
+        else if (const auto surplus = first_uncovered(fp, {.water = given, .cover = authored}, window))
             difference.append(side).append(" has too much ").append(*surplus);
     }
     return difference.empty() ? std::nullopt : std::optional(std::move(difference));

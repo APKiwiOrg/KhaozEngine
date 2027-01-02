@@ -27,9 +27,10 @@ struct paint_cell {
     surface_cell material;
 };
 
-bool paints_the_map(const effective_surface& surface) {
-    return static_cast<surface_role>(surface.ground.role) == surface_role::paint_override && surface.paint_target &&
-           !surface.pose;
+/// The floor under a paint floor of the map, or null for any other surface.
+const effective_surface* painted_floor(const map_effective_view& raw, const effective_surface& surface) {
+    const bool paints = static_cast<surface_role>(surface.ground.role) == surface_role::paint_override && !surface.pose;
+    return paints && surface.paint_target ? raw.surface(*surface.paint_target) : nullptr;
 }
 
 /// Paint without a transform lies in the grid of its floor and moves with it.
@@ -37,9 +38,7 @@ std::vector<paint_cell> paint_cells(const khaoz::fp::FpScope& fp, const map_effe
     std::vector<paint_cell> cells;
     for (const auto& read : raw.reads) {
         const auto* paint = raw.surface(read.key.surface_id);
-        if (!paint || !read.payload || !paints_the_map(*paint))
-            continue;
-        const auto* target = raw.surface(*paint->paint_target);
+        const auto* target = paint && read.payload ? painted_floor(raw, *paint) : nullptr;
         if (!target)
             continue;
         auto placed = *paint;

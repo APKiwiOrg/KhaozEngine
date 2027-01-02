@@ -36,6 +36,7 @@ SOURCE_INPUTS = (
     "KhaozEngine.WorldData.Tests/Map/MapScenesUnionAssets.cs",
     "KhaozEngine.WorldData.Tests/Map/MapScenesWindow.cs",
     "KhaozEngine.WorldData.Tests/Map/MapScenesWriter.cs",
+    "native/tests/fixtures/map/paint-search/*",
     "native/tests/fixtures/map/placement-cell-*", "native/tests/fixtures/map/plant-chunk-*",
     "native/tests/fixtures/map/terrain-*",
     "scripts/processor-facts.cs",

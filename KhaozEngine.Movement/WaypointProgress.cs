@@ -28,6 +28,8 @@ internal sealed class WaypointProgress
     // Less than the way to the next column, so a new plan that leads one on has led to another place.
     private const float SamePlaceInCells = 0.75f;
 
+    private const double LeastPartOfAStep = 0.01d;
+
     private bool _looked;
     private int _passed;
     private khaoz_nav_stand _stand;
@@ -84,8 +86,9 @@ internal sealed class WaypointProgress
             _idle = 0d;
             _offLevel = 0;
         }
-        // A body that something pushed back is behind its best, but on its way again.
-        else if (distance >= Distance(to, _at))
+        // A body that something pushed back is behind its best, but on its way again. One that slides along something
+        // comes ever less nearer, and never stops doing so.
+        else if (Distance(to, _at) - distance <= LeastPartOfAStep * _step.Length())
         {
             _idle += _dt;
         }

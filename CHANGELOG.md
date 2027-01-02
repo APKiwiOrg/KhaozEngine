@@ -542,6 +542,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   drop are not the ones of the bake, on whole maps too. Such a drop said only `Blocked` before.
 - An exception or a missing answer in the first hold of a slope drop no longer breaks the next tick, on whole maps too.
 - The message of `NavBakeLoadStatus.EngineChanged` says that the map has to be baked again with this engine.
+- Over a path world a walk also ends when the body slides along something and comes ever less nearer to its waypoint. A
+  tick costs time when the body came nearer by less than a hundredth of its own step. Before, only a tick without any
+  gain did, so with `StraightenRoutes` a body at a wall went on long after it had all but stopped.
 - Native ABI 73 tells where a body near an edge can go back to.
   - The verdict `KHAOZ_NAV_VERDICT_BACK` names a start that only has a way back, with the stand that it leads to. The
     rule `KHAOZ_NAV_SEGMENT_BACK` checks the steps of that way.

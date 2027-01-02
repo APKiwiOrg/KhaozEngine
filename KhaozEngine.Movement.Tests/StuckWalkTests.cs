@@ -30,6 +30,7 @@ public sealed class StuckWalkTests
         WedgedOnAFrontLedge,
         WallBeforeTheStand,
         WallOnTheFloor,
+        WallMetAtASlant,
         PitInTheFloor,
     }
 
@@ -63,6 +64,8 @@ public sealed class StuckWalkTests
     [InlineData(Reason.WallOnTheFloor, false, false)]
     [InlineData(Reason.WallOnTheFloor, true, false)]
     [InlineData(Reason.WallOnTheFloor, false, true)]
+    [InlineData(Reason.WallMetAtASlant, false, false)]
+    [InlineData(Reason.WallMetAtASlant, false, true)]
     [InlineData(Reason.PitInTheFloor, false, false)]
     [InlineData(Reason.PitInTheFloor, false, true)]
     public void AnyOtherStuckWalkEndsOverPiecesAndKeepsItsRouteOnAWholeMap(Reason reason, bool carries, bool straightens)
@@ -192,6 +195,7 @@ public sealed class StuckWalkTests
                 Reason.WallBeforeTheStand => (new(0.15f, 4, 0f), onTheLedge, ledge, (new(-0.4f, 4, -3), new(-0.2f, 7, 3))),
                 Reason.WallOnTheFloor => (new Vector3(-1, 0, 0), new Vector3(1.5f, 0, 0), Array.Empty<(Vector3, Vector3)>(),
                     ((Vector3, Vector3)?)(new(0, 0, -3), new(0.2f, 3, 3))),
+                Reason.WallMetAtASlant => (new(-1, 0, 0.1f), new(1.5f, 0, 0.1f), [], (new(0, 0, -3), new(0.2f, 3, 3))),
                 Reason.PitInTheFloor => (new(-1, 0, 0), new(1.5f, 0, 0), [], null),
                 _ => throw new ArgumentOutOfRangeException(nameof(reason)),
             };

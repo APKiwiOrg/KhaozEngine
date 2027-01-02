@@ -543,14 +543,16 @@ described below.
 - The list can name a block that is loaded. Its file then does not fit that of a loaded neighbour, and the loader has to
   bring the current file of its square again. A loader that skips loaded blocks lets the body wait for good. An edit in
   one block can change the files of the squares around it as well, and all of them have to be replaced.
+- A walk that comes no nearer to anything ends within its time. Over pieces that holds with every option.
 - A mover that stands before its waypoint for three seconds drops its route and plans once more from where it stands.
   When it stands for three more seconds at the same place, it latches `Blocked` with the ends that `Stall` has, without
-  any option. Time passes only while the body does not come nearer, from one tick to the next and in the plane. So one
-  that was pushed back loses none on its way, and one that paces back and forth ends later than one that stands. The
-  time starts again when the body is a centimetre nearer than the best distance that counted last, and when it passes a
-  waypoint at least a centimetre from where the time began. A change elsewhere on the map does not do that. A new plan
-  only measures the distance anew. When it begins with another waypoint, as it can each time while the target circles,
-  the time goes on, unless the body is more than three quarters of a cell from where the time began.
+  any option. Time passes only while the body does not come nearer, from one tick to the next and in the plane, or by
+  less than a hundredth of its own step, as while it slides along a wall. So one that was pushed back loses none on its
+  way, and one that paces back and forth ends later than one that stands. The time starts again when the body is a
+  centimetre nearer than the best distance that counted last, and when it passes a waypoint at least a centimetre from
+  where the time began. A change elsewhere on the map does not do that. A new plan only measures the distance anew.
+  When it begins with another waypoint, as it can each time while the target circles, the time goes on, unless the body
+  is more than three quarters of a cell from where the time began.
 - The second time only ends the walk within three quarters of a cell of the place of the new plan, or where the map said
   no or unsure to the level at both times. Anywhere else it is a first time again. The first time only counts if the
   body is still that near to where its time began, give or take its own step, or if the map refused the level. So a walk

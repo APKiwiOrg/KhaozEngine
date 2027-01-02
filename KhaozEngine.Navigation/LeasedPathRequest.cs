@@ -10,6 +10,9 @@ internal abstract class LeasedPathRequest : PathPlanRequest
     /// <summary>The granted slot, or -1. Only the pool assigns it.</summary>
     internal int Slot { get; set; } = -1;
 
+    /// <summary>The turn of its mover, in a pool whose movers take turns.</summary>
+    internal PlanningTurn? Turn { get; set; }
+
     internal LeasedPathRequest? PreviousWaiter { get; set; }
 
     internal LeasedPathRequest? NextWaiter { get; set; }
@@ -46,18 +49,22 @@ internal abstract class LeasedPathRequest : PathPlanRequest
         try
         {
             if (!CanGoOn()) return;
-            if (GaveSlotUp) Workspaces.JoinAgain(this);
-            if (State != PathPlanState.Pending || !HasLease) return;
+            int limit = Workspaces.Admit(this, budget.Units);
+            if (limit == 0) return;
 
             int spent = 0;
             NavPath? path;
             try
             {
-                path = RunSlice(budget.Units, ref spent);
+                path = RunSlice(limit, ref spent);
             }
             finally
             {
-                if (spent > 0) Spend(spent);
+                if (spent > 0)
+                {
+                    Spend(spent);
+                    Workspaces.Charge(this, spent);
+                }
             }
 
             if (path is not null) Complete(path);

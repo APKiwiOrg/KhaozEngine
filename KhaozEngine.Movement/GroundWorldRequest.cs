@@ -4,8 +4,7 @@ using KhaozEngine.Navigation;
 
 namespace KhaozEngine.Movement;
 
-/// <summary>A question to a path world on a leased search. While it waits for a block it gives the search to the next
-/// request in the queue, and joins the queue again when the map has changed.</summary>
+/// <summary>A question to a path world on a leased search, which others can have while it waits for a block.</summary>
 internal sealed class GroundWorldRequest(GroundPlanningWorkspaces pool, GroundPlanner planner, GroundPathRun run)
     : LeasedPathRequest(pool)
 {
@@ -13,7 +12,11 @@ internal sealed class GroundWorldRequest(GroundPlanningWorkspaces pool, GroundPl
 
     public override bool StartsFrom(Vector3 feet) => GroundOwnRequest.StartsFrom(run, feet);
 
-    private protected override bool CanGoOn() => run.CanGoOn();
+    /// <summary>Whether its search stopped at a limit of work and goes on from there.</summary>
+    internal bool GoesOn => run.GoesOn;
+
+    // Where movers take turns every try takes the start of another one, so not every change is worth a try.
+    private protected override bool CanGoOn() => run.CanGoOn(onlyWithItsBlockOrAnEdit: Turn is not null);
 
     private protected override NavPath? RunSlice(int quota, ref int spent)
     {

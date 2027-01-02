@@ -133,6 +133,12 @@ public sealed partial class PathFollower
         {
             if (typeof(TPlanning) == typeof(IncrementalPlanning) && region is not null)
             {
+                if (!HasTurn())
+                {
+                    if (!GoesOnWhileItWaits(position, posXz, completeAtTerminal)) return HoldForPlanning();
+                    replanned = false;
+                    goto FollowRoute;
+                }
                 if (!BeginPlanning(position, region, agentRadius)) return HoldForPlanning();
                 pointIntentMatches = true;
                 goto FollowRoute;
@@ -158,6 +164,7 @@ public sealed partial class PathFollower
             PlannedFrom = position;
             _cooldown = _config.ReplanCooldownSeconds;
         }
+        else if (typeof(TPlanning) == typeof(IncrementalPlanning)) LeaveTurn();
 
     FollowRoute:
         // Supported preparation keeps the existing endpoints and preview unless the goal actually refreshed.

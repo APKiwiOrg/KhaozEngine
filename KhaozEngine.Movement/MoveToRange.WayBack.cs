@@ -36,7 +36,7 @@ public sealed partial class MoveToRange
         WayBackTry next = NextTry(body, tuning, context, feet, dt);
         if (next == WayBackTry.NothingLeft) return Hold(RangeMoveStatus.Unreachable);
         RangeSteering steering = Steered<TPlanning>(body, dt, bound, Hold(RangeMoveStatus.Following));
-        if (next == WayBackTry.NewRoute) _follower.Reset<TPlanning>();
+        if (next == WayBackTry.NewRoute) _follower.PlanAnew<TPlanning>();
         else if (next == WayBackTry.RawRoute || (next == WayBackTry.None && refused)) FallBackToRawRoute<TPlanning>();
         return steering;
     }

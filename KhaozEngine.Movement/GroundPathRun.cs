@@ -1,4 +1,6 @@
+using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Numerics;
 using KhaozEngine.Navigation;
 
 namespace KhaozEngine.Movement;
@@ -22,19 +24,36 @@ internal sealed class GroundPathRun(GroundPathMap map, GroundQuestion question, 
     [MemberNotNullWhen(true, nameof(_lacking))]
     internal bool Waits => _lacking is not null;
 
-    /// <summary>Whether the map changed since the question began to wait. If not, it asks for its block again, because
-    /// the loader only hears what movers still want.</summary>
-    internal bool CanGoOn()
+    /// <summary>Whether its search stopped at a limit of work and goes on from there.</summary>
+    internal bool GoesOn => _goesOn && !Waits;
+
+    /// <summary>Whether the map changed since the question began to wait, or only whether its block came. If not, it asks
+    /// for its block again, because the loader only hears what movers still want.</summary>
+    internal bool CanGoOn(bool onlyWithItsBlock = false)
     {
         map.World.RequireLive();
         if (!Waits) return true;
-        if (map.World.Revision.Now == _revision)
+        long now = map.World.Revision.Now;
+        if (now == _revision || (onlyWithItsBlock && IsAbsent(_lacking.Value)))
         {
+            _revision = now;
             map.World.Want(_lacking.Value);
             return false;
         }
         _lacking = null;
         return true;
+    }
+
+    private bool IsAbsent(NavBlockPlace place)
+    {
+        NavWorldFrame frame = map.World.Frame;
+        Vector3 middle = frame.MiddleOf(place, question.Start.Y);
+        // The middle of a block at the edge can lie beyond it, where no block is missing.
+        float inside = frame.CellSize / 2;
+        middle.X = Math.Clamp(middle.X, frame.Edge.min_x + inside, frame.Edge.max_x - inside);
+        middle.Z = Math.Clamp(middle.Z, frame.Edge.min_z + inside, frame.Edge.max_z - inside);
+        map.View.Stands(middle, out NavBlockPlace? missing);
+        return missing == place;
     }
 
     /// <summary>Forgets what the search did, which another question now uses.</summary>

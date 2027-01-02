@@ -14,7 +14,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "scripts")]
-from native_gate.configure_probes import CAPTURE, OVERRIDES, ProbeAnswers, file_identity, seed_rows
+from native_gate.configure_probes import CAPTURE, OVERRIDES, ProbeAnswers, apple_toolchain, seed_rows
 
 
 class ConfigureProbes(unittest.TestCase):
@@ -106,22 +106,46 @@ endif()
                     os.environ.pop(name, None)
                 self.assertEqual(number == 0, (self.configure(f"language-{number}") / "probe-ran").exists())
 
-    def test_a_tool_stays_the_same_after_a_restart_and_changes_with_its_file(self):
-        tool, stat = self.root / "tool", Path.stat
-        tool.write_text("one")
-        before = file_identity(tool)
+    def test_another_compiler_sdk_or_macos_build_counts_and_a_restart_does_not(self):
+        system, developer = self.root / "usr/bin", self.root / "Xcode.app/Contents/Developer"
+        sdk, compilers, build = developer / "SDKs/MacOSX.sdk", developer / "Toolchains/usr/bin", self.root / "build"
+        for folder in (system, sdk, compilers):
+            folder.mkdir(parents=True)
+        (sdk / "SDKSettings.json").write_text('{"Version": "27.3"}')
+        build.write_text("26D60\n")
+        scripts = {"xcode-select": f"echo {developer}", "sw_vers": f"read build < {build}; echo $build",
+                   "xcrun": f'case "$*" in *--find*) echo {compilers}/clang;; *) echo {sdk};; esac'}
+        for path in (*(system / name for name in ("cc", "c++", "clang", "clang++", "cmake", "ninja", "git", *scripts)),
+                     *(compilers / name for name in ("clang", "ld", "ar"))):
+            path.write_text(f"#!/bin/sh\n{scripts.get(path.name, '')}\n")
+            path.chmod(0o755)
+
+        def another_compiler():
+            clang = compilers / "clang"
+            times, size = clang.stat(), clang.stat().st_size
+            (compilers / "new").write_text("x" * size)
+            (compilers / "new").replace(clang)
+            os.utime(clang, ns=(times.st_atime_ns, times.st_mtime_ns))
 
         def restarted(path, **options):
-            fields = stat(path, **options)
+            fields = os.stat(path, **options)
             return os.stat_result([*fields[:2], fields.st_dev + 4, *fields[3:]],
                                   {name: getattr(fields, name) for name in ("st_mtime_ns", "st_ctime_ns")})
 
-        with mock.patch.object(Path, "stat", restarted):
-            self.assertNotEqual(tool.stat().st_dev, stat(tool).st_dev)
-            self.assertEqual(file_identity(tool), before)
-        tool.write_text("two")
-        os.utime(tool, ns=(1, 1))
-        self.assertNotEqual(file_identity(tool), before)
+        tools = SimpleNamespace(describe=lambda *command: "the same version")
+        with (mock.patch.dict(os.environ, {"PATH": str(system)}), mock.patch("native_gate.configure_probes.SYSTEM", system),
+              mock.patch("native_gate.configure_probes.LOCAL_OVERLAYS", ())):
+            before = apple_toolchain(tools)
+            self.assertIsNotNone(before)
+            with mock.patch.object(Path, "stat", restarted):
+                self.assertEqual(apple_toolchain(tools), before)
+            for name, change in (("compiler", another_compiler), ("macOS build", lambda: build.write_text("26D61\n")),
+                                 ("SDK", lambda: (sdk / "SDKSettings.json").write_text('{"Version": "27.4"}'))):
+                with self.subTest(name):
+                    change()
+                    after = apple_toolchain(tools)
+                    self.assertNotEqual(after, before)
+                    before = after
 
     def test_an_environment_override_set_by_a_listing_skips_load_and_save(self):
         listing = 'set(ENV{CPATH} "${CMAKE_CURRENT_SOURCE_DIR}")'

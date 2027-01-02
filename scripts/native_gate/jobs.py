@@ -27,7 +27,8 @@ def job(parts, plan):
             entry["needs"] = part.needs
         if part.heavy:
             entry["heavy"] = True
-        entries[part.name] = entry
+        # The name tells who reads the queue that this one is long by nature.
+        entries[f"{part.name} cold" if part.heavy else part.name] = entry
     group = FULL_SUITE if any(part.name.startswith(SUITES) for part in parts) else {}
     return {"name": "native-gate", "failFast": False, **group, "parts": entries}
 

@@ -28,6 +28,8 @@ OVERRIDE_NAMES = (
 )
 OVERRIDES = re.compile(r"(?:CMAKE_|PKG_CONFIG|DYLD_|LD_|CCC_|CLANG_).*|" + "|".join(OVERRIDE_NAMES))
 LANGUAGE = "C.UTF-8"
+SYSTEM = Path("/usr/bin")
+LOCAL_OVERLAYS = (Path("/usr/local/include"), Path("/usr/local/lib"))
 APPLE_TOOLS = ("xcrun", "xcode-select", "sysctl", "sw_vers", "install_name_tool", "ar", "ranlib", "strip", "ld")
 SDK_FRAMEWORKS = ("CoreMedia", "GameController", "CoreHaptics")
 PRESET_KEYS = {"name", "hidden", "inherits", "condition", "generator", "binaryDir", "cacheVariables", "displayName", "description"}
@@ -48,7 +50,7 @@ def _query(*command):
     return subprocess.run(command, check=True, capture_output=True, text=True, timeout=15).stdout.strip()
 
 
-def file_identity(path):
+def _identity(path):
     """What changes when a tool is replaced. macOS numbers its volumes anew at each start, so the device does not count."""
     resolved = path.resolve(strict=True)
     stat = resolved.stat()
@@ -57,7 +59,7 @@ def file_identity(path):
 
 def apple_toolchain(tools):
     """Limit reuse to Apple's default drivers and SDK without local header or library overlays."""
-    frontends = {name: Path("/usr/bin") / name for name in COMPILERS.values()}
+    frontends = {name: SYSTEM / name for name in COMPILERS.values()}
     search = os.get_exec_path()
     if any(not os.path.isabs(folder) and not folder.startswith("~/") for folder in search):
         return None
@@ -65,9 +67,9 @@ def apple_toolchain(tools):
     if any(shutil.which(name) != str(path) for name, path in frontends.items()):
         return None
     apple_tools = {name: shutil.which(name) for name in APPLE_TOOLS}
-    if any(apple_tools[name] != f"/usr/bin/{name}" for name in ("xcrun", "xcode-select")):
+    if any(apple_tools[name] != str(SYSTEM / name) for name in ("xcrun", "xcode-select")):
         return None
-    if any(path.is_dir() and next(path.iterdir(), None) for path in map(Path, ("/usr/local/include", "/usr/local/lib"))):
+    if any(path.is_dir() and next(path.iterdir(), None) for path in LOCAL_OVERLAYS):
         return None
 
     brew = shutil.which("brew")
@@ -79,25 +81,25 @@ def apple_toolchain(tools):
            for name in (f"{stem}.framework", f"lib{stem}.dylib", f"lib{stem}.tbd", f"lib{stem}.a")):
         return None
 
-    developer = Path(_query("/usr/bin/xcode-select", "--print-path")).resolve(strict=True)
-    sdk = Path(_query("/usr/bin/xcrun", "--sdk", "macosx", "--show-sdk-path"))
-    clang = Path(_query("/usr/bin/xcrun", "--sdk", "macosx", "--find", "clang"))
+    developer = Path(_query(SYSTEM / "xcode-select", "--print-path")).resolve(strict=True)
+    sdk = Path(_query(SYSTEM / "xcrun", "--sdk", "macosx", "--show-sdk-path"))
+    clang = Path(_query(SYSTEM / "xcrun", "--sdk", "macosx", "--find", "clang"))
     if not sdk.resolve(strict=True).is_relative_to(developer) or not clang.resolve(strict=True).is_relative_to(developer):
         return None
 
     return {
-        "system": os.uname().release,
-        "developer": file_identity(developer),
-        "xcode": file_identity(developer.parent / "version.plist") if (developer.parent / "version.plist").is_file() else None,
+        "system": [os.uname().release, _query(SYSTEM / "sw_vers", "-buildVersion")],
+        "developer": _identity(developer),
+        "xcode": _identity(developer.parent / "version.plist") if (developer.parent / "version.plist").is_file() else None,
         "sdk": str(sdk.resolve(strict=True)),
-        "sdk settings": [file_identity(sdk), digest(json.loads((sdk / "SDKSettings.json").read_bytes()))],
-        "drivers": [file_identity(path) for path in frontends.values()],
-        "search tools": {name: file_identity(Path(path)) if path else None for name, path in
+        "sdk settings": [_identity(sdk), digest(json.loads((sdk / "SDKSettings.json").read_bytes()))],
+        "drivers": [_identity(path) for path in frontends.values()],
+        "search tools": {name: _identity(Path(path)) if path else None for name, path in
                          (apple_tools | {name: shutil.which(name) for name in ("cmake", "ninja", "git")}).items()},
         "prefix": str(prefix),
-        "pkg-config": next((file_identity(Path(path)) for folder in [*search, str(prefix / "bin"), "/usr/local/bin"]
+        "pkg-config": next((_identity(Path(path)) for folder in [*search, str(prefix / "bin"), "/usr/local/bin"]
                             for name in ("pkg-config", "pkgconf") if (path := shutil.which(name, path=folder))), None),
-        "toolchain": [file_identity(path) for path in (clang, clang.with_name("ld"), clang.with_name("ar"))],
+        "toolchain": [_identity(path) for path in (clang, clang.with_name("ld"), clang.with_name("ar"))],
         "versions": [tools.describe(str(clang), "--version"), tools.describe("cmake", "--version"), tools.describe("ninja", "--version")],
     }
 

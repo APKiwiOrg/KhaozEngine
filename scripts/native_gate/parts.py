@@ -69,7 +69,7 @@ def run_part(gate, name, part, make_step):
             result.update(state="passed", data=data)
             passed.append((step, result))
         except Unfinished as error:
-            result.update(state="unfinished", reason=str(error))
+            result.update(state="unfinished", cold=error.cold, reason=str(error))
         except StepFailed as error:
             result["reason"], tests = str(error), error.tests
             if error.data is not None:

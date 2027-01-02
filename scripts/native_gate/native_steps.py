@@ -1,6 +1,7 @@
 """Steps that build the native library, run its tests and check it, and the guards of the repository."""
 
 from functools import partial
+import math
 import os
 import re
 import shutil
@@ -14,7 +15,7 @@ from .configure_probes import CAPTURE, SDL, ProbeAnswers
 from .native_build import DATABASE
 from .receipts import read_json, stamp, write_json
 from .sources import include_readers, renew
-from .steps import Step, Unfinished, python
+from .steps import Step, StepFailed, Unfinished, python
 from .tools import COMPILE_VARIABLES, result_environment
 from .tree import digest, matches
 
@@ -29,8 +30,10 @@ class NativeCompile(Step):
 
     kind = "build"
     area = "native"
-    # A slot is shared, so a build that takes longer gives it back and goes on in a heavy place.
+    # A slot is shared, so a build gives it back after a while. A cold one goes on in a heavy place.
     SLICE = 150
+    # With so many steps left, recorded builds took ten more minutes or longer.
+    COLD = 400
 
     def outside(self):
         return self.gate.preset
@@ -73,14 +76,33 @@ class NativeCompile(Step):
             jobs = min(gate.options.jobs, os.cpu_count() or 1)
             target = self.details.get("target")
             targets = ("--target", target) if target else ()
-            self.call(log, "cmake", "--build", "--preset", gate.preset, *targets, "-j", jobs,
-                      folder=gate.root / "native", budget=left)
+            written = log.stat().st_size
+            try:
+                self.call(log, "cmake", "--build", "--preset", gate.preset, *targets, "-j", jobs,
+                          folder=gate.root / "native", budget=left, watch=partial(self._still_wanted, sources))
+            except Unfinished as error:
+                error.cold = self._steps_left(log, written) >= self.COLD
+                raise
             if not target:
                 self.call(log, *python("native/scripts/check-native-dev-sources.py", "--build", folder, "--database-only"))
         if target:
             return {}
         gate.trust_build()
         return {"outputs": gate.built}
+
+    @staticmethod
+    def _steps_left(log, start):
+        """What Ninja had left by its own last count, or no end when it finished nothing."""
+        with open(log, "rb") as output:
+            output.seek(start)
+            counts = re.findall(rb"^\[(\d+)/(\d+)\]", output.read(), re.M)
+        return int(counts[-1][1]) - int(counts[-1][0]) if counts else math.inf
+
+    def _still_wanted(self, sources):
+        """Refuse to go on when the end would refuse the build. The library of a stage belongs to its files and not to HEAD."""
+        sources.check()
+        if not self.details.get("target") and self.gate.tree.commit("HEAD") != self.gate.tree.head:
+            raise StepFailed("HEAD moved during the native compile, so run it again. It goes on from here.")
 
     def _configured(self):
         """The records of the last configure, for a working and for a final run."""

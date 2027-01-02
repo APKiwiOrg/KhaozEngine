@@ -2,6 +2,7 @@
 
 import contextlib
 import functools
+import math
 import os
 from pathlib import Path
 import re
@@ -17,6 +18,7 @@ from .tree import digest
 # No step takes the focus of the desktop. A configure with the warp switch registers a test that does.
 STEP_ENVIRONMENT = {"KE_UPDATE_GOLDENS": "0", "KE_GPU_TESTS": None, "SDL_VIDEO_DRIVER": "offscreen", "KE_NATIVE_COCOA_WARP_TESTS": None,
                     "PYTHONDONTWRITEBYTECODE": "1", **DOTNET_ENVIRONMENT}
+LOOK_EVERY = 10
 
 
 class StepFailed(Exception):
@@ -30,6 +32,9 @@ class StepFailed(Exception):
 
 class Unfinished(Exception):
     """A build that gave its slot back before it was done. Running the step again goes on with it."""
+
+    # It has so much left that it belongs in a place for long work.
+    cold = False
 
 
 class Step:
@@ -85,8 +90,8 @@ class Step:
         """Run the step and return what a later step needs to know of it."""
         raise NotImplementedError
 
-    def call(self, log, *command, environment=None, folder=None, check=True, budget=None, draws=False):
-        """Run a command into the log. With a budget it is interrupted after that many seconds."""
+    def call(self, log, *command, environment=None, folder=None, check=True, budget=None, watch=None, draws=False):
+        """Run a command into the log. A budget interrupts it after that many seconds, and a watch does when it raises."""
         command = [str(word) for word in command]
         started = time.monotonic()
         cache = shader_cache(user_caches()) if draws and self.gate.is_mac else contextlib.nullcontext({})
@@ -97,14 +102,26 @@ class Step:
             output.flush()
             with self.gate.children.run(command, cwd=folder or self.gate.root, stdin=subprocess.DEVNULL, stdout=output,
                                         stderr=subprocess.STDOUT, env=variables) as process:
-                try:
-                    code = process.wait(timeout=budget)
-                except subprocess.TimeoutExpired:
-                    raise Unfinished(f"{Path(command[0]).name} goes on in the next part") from None
+                code = self._wait(process, budget, watch)
+                if code is None:
+                    raise Unfinished(f"{Path(command[0]).name} goes on in the next part")
             output.write(f"exit {code} after {time.monotonic() - started:.1f}s\n".encode())
         if check and code != 0:
             raise StepFailed(f"{self._title(command)} exited with {code}")
         return code
+
+    @staticmethod
+    def _wait(process, budget, watch):
+        """The exit code, or None when the time was up first."""
+        end = math.inf if budget is None else time.monotonic() + budget
+        while (left := end - time.monotonic()) > 0:
+            pause = min(left, LOOK_EVERY if watch else math.inf)
+            try:
+                return process.wait(timeout=None if pause == math.inf else pause)
+            except subprocess.TimeoutExpired:
+                if watch:
+                    watch()
+        return None
 
     @staticmethod
     def _title(command):

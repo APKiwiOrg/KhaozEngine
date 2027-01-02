@@ -17,6 +17,7 @@ public static partial class MapSurfacePatchCodec
     internal static byte[] Encode(MapSurfacePatch patch, out Scene.MapPreparationReservation? ownership)
     {
         ArgumentNullException.ThrowIfNull(patch);
+        if (MapPatchDigestWork.Current is { } observed) observed.Encodings++;
         IReadOnlyList<MapDocumentFinding> errors = patch.ValidateLocalFindings();
         if (errors.Count != 0) throw LocalRefusal(errors);
         using var sorting = Scene.MapSceneAdmission.Current?.Workspace();

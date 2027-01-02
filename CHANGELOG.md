@@ -42,6 +42,20 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - A window over ground with a footprint in each patch and another floor beside it opens. It could be refused as
   `Corrupt` with `ReferenceMissing`, although the map is right, because a scene did not ask for the neighbours of a
   patch that it had read before for one record alone.
+- A window of a map that holds no roof is prepared faster and with less memory. It no longer works out its rooms, which
+  only decide whether a roof shows. A failure in that step alone no longer keeps such a window from opening, the limits
+  for reading it still apply. **Breaking.** `MapRenderPlan.RoofEvaluation` is null for it.
+- The view of the map editor has limits of its own, `MapEditorOptions.SessionLimits`, and opens full ground. Before, one
+  full patch of 64 by 64 cells was already too large for it. The limits of a game do not change. When a limit stops the
+  view, the editor names the place and the limit. `MapRenderSourceState` can carry its own `MaxPreparedBytes` and
+  `MaxPreparedFaces`.
+- A window in the middle of full ground is prepared faster. It no longer compiles the ground that it holds but does not
+  draw when the drawn ground has no soft paint. Otherwise it compiles the parts of that ground that the soft edges are
+  made from.
+- An edit in the map editor stops the editor for a shorter time on a map with much ground. It no longer encodes the
+  ground that it leaves alone, and the index of the ground takes cells that lie side by side as one rectangle. Opening,
+  resolving and saving a map use the same index. The surfaces of prefabs, ground with a pose of its own and the ground
+  under plants that an edit works out again are still encoded.
 - A window of a map that ends less than a cell before a patch of ground opens. It was refused as `Corrupt` with
   `ReferenceMissing` when that patch named another floor, because the window finds the patch and the scene had not read
   it. The same refusal met an object or marker that takes its height from the ground beside such a patch, and two

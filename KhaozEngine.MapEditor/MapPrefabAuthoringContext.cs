@@ -107,7 +107,7 @@ internal static class MapPrefabAuthoringContext
             document.Surfaces.Refs[i] = surface with
             {
                 SemanticSha256 = MapSurfaceSemantics.SurfaceDigest(surface, document.Surfaces.Patches.Where(p => p.Key.SurfaceId == surface.Id)
-                    .Select(p => new KeyValuePair<MapPatchKey, string>(p.Key, MapSurfaceSemantics.PatchDigest(p.Value))))
+                    .Select(p => new KeyValuePair<MapPatchKey, string>(p.Key, document.Surfaces.PatchDigest(p.Value))))
             };
         }
     }

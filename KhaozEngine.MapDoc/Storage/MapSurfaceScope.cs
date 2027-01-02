@@ -100,6 +100,31 @@ internal static class MapSurfaceRanges
         }
         catch (OverflowException) { throw new MapExactOverflowException(); }
     }
+    // A unit has 32-bit parts, so within 2^31 cells no product overflows. Beyond that a cell can overflow where the corners around it do not.
+    const long NearSlots = 1L << 24;
+    internal static bool EveryCellIsExact(MapPatchKey key) => key.SlotX is > -NearSlots and < NearSlots && key.SlotZ is > -NearSlots and < NearSlots;
+
+    /// <summary>The cells of a slot as rectangles that cover them and nothing else. Cells side by side share one, except on very far ground.</summary>
+    internal static IEnumerable<MapCellRect> Blocks(MapPatchKey key, IReadOnlyList<int> slotCells)
+    {
+        bool join = EveryCellIsExact(key);
+        MapCellRect? block = null;
+        for (int i = 0; i < slotCells.Count;)
+        {
+            int first = slotCells[i], width = 1;
+            while (++i < slotCells.Count && join && slotCells[i] == first + width && slotCells[i] / 64 == first / 64) width++;
+            long x = checked(key.SlotX * 64 + first % 64), z = checked(key.SlotZ * 64 + first / 64);
+            var row = new MapCellRect(x, z, checked(x + width), checked(z + 1));
+            if (join && block is { } above && (above.MinX, above.MaxXExclusive, above.MaxZExclusive) == (row.MinX, row.MaxXExclusive, row.MinZ))
+                block = above with { MaxZExclusive = row.MaxZExclusive };
+            else
+            {
+                if (block is { } done) yield return done;
+                block = row;
+            }
+        }
+        if (block is { } last) yield return last;
+    }
     internal static MapExactRect World(MapCellRect cells, MapLatticeFrame frame)
     {
         MapExactXz a = frame.WorldXz(MapLatticeAddress.Corner(cells.MinX, cells.MinZ));

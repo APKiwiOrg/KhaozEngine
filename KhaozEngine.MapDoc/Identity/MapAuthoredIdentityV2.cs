@@ -28,7 +28,7 @@ public static class MapAuthoredIdentityV2
         MapBoundDocumentValidation.ValidateUnder(document, assets, registry: null, options.ExpansionLimits);
         return MapAuthoredIdentityProjection.Compute(MapSurfaceSemantics.RootDigest(document),
             MapAuthoredContentDigest.Compute(document),
-            document.Surfaces.Patches.Select(p => new KeyValuePair<MapPatchKey, string>(p.Key, MapSurfaceSemantics.PatchDigest(p.Value))),
+            document.Surfaces.Patches.Select(p => new KeyValuePair<MapPatchKey, string>(p.Key, document.Surfaces.PatchDigest(p.Value))),
             assets, options);
     }
 

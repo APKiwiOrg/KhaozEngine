@@ -45,6 +45,7 @@ public sealed partial class MapEditSession
     void ResetNativeHistory()
     {
         _nativeHistory = new() { Registry = _registry };
+        if (_doc is { ResolverIdentity: not null }) _doc.Surfaces.Remember();
         _nativeHistory.RebindNativeAssets(_nativeAssets, NativePlacementBoundsProvider.Instance);
         LastNativeEffects = null;
         LastNativeStamp = null;
@@ -196,7 +197,7 @@ public sealed partial class MapEditSession
                 {
                     writer.WriteStartArray();
                     MapPrefabJson.Write(writer, pair.Key);
-                    writer.WriteStringValue(MapDoc.Surfaces.MapSurfaceSemantics.PatchDigest(pair.Value));
+                    writer.WriteStringValue(document.Surfaces.PatchDigest(pair.Value));
                     writer.WriteEndArray();
                 }
                 writer.WriteEndArray();

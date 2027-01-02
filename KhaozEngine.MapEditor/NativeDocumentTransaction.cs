@@ -104,6 +104,8 @@ internal static class NativeDocumentTransaction
         MapDocumentEditFinalizer.Preflight(document, beforeAssets ?? selected);
         if (!undo && command is FoliageEditCommand foliage) foliage.Preflight(document, selected!);
         registry ??= MapDocRegistry.CreateDefault();
+        document.Surfaces.Memory ??= new();
+        document.Surfaces.Memory.EditStarts(document.Surfaces);
         MapDocument candidate = NativeDocumentSnapshot.Clone(document, registry);
         NativeLegacySpawnPermit? permit = null;
         NativeDocumentPreparation preparation = command switch
@@ -116,6 +118,7 @@ internal static class NativeDocumentTransaction
             _ => throw new MapDocumentException(MapDocumentRefusal.OperationKindUnsupported, "This command does not support atomic native document editing.")
             { DocumentId = document.Id, CommandType = command.GetType(), Operation = nameof(Stage) },
         };
+        candidate.Surfaces.Memory = document.Surfaces.Memory;
         MapDocumentEditFinalizer.Preflight(candidate, selected);
         MapDocument publication;
         if (preparation.Mode == MapNativePublicationMode.CompleteSnapshot) publication = NativeDocumentSnapshot.Clone(candidate, registry);
@@ -192,7 +195,7 @@ internal static class NativeDocumentTransaction
         Action accept = placement.Prepare(candidate, undo, assets);
         var patches = before.Surfaces.Patches.Keys.Union(candidate.Surfaces.Patches.Keys).Where(k =>
             !before.Surfaces.Patches.TryGetValue(k, out var a) || !candidate.Surfaces.Patches.TryGetValue(k, out var b) ||
-            MapSurfaceSemantics.PatchDigest(a) != MapSurfaceSemantics.PatchDigest(b)).ToArray();
+            before.Surfaces.PatchDigest(a) != candidate.Surfaces.PatchDigest(b)).ToArray();
         var transformed = (before.NativeResourceTransforms ?? []).Concat(candidate.NativeResourceTransforms ?? [])
             .Where(p => before.NativeResourceTransforms?.FirstOrDefault(t => t.Kind == p.Kind && t.OwnerId == p.OwnerId)?.Transform !=
                 candidate.NativeResourceTransforms?.FirstOrDefault(t => t.Kind == p.Kind && t.OwnerId == p.OwnerId)?.Transform).ToArray();

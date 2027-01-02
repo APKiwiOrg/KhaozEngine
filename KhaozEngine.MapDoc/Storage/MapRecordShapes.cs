@@ -42,7 +42,7 @@ internal sealed class MapRecordShapes(Func<string, MapLatticeFrame> frame, Func<
         static (long From, long To) Around(long slot) => ((Math.Max(slot, 1 - last) - 1) * MapPatchKey.SlotCells, (Math.Min(slot, last - 2) + 2) * MapPatchKey.SlotCells);
     }
 
-    /// <summary>The corners of a record of its own.</summary>
+    /// <summary>Points of a record of its own whose box is the box of the record. Cells side by side give the corners of their rectangle alone.</summary>
     internal IEnumerable<MapExactXz> Points(MapTopologyRecord record)
     {
         string? on = null;
@@ -65,11 +65,17 @@ internal sealed class MapRecordShapes(Func<string, MapLatticeFrame> frame, Func<
             var local = lattice!.WorldXz(vertex.Address);
             return stands?.Xz(local) ?? local;
         }
-        IEnumerable<MapExactXz> Cells(MapPatchKey key, IReadOnlyList<int> cells) => cells.SelectMany(cell =>
-        {
-            Stand(key.SurfaceId);
-            return MapEffectiveGeometry.CellPolygon(lattice!, stands, key, cell);
-        });
+        IEnumerable<MapExactXz> Cells(MapPatchKey key, IReadOnlyList<int> cells) => MapSurfaceRanges.EveryCellIsExact(key)
+            ? MapSurfaceRanges.Blocks(key, cells).SelectMany(block =>
+            {
+                Stand(key.SurfaceId);
+                return MapEffectiveGeometry.Corners(lattice!, stands, block);
+            })
+            : cells.SelectMany(cell =>
+            {
+                Stand(key.SurfaceId);
+                return MapEffectiveGeometry.CellPolygon(lattice!, stands, key, cell);
+            });
         void Stand(string id)
         {
             if (on != id) (on, lattice, stands) = (id, frame(id), pose(MapPrefabChildKind.Surface, id));

@@ -99,7 +99,7 @@ internal sealed class MapFoliageChangedInputs
             string pose = MapEffectiveContext.Key(MapPrefabChildKind.Surface, key.SurfaceId);
             if (pa is not null && pb is not null && SameSurface(refsA.GetValueOrDefault(key.SurfaceId), refsB.GetValueOrDefault(key.SurfaceId)) &&
                 a.Transforms.GetValueOrDefault(pose) == b.Transforms.GetValueOrDefault(pose) &&
-                string.Equals(MapSurfaceSemantics.PatchDigest(pa), MapSurfaceSemantics.PatchDigest(pb), StringComparison.Ordinal)) continue;
+                string.Equals(a.PatchDigests.Of(pa), b.PatchDigests.Of(pb), StringComparison.Ordinal)) continue;
             if (pa is not null) Patch(a, pa, rects);
             if (pb is not null) Patch(b, pb, rects);
         }

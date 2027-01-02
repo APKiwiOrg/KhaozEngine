@@ -33,6 +33,7 @@ public sealed partial class EditorHistory
     public void BindNativeAssets(MapDocument document, MapAssetClosure assets, INativePlacementBounds? placementBounds)
     {
         MapBoundDocumentValidation.Validate(document, assets, Registry);
+        document.Surfaces.Remember();
         _nativeAssets = assets;
         _placementBounds = placementBounds;
     }

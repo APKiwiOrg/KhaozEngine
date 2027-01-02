@@ -449,7 +449,8 @@ and Escape clears and closes it. `Update` reserves the full `Bounds` through `Po
 wheel input over the box. Call it before world picking and draw it with the same white texture used by the
 other retained widgets. Sparse history stays at the top of the history viewport by default. Set
 `HistoryAlignment` to `ChatHistoryAlignment.Bottom` when sparse rows should grow upward from the bottom. Full
-and overflowing histories keep the existing layout and scrolling. The composer stays internal. Configure the
+and overflowing histories keep the existing layout and scrolling. A history at its last line stays there when `Bounds`
+changes its height. The composer stays internal. Configure the
 chatbox through these public `ChatBox` properties:
 
 ```csharp

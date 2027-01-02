@@ -19,6 +19,7 @@ internal static class ContactTerrainDropCandidates
     {
         if (!float.IsFinite(allowance) || allowance < 0) throw new ArgumentOutOfRangeException(nameof(allowance));
         if (allowance == 0) yield break;
+        var capture = evidence.Options;
         var grids = navigation.Graph.Space.Layers;
         var layers = navigation.Graph.Layers;
         using var sharp = ContactDropCandidates.Enumerate(grids, layers, tuning, allowance).GetEnumerator();
@@ -67,10 +68,14 @@ internal static class ContactTerrainDropCandidates
                             if (!valid) break;
                             foreach (var face in evidence.Column(nx, nz))
                             {
-                                var normal = evidence.Face(face.Face).Normal;
-                                if (evidence.Face(face.Face).Analytic && normal.Y > 0 && normal.Y < cos)
+                                var surface = evidence.Face(face.Face);
+                                var normal = surface.Normal;
+                                if (surface.Analytic && normal.Y > 0 && normal.Y < cos)
                                 {
-                                    if ((double)normal.X * dx + (double)normal.Z * dz <= 0) goto Refused;
+                                    if ((double)normal.X * dx + (double)normal.Z * dz <= 0 &&
+                                        (!evidence.Drifted || !DescentColumnOverlap.IsStrip(surface,
+                                            capture.MinX + nx * (double)capture.CellSize, capture.MinZ + nz * (double)capture.CellSize,
+                                            capture.CellSize))) goto Refused;
                                     steep = true;
                                 }
                             }

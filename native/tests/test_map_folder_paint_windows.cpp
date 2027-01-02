@@ -33,9 +33,8 @@ class painted_map {
   public:
     explicit painted_map(const std::vector<made_floor>& floors)
         : map_(with_floors(bare_river(), floors), place_.path, models_of("river")) {}
-    painted_map(const std::vector<made_floor>& floors, const painting_models& models,
-                const std::vector<model_seat>& houses, const std::vector<model_seat>& stands = {})
-        : map_(models.with(with_floors(bare_river(), floors), houses, stands), place_.path, models.models()) {}
+    painted_map(const std::vector<made_floor>& floors, const painting_models& models, const model_seats& seats)
+        : map_(models.with(with_floors(bare_river(), floors), seats), place_.path, models.models()) {}
 
     [[nodiscard]] const both_formats& both() const noexcept { return map_; }
 
@@ -103,12 +102,12 @@ TEST_CASE("paint with a transform of its own is found through the turned floor u
     }
     const painting_models models("turned");
     SUBCASE("paint of a building") {
-        const painted_map map({turned}, models, {{"house", 65, 32}});
+        const painted_map map({turned}, models, {.houses = {{"house", 65, 32}}});
         CHECK(map.held(window).contains("house/paint/0/0"));
         static_cast<void>(map.compared(window));
     }
     SUBCASE("paint of an object") {
-        const painted_map map({turned}, models, {}, {{"stand", 65, 32}});
+        const painted_map map({turned}, models, {.stands = {{"stand", 65, 32}}});
         const auto held = map.held(window);
         CHECK(std::ranges::any_of(held, [](const std::string& name) { return name.starts_with("stand/"); }));
         static_cast<void>(map.compared(window));
@@ -117,7 +116,7 @@ TEST_CASE("paint with a transform of its own is found through the turned floor u
 
 TEST_CASE("a turned building paints still ground four of its cells beside a window") {
     const painted_map map({{.id = "ground", .patches = {{.min_x = 20, .width = 16, .depth = 16}}, .cell_metres = 2}},
-                          painting_models("ground"), {{"house", 66.5, -6.25, 40 * std::numbers::pi / 180}});
+                          painting_models("ground"), {.houses = {{"house", 66.5, -6.25, 40 * std::numbers::pi / 180}}});
     const ground_box window{51.9, -10.1, 56.1, -5.9};
     static_cast<void>(map.compared(window));
     CHECK(map.held(window).contains("house/paint/0/0"));
@@ -157,8 +156,7 @@ class paint_dice {
 
 struct drawn_map {
     std::vector<made_floor> floors;
-    std::vector<model_seat> houses;
-    std::vector<model_seat> stands;
+    model_seats seats;
 };
 
 /// A floor that stands still, two with a transform, and paint of every kind on them, around the corner of four squares.
@@ -193,9 +191,9 @@ drawn_map crowded_map(std::uint64_t seed) {
         return model_seat{std::move(name), x, z, dice.turn()};
     };
     for (const auto* name : {"house-a", "house-b"})
-        made.houses.push_back(seat(name));
+        made.seats.houses.push_back(seat(name));
     for (const auto* name : {"stand-a", "stand-b"})
-        made.stands.push_back(seat(name));
+        made.seats.stands.push_back(seat(name));
     return made;
 }
 
@@ -227,8 +225,8 @@ drawn_map ring_of_paint(std::uint64_t seed) {
                                .paints = "first",
                                .patches = {{.width = 1, .depth = 1}},
                                .pose = pose()});
-        made.houses.push_back(seat(std::string("house") + part));
-        made.stands.push_back(seat(std::string("stand") + part));
+        made.seats.houses.push_back(seat(std::string("house") + part));
+        made.seats.stands.push_back(seat(std::string("stand") + part));
     }
     return made;
 }
@@ -241,7 +239,7 @@ TEST_CASE("windows of random map folders hold the paint of format 9") {
     for (std::uint64_t seed = 0; seed < 8; ++seed) {
         CAPTURE(seed);
         const auto made = crowded_map(seed);
-        const painted_map map(made.floors, models, made.houses, made.stands);
+        const painted_map map(made.floors, models, made.seats);
         compare_map(map.both(), counts, 7);
     }
     MESSAGE(counts.windows << " windows, " << counts.products << " products, "
@@ -258,7 +256,7 @@ TEST_CASE("a folder lacks paint of format 9 only where three angles are crossed"
     for (std::uint64_t seed = 0; seed < 24; ++seed) {
         CAPTURE(seed);
         const auto made = ring_of_paint(seed);
-        const painted_map map(made.floors, models, made.houses, made.stands);
+        const painted_map map(made.floors, models, made.seats);
         counts.add(map.compared(wide_window));
     }
     for (const auto name : crossed_paint::names) {

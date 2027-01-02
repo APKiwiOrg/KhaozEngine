@@ -3,6 +3,7 @@
 #include "map_moved_ground.hpp"
 
 #include "worlddata/common/base64.hpp"
+#include "worlddata/map/filled.hpp"
 #include "worlddata/map/folder_names.hpp"
 
 #include <algorithm>
@@ -122,7 +123,8 @@ inline std::string with_floors(std::string map, std::span<const made_floor> floo
     for (const auto& patch : patches)
         ground.append(ground.empty() ? "" : ",").append(patch.text);
     for (const auto* floor : moved)
-        transforms.append(transforms.empty() ? "" : ",").append(transform_row("Surface", floor->id, *floor->pose));
+        transforms.append(transforms.empty() ? "" : ",")
+            .append(transform_row("Surface", floor->id, filled(floor->pose)));
     map = with_rows(std::move(map), {"surfaces", rows});
     if (!ground.empty())
         map = with_rows(std::move(map), {"surfacePatches", ground});

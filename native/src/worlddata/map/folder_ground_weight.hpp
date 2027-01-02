@@ -14,8 +14,13 @@ struct heaviest_floor {
     std::uint64_t paint_bytes = 0;
 };
 
-/// The patches and the floors of one square, as the exact bytes of their rows. There is at least one patch.
-[[nodiscard]] heaviest_floor find_heaviest_floor(std::span<const std::string_view> patches,
-                                                 std::span<const std::string_view> floors);
+/// The patches and the floors of one square, as the exact bytes of their rows.
+struct ground_texts {
+    /// At least one.
+    std::span<const std::string_view> patches;
+    std::span<const std::string_view> floors;
+};
+
+[[nodiscard]] heaviest_floor find_heaviest_floor(const ground_texts& ground);
 
 } // namespace khaoz::worlddata::map

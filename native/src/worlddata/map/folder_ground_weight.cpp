@@ -10,20 +10,19 @@
 
 namespace khaoz::worlddata::map {
 
-heaviest_floor find_heaviest_floor(std::span<const std::string_view> patches,
-                                   std::span<const std::string_view> floors) {
+heaviest_floor find_heaviest_floor(const ground_texts& ground) {
     struct weight {
         std::uint64_t own = 0;
         std::uint64_t paint = 0;
     };
     std::map<std::string_view, std::string_view> painted;
-    for (const auto text : floors) {
+    for (const auto text : ground.floors) {
         const canonical_object row(text);
         if (const auto floor = painted_floor_in(row); !floor.empty())
             painted.emplace(row.at("id"), floor);
     }
     std::map<std::string_view, weight> weights;
-    for (const auto patch : patches)
+    for (const auto patch : ground.patches)
         weights[canonical_object(canonical_object(patch).at("key")).at("surfaceId")].own += patch.size();
 
     // Each step shortens what is left of the chain, so a long one and a circle end.

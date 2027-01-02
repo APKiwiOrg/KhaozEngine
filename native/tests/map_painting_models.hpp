@@ -23,6 +23,12 @@ struct model_seat {
     double yaw = 0;
 };
 
+/// The buildings and the objects of a made-up map.
+struct model_seats {
+    std::vector<model_seat> houses{};
+    std::vector<model_seat> stands{};
+};
+
 /// A building and an object that bring nothing but one cell of paint, a metre wide, for one floor of the map.
 class painting_models {
   public:
@@ -74,19 +80,18 @@ class painting_models {
     [[nodiscard]] const std::shared_ptr<const verified_assets>& models() const noexcept { return models_; }
 
     /// A map of made-up floors that names no model so far, with these buildings and objects.
-    [[nodiscard]] std::string with(std::string map, const std::vector<model_seat>& houses,
-                                   const std::vector<model_seat>& stands) const {
+    [[nodiscard]] std::string with(std::string map, const model_seats& seats) const {
         map = changed(map, {value_of(map, "nativeAssets"), R"([{"id":"manifest","path":"assets/manifest","sha256":")" +
                                                                manifest_hash_ + R"(","payloadVersion":1}])"});
         std::string instances, placements;
-        for (const auto& seat : houses)
+        for (const auto& seat : seats.houses)
             instances.append(instances.empty() ? "" : ",")
                 .append(R"({"id":")" + seat.id + R"(","resourceId":"painting-house","resourceSha256":")" + house_hash_ +
                         R"(","transform":{"position":{"x":)" + json_number(seat.x) + R"(,"y":0,"z":)" +
                         json_number(seat.z) + R"(},"yawRadians":)" + json_number(seat.yaw) +
                         R"(,"scale":1},"bindings":{"entries":[{"child":{"kind":"Surface","key":"paint"},"worldId":")" +
                         seat.id + R"(/paint","numericId":null,"removed":false}]},"overrides":[]})");
-        for (const auto& seat : stands)
+        for (const auto& seat : seats.stands)
             placements.append(placements.empty() ? "" : ",")
                 .append(R"({"id":")" + seat.id + R"(","kind":"deck","x":)" + json_number(seat.x) + R"(,"y":0,"z":)" +
                         json_number(seat.z) + R"(,"yaw":)" + json_number(seat.yaw) +

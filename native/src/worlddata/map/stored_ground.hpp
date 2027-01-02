@@ -13,8 +13,9 @@ namespace khaoz::worlddata::map {
 struct paint_window_search;
 
 struct ground_options {
-    /// The floors to search, each of them out of this ground and in the order of their names.
-    std::span<const map_surface* const> floors;
+    /// The floors to search, each of them out of this ground and in the order of their names. None for a session that
+    /// only reads patches by their keys.
+    std::span<const map_surface* const> floors{};
     /// Whether each floor that is left out counts as one checked row.
     bool charge_skipped = false;
     std::shared_ptr<surface_page_budget> shared_budget{};

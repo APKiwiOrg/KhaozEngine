@@ -310,20 +310,25 @@ class old_squares {
         const painted_ground ground{[&](link_name floor) { return home(floor); },
                                     [&](link_name paint) { return span_square(paint.id); }};
         const auto homes = spread_paint(links_.paints, ground, stands_.get_allocator().resource());
-        for (std::size_t at = 0; at < homes.size(); ++at)
-            if (const auto& name = links_.paints[at].paint; homes[at])
-                own_row(name, *homes[at]);
+        for (std::size_t at = 0; at < homes.size(); ++at) {
+            const auto& name = links_.paints[at].paint;
+            if (const auto& home = homes[at])
+                own_row(name, *home);
             else
                 settings_floors_.insert(name.id);
+        }
     }
     [[nodiscard]] square_place span_square(std::string_view floor) const {
         if (const auto first = first_patches_.find(floor); first != first_patches_.end())
             return slot_square(first->second);
         const auto found = floors_.find(floor);
-        const auto* surface = found == floors_.end() ? nullptr : found->second;
-        const bool anchored = surface != nullptr && surface->indoor_span && surface->indoor_span->parent_space &&
-                              surface->indoor_span->parent_space->anchor;
-        return anchored ? patch_square(surface->indoor_span->parent_space->anchor->view()) : square_place{};
+        if (found == floors_.end())
+            return {};
+        const auto& span = found->second->indoor_span;
+        if (!span)
+            return {};
+        const auto& room = span->parent_space;
+        return room && room->anchor ? patch_square(room->anchor->view()) : square_place{};
     }
     /// The square of the lower corner of a slot, whatever window its patch has.
     [[nodiscard]] square_place slot_square(patch_key_view key) const {

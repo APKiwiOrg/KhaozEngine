@@ -176,7 +176,8 @@ TEST_CASE("a floor in a square is found as far away as the format text says, and
                     const auto searched = posed_paint ? search_margin::posed_paint_cells : search_margin::turned_cells;
                     CHECK(search_reach(scope, {metres, scale, far, searched}) <= margin);
 
-                    const auto found = search_area(scope, patch, frame, pose, size, searched);
+                    const auto found =
+                        search_area(scope, patch, frame, pose, {.painted_cell = size, .cells = searched});
                     CHECK(covers(-found.box[0], -std::nextafter(box.min_x - margin, -infinity)));
                     CHECK(covers(-found.box[1], -std::nextafter(box.min_z - margin, -infinity)));
                     CHECK(covers(found.box[2], std::nextafter(box.max_x + margin, infinity)));
@@ -196,7 +197,7 @@ TEST_CASE("paint reach covers windows sharing a world cell with the paint") {
     const auto offset = [&] { return static_cast<std::int32_t>(random.below(257)) - 128; };
     std::size_t covered = 0, outside = 0;
     for (const double cell : {0.25, 1.0, 4.0, 16.0}) {
-        const auto row = search_area(scope, painter.patch, painter.frame, painter.pose, cell);
+        const auto row = search_area(scope, painter.patch, painter.frame, painter.pose, {.painted_cell = cell});
         const auto grid_cell = [cell](double at) { return std::floor(at / cell); };
         const auto touches_same_cell = [&](double a0, double a1, double b0, double b1) {
             return grid_cell(a0) <= grid_cell(b1) && grid_cell(b0) <= grid_cell(a1);

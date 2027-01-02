@@ -3,6 +3,7 @@
 #include "effective_record_index.hpp"
 #include "effective_source_geometry.hpp"
 #include "effective_source_input.hpp"
+#include "filled.hpp"
 #include "folder_budget.hpp"
 #include "membership_prepared_view.hpp"
 #include "prism_coverage.hpp"
@@ -121,8 +122,8 @@ class room_map {
     [[nodiscard]] const effective_source_input& map() const noexcept { return map_; }
     [[nodiscard]] const placed_records& rooms() const noexcept { return rooms_; }
     [[nodiscard]] const placed_records& footprints() const noexcept { return footprints_; }
-    [[nodiscard]] const ranked_boxes& footprint_index() const noexcept { return *footprint_index_; }
-    [[nodiscard]] const ranked_boxes& patch_index() const noexcept { return *patch_index_; }
+    [[nodiscard]] const ranked_boxes& footprint_index() const noexcept { return filled(footprint_index_); }
+    [[nodiscard]] const ranked_boxes& patch_index() const noexcept { return filled(patch_index_); }
     [[nodiscard]] const topology_record* find(const record_ref& row) const { return records_.find(row); }
     [[nodiscard]] const effective_surface* surface(std::string_view id) const {
         const auto at = surfaces_.find(id);

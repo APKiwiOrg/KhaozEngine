@@ -213,7 +213,7 @@ class reach_finder {
             const auto cell = target ? painted_cell_metres(scope_, *target) : 0.0;
             const auto cells = pose && target ? search_margin::posed_paint_cells : search_margin::turned_cells;
             add({thing_kind::surface, floor, anchor, true, is_turned(stands) || (target && is_turned(target->pose))},
-                search_area(scope_, patch, frame, stands, cell, cells), digest);
+                search_area(scope_, patch, frame, stands, {.painted_cell = cell, .cells = cells}), digest);
         }
         const auto records = canonical_items(text.at("records"));
         for (std::size_t record = 0; record < records.size(); ++record)

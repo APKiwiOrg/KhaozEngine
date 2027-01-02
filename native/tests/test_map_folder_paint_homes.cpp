@@ -108,6 +108,7 @@ std::vector<made_floor> chain_of_paint(std::size_t length, const std::string& fl
         return "paint" + std::string(5 - digits.size(), '0') + digits;
     };
     std::vector<made_floor> chain;
+    chain.reserve(length);
     for (std::size_t at = 0; at < length; ++at)
         chain.push_back({.id = name(at), .paints = at + 1 < length ? name(at + 1) : floor});
     return chain;
@@ -115,6 +116,7 @@ std::vector<made_floor> chain_of_paint(std::size_t length, const std::string& fl
 
 std::vector<painted_lead> leads_of(std::span<const made_floor> paint) {
     std::vector<painted_lead> leads;
+    leads.reserve(paint.size());
     for (const auto& floor : paint)
         leads.push_back({floor.id, floor.paints});
     return leads;
@@ -243,6 +245,7 @@ TEST_CASE("the converter and its check give random paint the same squares") {
         CAPTURE(round);
         const auto count = static_cast<std::size_t>(1 + random.below(7));
         std::vector<made_floor> paint;
+        paint.reserve(count);
         for (std::size_t at = 0; at < count; ++at) {
             const auto under = static_cast<std::size_t>(random.below(count + 2));
             const auto target = under < count ? std::string(1, static_cast<char>('a' + under))
@@ -268,6 +271,7 @@ TEST_CASE("the converter and its check give random paint the same squares") {
         auto shuffled = paint;
         random.shuffle(shuffled);
         std::vector<linked_paint> rows;
+        rows.reserve(shuffled.size());
         for (const auto& floor : shuffled)
             rows.push_back(
                 {{check_kind::surface, floor.id}, {check_kind::surface, floor.paints}, !floor.room_on.empty()});

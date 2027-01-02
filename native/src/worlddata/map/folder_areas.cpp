@@ -275,11 +275,11 @@ reach_area with_borders(reach_area area) noexcept {
 }
 
 reach_area search_area(const fp::FpScope& scope, const surface_patch_view& patch, const lattice_frame& frame,
-                       const std::optional<effective_transform>& pose, double painted_cell, double cells) {
+                       const std::optional<effective_transform>& pose, search_width width) {
     const auto corners = points_of(patch, frame, pose);
     auto floor = floor_search_distance(scope, frame.cell_unit_metres, corners.points, pose);
-    floor.cells = cells;
-    return with_borders(widened_area(widen_floor_search(scope, widened_box(corners), floor, painted_cell)));
+    floor.cells = width.cells;
+    return with_borders(widened_area(widen_floor_search(scope, widened_box(corners), floor, width.painted_cell)));
 }
 
 bool is_turned(const std::optional<effective_transform>& pose) noexcept { return pose && pose->yaw_radians != 0; }

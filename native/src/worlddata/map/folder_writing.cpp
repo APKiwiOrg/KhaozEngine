@@ -200,7 +200,8 @@ std::string write_ground(square_place square, std::string_view map_id, std::span
         constexpr std::uint64_t room_for_a_floor = 512;
         const budget_room room(budget, room_for_a_floor * (patches.size() + floors.size()));
         folder_failure failure{folder_fault::over_limit, name, std::nullopt, bytes};
-        failure.heaviest = std::make_shared<const heaviest_floor>(find_heaviest_floor(patches, floors));
+        failure.heaviest =
+            std::make_shared<const heaviest_floor>(find_heaviest_floor({.patches = patches, .floors = floors}));
         throw folder_refused(std::move(failure));
     }
     for (const auto patch : patches)

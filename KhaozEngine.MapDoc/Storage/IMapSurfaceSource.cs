@@ -29,7 +29,7 @@ public sealed record MapPatchRead(MapPatchKey Key, MapPatchStatus Status, MapSur
 /// <param name="MaxRecordReads">Demand sites: MapEffectiveAcquisition, MapScopedAcquisition. See docs/CAPACITY-DEMAND.md.</param>
 /// <param name="MaxRecordDepth">Demand sites: MapEffectiveAcquisition, MapMembershipPointKernel, MapOccupiedPartitions, MapScopedAcquisition. See docs/CAPACITY-DEMAND.md.</param>
 public sealed record MapQueryLimits(int MaxCandidatePatches = 256, int MaxInspectedFaces = 4096,
-    int MaxSupportIntersections = 64, int MaxPageReads = 32, int MaxRecordReads = 64, int MaxRecordDepth = 8)
+    int MaxSupportIntersections = 64, int MaxPageReads = 128, int MaxRecordReads = 64, int MaxRecordDepth = 8)
 {
     public Spaces.MapRefinementLimits? Refinement { get; init; }
 }

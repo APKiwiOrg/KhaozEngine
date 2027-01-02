@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using KhaozEngine.MapDoc.Editing;
 using KhaozEngine.Render3D;
 
@@ -8,6 +10,7 @@ namespace KhaozEngine.MapDoc.Render3D;
 public sealed class NativeMapView : IDisposable
 {
     internal void RecordForTests(MapFrameState frame, IMapDrawSink sink) => _residency.Record(frame, sink);
+    internal IReadOnlyList<Scene.MapScopedScene> ScenesForTests => _residency.AcceptedPlans.Select(plan => plan.Scene).ToArray();
     internal string DesiredPolicyDigestForTests => _residency.DesiredState.Policy.Digest;
     readonly Scene3D _scene;
     readonly MapRenderResidency _residency;

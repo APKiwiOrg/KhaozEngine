@@ -174,7 +174,6 @@ public sealed class MapPrefabExpansionTests
     }
 
     [Theory]
-    [InlineData("room-domain", "a/room-domain", "a/floor", 0L, MapPatchStatus.Missing)]
     [InlineData("parent-floor", "patch", "exterior", 0L, MapPatchStatus.Unloaded)]
     [InlineData("remote-anchor", "a/room", "a/remote-anchor", 1L, MapPatchStatus.Unloaded)]
     public void ScopedChildren_RequireTheirFullWitness(string fact, string what, string surface, long slotX, MapPatchStatus status)

@@ -30,6 +30,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../test-shared/CapacityDemandProbe.cs" Link="Shared/CapacityDemandProbe.cs" />
+    <Compile Include="../KhaozEngine.Render.Tests/MapDoc/FarRoomFixtures.cs" Link="Shared/FarRoomFixtures.cs" />
   </ItemGroup>
   <Import Project="../test-shared/AllocationMeasurement.props" />
 </Project>

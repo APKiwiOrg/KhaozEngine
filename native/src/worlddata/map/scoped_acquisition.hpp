@@ -34,6 +34,15 @@ class acquisition_source {
     [[nodiscard]] virtual lattice_result<std::optional<effective_surface>> surface(std::string_view id) noexcept = 0;
     [[nodiscard]] virtual lattice_result<std::optional<std::span<const surface_incident_record>>>
     incidents(patch_key_view key) noexcept = 0;
+    /// The records that may lie over a window and that no list of a patch names, until the next question. Only a ring
+    /// may be one that does not.
+    [[nodiscard]] virtual lattice_result<std::span<const surface_incident_record>>
+    over(const membership_rect& window) noexcept {
+        static_cast<void>(window);
+        return std::span<const surface_incident_record>{};
+    }
+    /// True when the window lies over the patch by the rule of the search, whatever its filters say.
+    [[nodiscard]] virtual lattice_result<bool> meets(const surface_patch& patch) noexcept = 0;
     /// Sorted, unique and append-only for the session.
     [[nodiscard]] virtual const acquisition_reservations& reserved() const noexcept = 0;
     [[nodiscard]] virtual std::int32_t pages_read() const noexcept = 0;
@@ -43,6 +52,9 @@ class acquisition_source {
 /// The native descriptor copied from the pinned session with its original fields.
 [[nodiscard]] lattice_result<std::optional<effective_surface>> native_acquisition_surface(surface_session& session,
                                                                                           std::string_view id) noexcept;
+
+/// The rule of the search for ground that stands on its lattice.
+[[nodiscard]] lattice_result<bool> native_patch_meets(surface_session& session, const surface_patch& patch) noexcept;
 
 struct acquisition_identity {
     std::string_view snapshot;
@@ -56,6 +68,8 @@ struct acquisition_request {
     std::int32_t build_policy_version = 1;
     scene_acquisition_admission::workspace* scene_workspace = nullptr;
     std::shared_ptr<const void> pinned_text{};
+    /// The window needs cells and heights alone, so it takes in no record.
+    bool ground_alone = false;
 };
 
 class acquisition_window;

@@ -5,6 +5,7 @@ using KhaozEngine.MapDoc.Foliage;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Scene;
+using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Water;
 using KhaozEngine.Render3D;
 using KhaozEngine.Primitives;
@@ -121,10 +122,9 @@ public sealed partial class MapRenderPlan : IDisposable
     {
         if (!scene.Scope.Channels.HasFlag(MapSceneChannels.Terrain)) return [];
         using var preparation = MapSceneAdmission.Current?.BeginPreparation();
-        var surfaces = scene.Surfaces;
-        var referenced = surfaces.Patches.Values.SelectMany(p => p.Cells).SelectMany(c => new[] { c.Underlay, c.Overlay })
+        var referenced = scene.Surfaces.Patches.Values.Where(p => scene.SurfaceView.Meets(p.Key)).SelectMany(p => p.Cells).SelectMany(c => new[] { c.Underlay, c.Overlay })
             .Where(id => id != 0).Distinct().ToHashSet();
-        foreach (var strip in surfaces.AllRecords().OfType<MapWallStrip>()) referenced.Add(strip.MaterialId);
+        foreach (var strip in MapSpaceGeometry.Records(scene.SurfaceView).OfType<MapWallStrip>()) referenced.Add(strip.MaterialId);
         // Paint resources are acquired through the same canonical surface closure.
         foreach (var region in scene.PaintRegions.Values.SelectMany(p => p.Regions))
         { referenced.Add(region.Material.Underlay); referenced.Add(region.Material.Overlay); }

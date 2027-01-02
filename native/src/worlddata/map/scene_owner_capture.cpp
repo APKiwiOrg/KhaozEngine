@@ -13,9 +13,6 @@
 
 #include "common/fp_scope.hpp"
 
-#include <cmath>
-#include <limits>
-
 namespace khaoz::worlddata::map {
 namespace {
 
@@ -103,6 +100,12 @@ class scene_owner_capture::owner_rows {
         capture_.output_.poses.try_emplace(key, effective.pose);
         const auto bounds = scene_value(scene_child_bounds(world, effective.pose, capture_.shapes_, capture_.scan_));
         add(world, bounds, false, effective.pose);
+        if (const auto* surface = std::get_if<prefab_surface_child>(&world.value))
+            add_frame(key.id, surface->surface.frame);
+        if (const auto* record = std::get_if<prefab_record_child>(&world.value))
+            for (const auto& row : record->envelope.data().records)
+                if (const auto* footprint = std::get_if<space_footprint>(&row.value))
+                    add_footprint(key.id, *footprint);
         if (const auto* marker = std::get_if<prefab_marker>(&world.value); marker && marker->height_mode == "Support")
             owner_.marker_seats.push_back({key.id, marker->position, effective.pose});
     }
@@ -115,19 +118,45 @@ class scene_owner_capture::owner_rows {
             const auto bytes = scene_value(scene_child_bytes(child));
             require(capture_.scan_.retain(static_cast<std::uint64_t>(bytes) + id_.size(), deps.size() + 1));
         }
-        const auto missing = std::numeric_limits<double>::quiet_NaN();
-        capture_.output_.add_owned(owner_, id_, {child.key.kind, child.key.key},
-                                   bounds.value_or(scene_box{missing, 0, 0, 0, 0, 0}), deps,
+        capture_.output_.add_owned(owner_, id_, {child.key.kind, child.key.key}, bounds, deps,
                                    take_prefab_digest(prefab_child_digest(child)));
         if (bounds)
             bounds_ = bounds_ ? scene_union(*bounds_, *bounds) : bounds;
+    }
+
+    void add_frame(std::string_view id, const prefab_frame& frame) {
+        const auto rows = frame.row_direction == "NegativeZ" ? row_direction::negative_z : row_direction::positive_z;
+        if (const ground_frame cells{{frame.cell_unit, frame.height_unit, rows}, 0}; !is_imported_frame(cells)) {
+            constexpr std::uint64_t frame_row = 96;
+            capture_.scan_.count_footprint(frame_row);
+            capture_.frames_.try_emplace(id, cells);
+        }
+    }
+
+    void add_footprint(std::string_view id, const space_footprint& footprint) {
+        const auto ground = [&](const bound_ref& bound) {
+            return bound.surface_id && capture_.lease_.surface(*bound.surface_id)
+                       ? capture_.output_.text(*bound.surface_id)
+                       : std::string_view{};
+        };
+        const std::array bounds{ground(footprint.lower), ground(footprint.upper)};
+        if (bounds[0].empty() && bounds[1].empty())
+            return;
+        // A full list of footprints grows to twice its size.
+        capture_.scan_.count_footprint(2 * sizeof(scene_built_footprint) + footprint.slot_cells.size_bytes());
+        auto& added = owner_.footprints.emplace_back();
+        added.id = id;
+        added.lattice = footprint.lattice;
+        added.lattice.surface_id = capture_.output_.text(footprint.lattice.surface_id);
+        added.cells.assign(footprint.slot_cells.begin(), footprint.slot_cells.end());
+        added.bounds = bounds;
     }
 
     void finish() {
         std::ranges::sort(owner_.marker_seats, ordinal_less{}, &scene_marker_seat::id);
         for (const auto key : owner_.resources) {
             auto& row = capture_.output_.rows.find(key)->second;
-            if (std::isnan(row.bounds.min_x))
+            if (!row.bounds)
                 row.bounds = bounds_.value_or(capture_.world_);
         }
     }
@@ -146,11 +175,12 @@ class scene_owner_capture::owner_rows {
 };
 
 scene_owner_capture::scene_owner_capture(std::shared_ptr<const map_root> root,
-                                         std::shared_ptr<const verified_assets> assets, std::string_view digest,
-                                         scene_box world, scene_owners& output, scene_scan& scan,
-                                         scene_foliage_capture& foliage)
-    : root_(std::move(root)), assets_(std::move(assets)), digest_(digest), world_(world), output_(output), scan_(scan),
-      foliage_(foliage), shapes_(std::shared_ptr<const asset_graph>(assets_, &assets_->graph())) {
+                                         std::shared_ptr<const verified_assets> assets, const map_lease& lease,
+                                         std::string_view digest, scene_box world, scene_owners& output,
+                                         scene_scan& scan, scene_foliage_capture& foliage)
+    : root_(std::move(root)), assets_(std::move(assets)), lease_(lease), digest_(digest), world_(world),
+      output_(output), scan_(scan), foliage_(foliage),
+      shapes_(std::shared_ptr<const asset_graph>(assets_, &assets_->graph())) {
     layouts_ = scene_value(make_effective_layout_cache(assets_));
     if (const auto* rows = root_->resource_transforms())
         for (const auto& row : rows->rows()) {
@@ -259,7 +289,7 @@ void scene_owner_capture::capture_rows(std::string_view id, scene_owner& owner) 
     roof_names_.add(materialize_effective_roofs(*enumeration->roofs), output_, scan_);
 }
 
-void scene_owner_capture::add_globals() {
+void scene_owner_capture::add_globals(const scene_owners::record_places& records) {
     auto validated = prepare_prefab_document(*root_, assets_);
     if (const auto* error = std::get_if<prefab_child_refusal>(&validated)) {
         if (const auto* simple = std::get_if<refusal>(error))
@@ -348,8 +378,20 @@ void scene_owner_capture::add_globals() {
             rows.add(child, scene_value(scene_domain(body.domain, pose)), true, pose);
         }
     patch_lights();
+    place_footprints();
     output_.roofs = roof_names_.finish(root_->prefabs() ? &root_->prefabs()->data() : nullptr, output_);
-    output_.complete_edges();
+    output_.complete_edges(records);
+}
+
+void scene_owner_capture::place_footprints() {
+    for (auto& [id, owner] : output_.owners)
+        for (auto& footprint : owner.footprints) {
+            const auto name = footprint.lattice.surface_id;
+            if (const auto cells = frames_.find(name); cells != frames_.end())
+                footprint.frame = cells->second;
+            if (const auto pose = output_.poses.find({"Surface", name}); pose != output_.poses.end())
+                footprint.pose = pose->second;
+        }
 }
 
 void scene_owner_capture::patch_lights() {

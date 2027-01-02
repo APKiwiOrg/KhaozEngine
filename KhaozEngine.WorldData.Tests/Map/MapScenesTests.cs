@@ -2,6 +2,9 @@ using System;
 using System.IO;
 using System.Linq;
 using KhaozEngine.MapDoc;
+using KhaozEngine.MapDoc.Scene;
+using KhaozEngine.MapDoc.Spaces;
+using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.Tests.Native;
 using Xunit;
 using Xunit.Abstractions;
@@ -69,5 +72,22 @@ public sealed class MapScenesTests(ITestOutputHelper output)
             Assert.True(bytes < 600_000, $"Public fixture files total {bytes} bytes.");
         }
         finally { temporary.Delete(recursive: true); }
+    }
+
+    /// <summary>The ground of the yard ends at x = 40. A view of the whole map without a window refuses such points, as documented, so it is not the measure here.</summary>
+    [Fact]
+    public void PastTheGround_ASmallWindowAnswersLikeTheWholeMapAsOneWindow()
+    {
+        var (document, assets, _) = MapScenesBuilder.Build("yard");
+        var source = MapScenesWindow.Open(MapDocumentSource.FromDocument(document), assets);
+        MapSpaceMembership Window(MapSceneScope scope) => new(MapScenesWindow.Require("yard", source.Acquire(scope)).SurfaceView);
+        var whole = Window(MapScenesWindow.Whole("yard"));
+        foreach (float x in new[] { 44, 45.5f, 52, 60, 66 })
+            foreach (float z in new[] { -30, -20, -18.5f, -14 })
+            {
+                var point = new MapExactPoint(MapExactValue.FromSingle(x), MapExactValue.FromSingle(.5f), MapExactValue.FromSingle(z));
+                var near = Window(MapScenesWindow.Create(x - .5f, z - .5f, x + .5f, z + .5f)).QueryExact(point);
+                Assert.Equal((MapMembershipStatus.Outside, MapMembershipStatus.Outside), (whole.QueryExact(point).Status, near.Status));
+            }
     }
 }

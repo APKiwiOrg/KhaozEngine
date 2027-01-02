@@ -33,7 +33,7 @@ internal static class MapScenesWindow
         throw new InvalidOperationException($"Cannot acquire {name}: {result.Status}. {string.Join("\n", result.Findings)}");
     }
 
-    static MapSceneScope Create(float minX, float minZ, float maxX, float maxZ) =>
+    internal static MapSceneScope Create(float minX, float minZ, float maxX, float maxZ) =>
         new(new(WorldFrame.Origin, new(minX, minZ), new(maxX, maxZ), null, null,
             Enum.GetValues<MapSurfaceRole>(), null, new()), new(minX, -64, minZ, maxX, 32, maxZ), MapSceneChannels.All);
 }

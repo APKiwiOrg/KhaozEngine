@@ -181,6 +181,33 @@ internal static class MapEffectiveGeometry
         }
         return sign != 0;
     }
+    /// <summary>The corners of the rings of a room, at the place of its record.</summary>
+    internal static IEnumerable<MapExactXz> Outline(MapEffectiveContext? context, MapPrismDomain prism) =>
+        Outline(context?.Transform(MapPrefabChildKind.Record, prism.Id), prism);
+    internal static IEnumerable<MapExactXz> Outline(MapResourceTransform? kernel, MapPrismDomain prism)
+    {
+        var addresses = prism.Footprint.Rects.SelectMany(r => new[] { MapLatticeAddress.Corner(r.MinX, r.MinZ),
+            MapLatticeAddress.Corner(r.MaxX, r.MinZ), MapLatticeAddress.Corner(r.MaxX, r.MaxZ), MapLatticeAddress.Corner(r.MinX, r.MaxZ) })
+            .Concat(prism.Footprint.Rings.SelectMany(r => r.Vertices));
+        foreach (var address in addresses)
+        {
+            var point = prism.Footprint.Frame.WorldXz(address);
+            if (kernel is null) yield return point;
+            else
+            {
+                var world = kernel.Point(new(point.X, default, point.Z));
+                yield return new(world.X, world.Z);
+            }
+        }
+    }
+    /// <summary>The ground under a patch that stands under this pose.</summary>
+    internal static MapExactRect Bounds(MapLatticeFrame frame, MapResourceTransform? kernel, MapSurfacePatch patch)
+    {
+        var cells = MapSurfaceRanges.Rectangle(patch);
+        return Bounds(new[] { MapLatticeAddress.Corner(cells.MinX, cells.MinZ), MapLatticeAddress.Corner(cells.MaxXExclusive, cells.MinZ),
+            MapLatticeAddress.Corner(cells.MaxXExclusive, cells.MaxZExclusive), MapLatticeAddress.Corner(cells.MinX, cells.MaxZExclusive) }
+            .Select(a => frame.WorldXz(a)).Select(p => kernel?.Xz(p) ?? p));
+    }
     internal static MapExactRect Bounds(IEnumerable<MapExactXz> polygon)
     {
         var points = polygon.ToArray();

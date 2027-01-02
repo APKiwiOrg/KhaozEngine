@@ -79,7 +79,7 @@ public static class MapCaptureDependencies
                     if (DemandDiagnostics.Check(request, "MapCaptureDependencies.MaxCaptureLights", "MaxCaptureLights", lightCandidates.Count, 1, 256, lightCandidates.Count == 256, CapacityDemandLifetime.Inventory)) throw new MapSceneCapacityException("MaxCaptureLights", lightCandidates.Count + 1, 256);
                     MapPreparationCollections.Set(lightCandidates, lightInventory, ref candidateBytes, 40);
                     lightCandidates.Add(key);
-                    var bounds = request.Source.Data.MetadataByKey[key].Bounds;
+                    var bounds = request.Source.Data.MetadataByKey[key].Bounds!.Value;
                     using var probe = admission.BeginPreparation();
                     var found = MapSceneAcquisition.Run(request.Source, Scope(request.Scope, bounds), admission);
                     if (found.Scene is null) return new(found.Status, request.Scope, scopes.AsReadOnly(), digest) { Capacity = found.Capacity, Findings = found.Findings };

@@ -357,8 +357,11 @@ terrain_window_result mesh_terrain_window(const terrain_window_input& input, con
             const fp::FpScope scope;
             constexpr auto drawable_bytes = 2U * charge::reference;
             static_assert(sizeof(terrain_drawable_row) <= drawable_bytes);
-            const auto visible = [](const terrain_covered_face& row) {
-                return terrain_base_material(row.partition.material) != 0;
+            // A patch beside the window gives its paint to the fade at a common edge and has no faces here.
+            const auto visible = [&](const terrain_covered_face& row) {
+                const auto& patch = input.canonical.rows[row.canonical]->key.patch;
+                const auto* read = patch ? view.read(*patch) : nullptr;
+                return terrain_base_material(row.partition.material) != 0 && !(read && read->aside);
             };
             const auto count = static_cast<std::size_t>(std::ranges::count_if(input.coverage, visible));
             workspace.reserve(count * drawable_bytes);

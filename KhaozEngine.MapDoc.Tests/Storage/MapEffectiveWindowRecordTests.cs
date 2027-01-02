@@ -30,7 +30,8 @@ public sealed class MapEffectiveWindowRecordTests
         var accepted = MapScopedSurfaces.Acquire(Source(set), Scope(new()), []);
         Assert.Equal(MapAcquireStatus.Complete, accepted.Status);
         Assert.Contains(accepted.Witness.Present, row => row.Key == second.Key);
-        Assert.Equal(1536, accepted.Witness.Records.Count);
+        // The limit counts every record that is read. The window holds one of the patch that a record alone brings.
+        Assert.Equal(throughReference ? 769 : 1536, accepted.Witness.Records.Count);
         Assert.Equal(throughReference ? 1 : 0, accepted.RecordReads);
 
         second.Records.Add(Space("one-over"));

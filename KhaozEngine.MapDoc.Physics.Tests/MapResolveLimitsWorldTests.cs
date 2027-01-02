@@ -23,14 +23,14 @@ public sealed class ResolveLimitsDemandCollection;
 public sealed class MapResolveLimitsWorldTests
 {
     [Fact]
-    public void WideBoundSlots_BuildUnderTheDeclaredProfileAndRefuseAtTheDefault()
+    public void WideBoundSlots_BuildAtTheDefaultAndRefuseUnderTheDeclaredProfile()
     {
         // Without a prefab section the builder skips whole-view space coverage, which over the wide cells only costs time.
         MarkerFixture fixture = MarkerFixtures.WideBounds();
         fixture.Document.Prefabs = null;
         using (var probe = new CapacityDemandProbe())
         {
-            var error = Assert.Throws<MapDocumentException>(() => Build(fixture, MarkerFixtures.Options()));
+            var error = Assert.Throws<MapDocumentException>(() => Build(fixture, MarkerFixtures.Options() with { QueryLimits = new(MaxPageReads: 32) }));
             Assert.Equal(MapDocumentRefusal.MarkerSupportUnresolved, error.Reason);
             Assert.Equal("stacked-disabled", error.MarkerId);
             Assert.Equal(MapSupportStatus.CapacityExceeded, error.SupportStatus);
@@ -41,7 +41,7 @@ public sealed class MapResolveLimitsWorldTests
                 Read<string>(e, "LimitName") == "MaxPageReads" && Read<decimal>(e, "Requested") == 33m && Read<decimal>(e, "Allowance") == 32m);
         }
 
-        MapBuiltWorld world = Build(fixture, MarkerFixtures.Options() with { QueryLimits = new(MaxPageReads: 64) });
+        MapBuiltWorld world = Build(fixture, MarkerFixtures.Options());
         Assert.Equal(["stacked-disabled", "stacked-space", "stacked-surface"], world.Markers.Select(m => m.Id));
         Assert.All(world.Markers, m => Assert.NotNull(m.HeightProvenance!.WorldY));
     }

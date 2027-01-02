@@ -1,6 +1,7 @@
 #include "scene_generation.hpp"
 
 #include "answer_errors.hpp"
+#include "composed_source.hpp"
 #include "foliage_pack_source.hpp"
 #include "map_tile_buckets.hpp"
 #include "map_write.hpp"
@@ -14,6 +15,7 @@
 
 #include "common/fp_scope.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <limits>
 
@@ -110,8 +112,8 @@ class scene_capture {
         auto registry = scene_value(prefab_identity_registry::start(root_));
         scene_foliage_capture foliage(root_.foliage(), output_.assets().graph(), output_.contents_, scan_,
                                       output_.foliage_);
-        scene_owner_capture owners(picture_.root, output_.assets_, output_.root_digest_, world, output_.contents_,
-                                   scan_, foliage);
+        scene_owner_capture owners(picture_.root, output_.assets_, output_.lease(), output_.root_digest_, world,
+                                   output_.contents_, scan_, foliage);
         capture_native(owners, *registry, world, foliage, metadata.entries());
         std::vector<root_tile> tile_hashes;
         if (resident) {
@@ -137,7 +139,7 @@ class scene_capture {
         }
         if (auto error = registry->finish())
             reject(*error);
-        owners.add_globals();
+        owners.add_globals(output_.native_.records);
         foliage.publish_rows();
         attest_scene_manifest(map_, output_.lease(), scan_);
         output_.ordered_.reserve(output_.contents_.rows.size());
@@ -206,6 +208,24 @@ class scene_capture {
         if (const auto* poses = root_.resource_transforms())
             for (const auto& row : poses->rows())
                 native.poses.try_emplace(scene_dependency_key{row.kind, row.owner_id}, &row);
+        const fp::FpScope fp;
+        for (const auto& surface : picture_.surfaces) {
+            const std::string_view id = surface.ground.id;
+            const auto size = surface.ground.frame.lattice.cell_unit_metres;
+            exact_value cell;
+            require(exact_value::make(size.numerator, size.denominator, cell));
+            double scale = 1;
+            double farthest = 0;
+            if (const auto pose = native.poses.find({"Surface", id}); pose != native.poses.end()) {
+                native.posed_floors = true;
+                scale = pose->second->pose.scale;
+                if (const auto patches = native.by_surface.find(id); patches != native.by_surface.end())
+                    for (const auto* entry : patches->second)
+                        farthest = std::max(farthest, farthest_cell(entry->cells));
+            }
+            native.search_reach =
+                std::max(native.search_reach, search_reach(fp, {cell.to_double(fp), scale, farthest}));
+        }
     }
 
     scene_generation& output_;

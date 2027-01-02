@@ -8779,8 +8779,9 @@ four bytes of the object header at offset 4, or at offset 8 after `/bigobj`. The
 records in `.debug$S`. Each names a static variable inside a function and that function, and `cl` writes them in another
 order from one compile to the next. [`msvc_static_locals.py`](scripts/msvc_static_locals.py) looks only at objects that
 differ, and never after a `/bigobj` header. It compares these records as a set, each with all its relocations, and every
-other byte as it is. The table says how many objects had another order. A difference, an entry that cannot be unpacked and stores
-without any common key are failures. Keys of the run that the stored copy does not hold are counted as new, never as
+other byte as it is. An object that is not laid out as `cl` does it, such as with two parts over each other, is different.
+The table says how many objects had another order, and above 5 percent of the compared ones a warning asks somebody to
+look. A difference, an entry that cannot be unpacked and stores without any common key are failures. Keys of the run that the stored copy does not hold are counted as new, never as
 equal. A stored copy that shares no key with the run is a warning, because a new option of every object does that.
 
 A fill first runs [`check-msvc-object-cache.py`](scripts/check-msvc-object-cache.py) on the real `cl`. It plants four
@@ -8861,7 +8862,8 @@ unpacked, no common key between any two stores and a stored copy that GitHub lis
 
 Another pull request can build the same native inputs, so its run says nothing about the library that landed. It
 stands in only where no run of the landing holds a library, because it built none or its artifact expired after
-seven days. The newest such run is taken, and the summary says that it is not the library the landing tested.
+seven days. The newest such run is taken, and the summary says that it is not the library the landing tested. A library
+run of a branch takes no such run and says that it has no landing to compare with.
 A run of the landing that was rerun after it had passed can have held that library. While it runs or after it
 failed the result is `unreadable`, unless another run differs.
 

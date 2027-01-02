@@ -195,6 +195,15 @@ class CompareTests(Fixture):
                 partner = finding["partner"]
                 self.assertEqual(expected, (finding["status"], partner and partner["run"]))
 
+    def test_a_branch_without_a_landing_reads_no_other_run(self):
+        other = self.publish_pull_request(self.stage("other", changed=[library_path(RID)]), run_id=40, day=2)
+        for how in (None, "log answers 404"):
+            with self.subTest(how):
+                if how:
+                    self.spoil(other, how)
+                finding = self.compare(GITHUB_REF="refs/heads/feature/x")
+                self.assertEqual(("no-partner", None), (finding["status"], finding["partner"]))
+
     def test_no_partner_is_green_and_says_so(self):
         for case in ("no run", "artifact expired", "built no library", "other native inputs"):
             with self.subTest(case):

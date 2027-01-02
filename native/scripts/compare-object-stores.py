@@ -19,6 +19,7 @@ X64 = b"\x64\x86"
 # The class ID of a /bigobj header in https://learn.microsoft.com/windows/win32/debug/pe-format and winnt.h.
 BIG_OBJECT = bytes.fromhex("c7a1bad1eebaa94baf20faf66aa4dcb8")
 TIME_BYTES = 4
+MANY_REORDERED = 0.05
 # The record S_OBJNAME of the debug data: its type, a signature and the path of the object.
 OBJECT_NAME = re.compile(rb"\x01\x11.{4}([ -~]+\.obj)\0", re.S)
 
@@ -100,15 +101,26 @@ def compare(ccache, build, worlddata, stored=None):
                       len(reordered), sorted(names), bool(kept) and not in_stored)
 
 
+def warnings(result):
+    """What is no difference and still has to be looked at."""
+    found = []
+    if result.stored_is_foreign:
+        found.append("No object of the stored copy was compared, because it shares no key with this run. "
+                     "A new option or header of every object does that.")
+    if result.reordered > MANY_REORDERED * max(result.stored, result.jobs):
+        found.append(f"{result.reordered:,} objects list their static variables in another order, which is more than "
+                     f"{MANY_REORDERED:.0%} of the compared ones. Look whether the compiler or the comparison has changed.")
+    return found
+
+
 def report(result):
     lines = ["| Windows objects with the same key | Compared | Different |", "|---|---:|---:|",
              f"| This run and the stored copy | {result.stored:,} | {result.stored_different:,} |",
              f"| The build job and the world data job | {result.jobs:,} | {result.jobs_different:,} |",
              f"| Of all these, equal with their static variables in another order | {result.reordered:,} | 0 |", "",
              f"No stored copy holds {result.new:,} of the keys of this run. They are new, and nothing was compared with them."]
-    if result.stored_is_foreign:
-        lines += ["", "**No object of the stored copy was compared, because it shares no key with this run.** "
-                  "A new option or header of every object does that."]
+    for warning in warnings(result):
+        lines += ["", f"**{warning}**"]
     if result.differences:
         lines += ["", "These objects differ in more than their time stamp and that order:", "", *(f"- `{name}`" for name in result.differences)]
     return "\n".join(lines)
@@ -128,8 +140,8 @@ def main():
         return 2
     text = report(result)
     print(text)
-    if result.stored_is_foreign:
-        print("::warning::The stored Windows objects share no key with this run, so none of them was compared.")
+    for warning in warnings(result):
+        print(f"::warning::{warning}")
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as stream:
             print("", text, "", sep="\n", file=stream)

@@ -322,7 +322,8 @@ def compare(args):
         libraries = [library_of([run], temp, domains, source, rid, refused) for run in landing]
         refused.extend(rerun_runs(heads, {run["databaseId"] for run in runs}))
         stands_in = not any(libraries) and not refused
-        if stands_in and rid != MAC_RID:
+        on_main = os.environ["GITHUB_REF"] == "refs/heads/main"
+        if stands_in and on_main and rid != MAC_RID:
             libraries = [library_of(others, temp, domains, source, rid, refused)]
         for stage, record in filter(None, libraries):
             producer, reused = record["producer"], record["reused_objects"] or 0
@@ -355,13 +356,14 @@ def compare(args):
         summarize(f"`{rid}`: not compared, because a library of these native inputs could not be read. Nothing is "
                   f"saved and no switch opens. Rerun this job to repair it.{causes}")
     elif finding["status"] == "no-partner":
-        summarize(f"`{rid}`: no pull request or merge group run has this library to compare with.")
+        summarize(f"`{rid}`: " + ("no pull request or merge group run has this library to compare with." if on_main else
+                                  "this branch has no landing to compare with."))
     if finding["status"] in SAVED_STATUSES and rid in STORED_RIDS:
         # A rerun replaces the objects of this attempt, so the finding says for which ones it stands.
         finding["artifacts"] = object_artifacts(rid)
         if finding["artifacts"] is None:
             summarize(f"`{rid}`: GitHub did not list the objects of this run, so they are not saved.")
-        elif os.environ["GITHUB_REF"] == "refs/heads/main":
+        elif on_main:
             finding["key"] = store_key(rid, args.objects_hash, os.environ["GITHUB_RUN_ID"])
     # Only a comparison with a build of the landing that reused objects says something about the cache.
     output("reused", 0 if stands_in or not compared else finding["partner"]["reused_objects"])
@@ -434,6 +436,8 @@ def windows_evidence(args):
         raise ValueError("GitHub lists a stored copy for these tools, and this job could not restore it")
     result = STORES.compare(args.ccache, *(args.objects / job for job in STORE_JOBS), args.stored if args.restored else None)
     summarize(STORES.report(result))
+    for warning in STORES.warnings(result):
+        print(f"::warning::{warning}", file=sys.stderr)
     compared = {"stored": int(args.restored.removeprefix(prefix)) if args.restored else None,
                 "stored_objects": result.stored, "job_objects": result.jobs}
     names = [re.sub(r"[^A-Za-z0-9._+/-]", "_", re.sub(r".*/native/out/build/[^/]+/", "", name)) for name in result.differences]

@@ -14,6 +14,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+import msvc_static_locals
 from native_build_recipe import read_recipe
 from native_source import NATIVE
 
@@ -258,6 +259,10 @@ class WindowsObjectStores(unittest.TestCase):
             ("records of another kind", dict(statics=[(0x110C, *first), (0x110C, *second)]),
              dict(statics=[(0x110C, *second), (0x110C, *first)])),
             ("records with other bytes", dict(statics=[(*a[:3], b"1"), (*b[:3], b"2")]), dict(statics=[(*b[:3], b"1"), (*a[:3], b"2")])),
+            ("one record with a changed byte", dict(statics=[(*a[:3], b"1"), (*b[:3], b"1")]),
+             dict(statics=[(*b[:3], b"1"), (*a[:3], b"2")])),
+            ("one record missing", {}, dict(statics=[b])),
+            ("one record twice", {}, dict(statics=[b, b])),
             ("the variables without their functions", {}, dict(statics=[(0x1176, 20, 11, b""), (0x1176, 10, 21, b"")])),
             ("a variable that the other does not name", {}, dict(statics=[b, (0x1176, 40, 41, b"")])),
             ("one variable twice", dict(statics=[a, a, b]), dict(statics=[b, b, a])),
@@ -271,6 +276,37 @@ class WindowsObjectStores(unittest.TestCase):
             with self.subTest(case):
                 one, other = (object_with_statics(**{"statics": [a, b], **changes}) for changes in (one, other))
                 self.assertEqual((1, 1, 1, 1, 0, 0, ["D:/x/a.obj"], False), self.compare({"a": one}, {"a": other}, {"a": one}))
+
+    def test_an_object_that_is_not_laid_out_as_cl_does_it_is_never_only_reordered(self):
+        a, b = ((0x1176, variable, variable + 1, b"") for variable in (10, 20))
+        header, number = 20 + 40, 20 + 2 * 40
+        data, table = struct.unpack_from("<II", object_with_statics([a, b]), header + 20)
+        for case, options, place, value in (
+            ("as cl writes it", {}, 0, None),
+            ("another section with the same table", {}, 20 + 24, table),
+            ("a table over the data", {}, header + 24, data),
+            ("a symbol table over the code", {}, 8, number),
+            ("a record that runs past its block", {}, data + 8, struct.unpack_from("<I", object_with_statics([a, b]), data + 8)[0] - 1),
+            ("a longer record", dict(tail=b"12"), 0, None),
+            ("a relocation that reaches into a record", dict(arrange=lambda table: [(table[0][0] - 6, 5, 11), *table]), 0, None),
+            ("one relocation more in each record",
+             dict(arrange=lambda table: [*table, *((table[first][0] + 1, 5, 11) for first in (0, 4))]), 0, None),
+            ("one relocation less in each record", dict(arrange=lambda table: [*table[:3], *table[4:7], *table[8:]]), 0, None),
+        ):
+            with self.subTest(case):
+                tail = options.pop("tail", b"")
+                one, other = (bytearray(object_with_statics([(*record[:3], tail) for record in records], **options))
+                              for records in ([a, b], [b, a]))
+                for contents in (one, other) if value is not None else ():
+                    struct.pack_into("<I", contents, place, value)
+                self.assertEqual(case == "as cl writes it", STORES.only_reordered(bytes(one), bytes(other)))
+        # Neither a number from the file nor a block of another kind may lead past the end.
+        endless = bytearray(object_with_statics([a, b], many=True))
+        struct.pack_into("<I", endless, table, 0x10000000)
+        for read, contents in ((msvc_static_locals.debug_sections, endless),
+                               (msvc_static_locals.static_locals, struct.pack("<III8x", 4, 0xF2, 9))):
+            with self.subTest(read.__name__), self.assertRaises(ValueError):
+                list(read(contents))
 
     def test_each_pair_of_stores_is_counted_and_a_difference_names_its_object(self):
         same, old, new = windows_object("D:\\same.obj"), windows_object("D:\\x\\a.obj", code=b"1"), windows_object("D:\\x\\a.obj")
@@ -286,6 +322,12 @@ class WindowsObjectStores(unittest.TestCase):
         found = self.compare({"a": same}, {"a": same}, {"b": same})
         self.assertEqual((0, 0, 1, 0, 1, 0, [], True), found)
         self.assertNotEqual(STORES.report(found._replace(stored_is_foreign=False)), STORES.report(found), "the summary has no warning")
+
+    def test_more_than_five_percent_in_another_order_are_named(self):
+        for stored, jobs in ((0, 100), (100, 20)):
+            few, many = (STORES.Comparison(stored, 0, jobs, 0, 0, reordered, [], False) for reordered in (5, 6))
+            self.assertEqual([0, 1], [len(STORES.warnings(found)) for found in (few, many)])
+            self.assertIn(STORES.warnings(many)[0], STORES.report(many))
 
     def test_what_cannot_be_compared_is_a_failure(self):
         same = windows_object("D:\\same.obj")

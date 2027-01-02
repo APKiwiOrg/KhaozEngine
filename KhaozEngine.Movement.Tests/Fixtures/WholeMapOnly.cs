@@ -1,6 +1,7 @@
 namespace KhaozEngine.Tests.Movement.Fixtures;
 
-/// <summary>Why a test asks a whole map only. A run over pieces leaves out the tests with one of these values.</summary>
+/// <summary>Why a test asks a whole map only. A run over pieces leaves these out, with the filter
+/// WholeMapOnly!=NativeMap&amp;WholeMapOnly!=Refused&amp;WholeMapOnly!=NoTimeLimit.</summary>
 internal static class WholeMapOnly
 {
     internal const string Reason = nameof(WholeMapOnly);
@@ -10,6 +11,9 @@ internal static class WholeMapOnly
 
     /// <summary>The test wants a whole map refused.</summary>
     internal const string Refused = nameof(Refused);
+
+    /// <summary>The test holds a body for so long that a walk over pieces ends.</summary>
+    internal const string NoTimeLimit = nameof(NoTimeLimit);
 
     /// <summary>What a publication digest says on this run. Over pieces the routes have to be the same, and the calls on
     /// which they are ready follow from other work units.</summary>

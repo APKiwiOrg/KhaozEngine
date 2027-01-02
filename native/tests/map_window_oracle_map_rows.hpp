@@ -1,5 +1,7 @@
 #pragma once
 
+#include "map_window_oracle_maps.hpp"
+
 #include "worlddata/map/ground_lattice.hpp"
 #include "worlddata/map/ground_surface.hpp"
 #include "worlddata/map/patch_storage.hpp"

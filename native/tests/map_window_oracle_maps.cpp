@@ -47,9 +47,15 @@ topology_record footprint(std::string_view id, record_ref outdoor, patch_key_vie
                                 {bound_kind::open_top, {}, {}}}};
 }
 
-void grid(map_rows& map, std::uint32_t seed, std::int32_t finest = 8) {
+struct grid_choice {
+    std::uint32_t seed;
+    std::int32_t finest = 8;
+};
+
+void grid(map_rows& map, const grid_choice& choice) {
+    const auto seed = choice.seed;
     constexpr std::array numerators{1, 4, 1, 1};
-    const std::array denominators{1, 1, 2, finest};
+    const std::array denominators{1, 1, 2, choice.finest};
     const std::int64_t width = 3 + seed % 3;
     const auto scale = seed % numerators.size();
     floor_rows ground(map, {"floor", numerators[scale], denominators[scale], 25});
@@ -359,7 +365,7 @@ void cancelled(map_rows& map, std::uint32_t sample) {
 }
 
 void posed_floor(map_rows& map, map_kind kind, std::uint32_t seed) {
-    grid(map, seed % 3);
+    grid(map, {.seed = seed % 3});
     const auto pose = [&](std::string_view id, double yaw, double scale) {
         map.poses << R"({"kind":"Surface","ownerId":")" << id << R"(","transform":{"x":0,"y":0,"z":0,"yawRadians":)"
                   << yaw << ",\"scale\":" << scale << R"(},"sourceDigest":")" << std::string(64, 'a') << "\"}";
@@ -471,7 +477,7 @@ generated_map make_map(std::uint32_t seed) {
     const auto kind = static_cast<map_kind>(seed % static_cast<std::uint32_t>(map_kind::count));
     switch (kind) {
     case map_kind::grid:
-        grid(map, seed / static_cast<std::uint32_t>(map_kind::count));
+        grid(map, {.seed = seed / static_cast<std::uint32_t>(map_kind::count)});
         break;
     case map_kind::far_wall:
         wall(map, seed);
@@ -521,7 +527,7 @@ generated_map make_map(std::uint32_t seed) {
 generated_map make_five_nanometre_grid(std::uint32_t sample) {
     map_rows map;
     map.poses << std::setprecision(17);
-    grid(map, 4 * sample + 3, 200000000);
+    grid(map, {.seed = 4 * sample + 3, .finest = 200000000});
     return {encode_map(map, false), std::move(map.borders), map_kind::grid, ""};
 }
 

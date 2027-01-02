@@ -21,11 +21,13 @@ inline scene_scope scope_for(float left, float bottom, float right, float top,
 }
 
 /// A square window in the local coordinates of a frame, where a border can lie closer to 128 m than a world float can.
-inline scene_scope scope_in_frame(std::int32_t frame, float minimum, float maximum) {
+inline scene_scope scope_in_frame(const membership_frame& frame, float minimum, float maximum) {
     auto scope = scope_for(minimum, minimum, maximum, maximum);
-    scope.surfaces.frame.x = frame;
-    scope.draw.min_x += 128.0 * frame;
-    scope.draw.max_x += 128.0 * frame;
+    scope.surfaces.frame = frame;
+    scope.draw.min_x += 128.0 * frame.x;
+    scope.draw.max_x += 128.0 * frame.x;
+    scope.draw.min_z += 128.0 * frame.z;
+    scope.draw.max_z += 128.0 * frame.z;
     return scope;
 }
 
@@ -147,12 +149,14 @@ void probe_windows(std::uint32_t seed, map_kind kind, std::span<const map_border
         for (const auto place : borders.subspan(1)) {
             check(scope_for(place.x - 1, -1, place.x + 1, 1, scene_channels::terrain));
             check(scope_for(place.x - 1, -1, place.x + 3, 3, scene_channels::rooms));
-            const auto frame = std::nearbyint(place.x / 128);
-            if (std::abs(place.x - 128 * frame) < .01F)
+            const auto column = std::nearbyint(place.x / 128);
+            if (std::abs(place.x - 128 * column) < .01F) {
+                const membership_frame frame{.x = static_cast<std::int16_t>(column), .z = 0};
                 for (const float beside : {-1e-7F, 1e-7F}) {
-                    check(scope_in_frame(static_cast<std::int32_t>(frame), -1, beside));
-                    check(scope_in_frame(static_cast<std::int32_t>(frame), beside, 1));
+                    check(scope_in_frame(frame, -1, beside));
+                    check(scope_in_frame(frame, beside, 1));
                 }
+            }
         }
         if (borders.size() > 1)
             check(scope_for(.25F, -5, 200, 5, scene_channels::rooms));

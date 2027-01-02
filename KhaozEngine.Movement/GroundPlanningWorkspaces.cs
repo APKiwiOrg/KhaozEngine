@@ -28,8 +28,7 @@ internal class GroundPlanningWorkspaces : NavNativeWorkspaces
         ValidateBudget(budget);
     }
 
-    /// <summary>Freezes a request. The planner's fallback is consumed only once the pool accepts the query. A mover brings
-    /// its turn where movers take turns, and only there.</summary>
+    /// <summary>Freezes a request. The planner's fallback is consumed only once the pool accepts the query.</summary>
     internal PathPlanRequest Begin(GroundPlanner planner, Vector3 start, NavGoalRegion goal, PathQueryBudget budget,
         Action validate, PlanningTurn? turn = null)
     {

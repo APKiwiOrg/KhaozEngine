@@ -5,8 +5,7 @@ using KhaozEngine.Navigation;
 
 namespace KhaozEngine.Tests.Movement.Fixtures;
 
-/// <summary>The shared pool of a server whose real movers the test ticks itself. Others wait in the same rows, ask before
-/// them in every tick, and only take a start.</summary>
+/// <summary>The pool of a server whose real movers the test ticks. Others ask before them and only take a start.</summary>
 internal sealed class TurnServer : IDisposable
 {
     private readonly List<PlanningTurn> _others = [];

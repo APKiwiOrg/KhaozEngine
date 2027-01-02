@@ -3,8 +3,7 @@ using KhaozEngine.Navigation;
 
 namespace KhaozEngine.Movement;
 
-/// <summary>One pool for all movers of a server, over every profile of a path world. Its movers take turns, and a request
-/// has the search of a slot only while its mover has that place.</summary>
+/// <summary>One pool for all movers of a server, over every profile of a path world. Its movers take turns.</summary>
 internal sealed class GroundTurnWorkspaces(PathQueryBudget largestBudget)
     : GroundPlanningWorkspaces(null, PlanningTurns.Places, largestBudget)
 {

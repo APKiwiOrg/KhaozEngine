@@ -4,9 +4,7 @@ using System.Threading;
 
 namespace KhaozEngine.Navigation;
 
-/// <summary>Who may plan in a tick. At most 16 searches start, each on one of 16 places. Every fourth start goes to the
-/// far mover that waits longest, the others to the near one. An empty row leaves its start to the other row. The order
-/// of the calls decides who waits longest, so they come in a fixed order. Calls that overlap are refused.</summary>
+/// <summary>Who may plan in a tick. The order of the calls decides who waits longest, so they come in a fixed one.</summary>
 internal sealed class PlanningTurns
 {
     /// <summary>The searches that start in one tick, and those that run at once.</summary>
@@ -14,9 +12,8 @@ internal sealed class PlanningTurns
     internal const int Places = 16;
 
     /// <summary>What all searches of a tick spend together.</summary>
-    // Units of the search and never time, so every server ends its searches on the same ticks, a slow one just takes
-    // longer. 30 m take 680,000 straight and 1,300,000 round a wall. The dearest unit measured took 2.4 ns, which makes
-    // 5.8 ms of a tick of 33.
+    // Units of the search and never time, so every server ends its searches on the same ticks. 30 m take 680,000 straight
+    // and 1,300,000 round a wall.
     internal const int WorkOfATick = 2_400_000;
 
     /// <summary>The searches of one number that a change of the map may break.</summary>
@@ -42,8 +39,7 @@ internal sealed class PlanningTurns
     /// <summary>How often a waiting mover asked again in the same tick. It grows without end when no tick begins.</summary>
     internal long AskedAgain { get; private set; }
 
-    /// <summary>Begins a tick of the host, before its movers. A mover that wants a route asks in every tick. One that did
-    /// not ask in the last one loses its number, its turn or its search.</summary>
+    /// <summary>Begins a tick of the host, before its movers. Who did not ask in the last one is out.</summary>
     internal void BeginTick(long hostTick)
     {
         using Call call = Enter();

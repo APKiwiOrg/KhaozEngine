@@ -10,12 +10,12 @@ using static KhaozEngine.Tests.Movement.Fixtures.PiecesField;
 
 namespace KhaozEngine.Tests.Movement;
 
-/// <summary>A mover that shares no pool with others never waits for a turn. Its goal moves on its way, and over pieces its
-/// ground is edited and a block is missing for a while.</summary>
+/// <summary>A mover that shares no pool with others never waits for a turn.</summary>
 public sealed class MoverWithoutTurnsTests
 {
     private const int WholeQuestion = int.MaxValue;
 
+    // Its goal moves on its way, and over pieces its ground is edited and a block is missing for a while.
     // Expected are the routes, the ticks on which they came, the changes of the status and the tick of the arrival.
     [Theory]
     [InlineData(false, 0, "C087ABBD906CC17D/15C6F45D756BF572 2 216")]

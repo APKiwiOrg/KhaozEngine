@@ -27,8 +27,7 @@ internal sealed class GroundPathRun(GroundPathMap map, GroundQuestion question, 
     /// <summary>Whether its search stopped at a limit of work and goes on from there.</summary>
     internal bool GoesOn => _goesOn && !Waits;
 
-    /// <summary>Whether the map changed since the question began to wait, or only whether its block came or an edit can have
-    /// opened another way. If not, it asks for its block again, because the loader only hears what movers still want.</summary>
+    /// <summary>Whether it can go on. One that waits for a block needs a change, or only one that helps it.</summary>
     internal bool CanGoOn(bool onlyWithItsBlockOrAnEdit = false)
     {
         map.World.RequireLive();
@@ -37,6 +36,7 @@ internal sealed class GroundPathRun(GroundPathMap map, GroundQuestion question, 
         if (now == _revision || (onlyWithItsBlockOrAnEdit && map.World.Edits == _edits && IsAbsent(_lacking.Value)))
         {
             _revision = now;
+            // The loader only hears what movers still want.
             map.World.Want(_lacking.Value);
             return false;
         }

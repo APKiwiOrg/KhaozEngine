@@ -41,8 +41,7 @@ internal interface IIncrementalRegionPathPlanner : IRegionPathPlanner
     /// <paramref name="budget"/> into a pending request and spends no work. The request takes a free workspace from
     /// <paramref name="workspaces"/> now when nothing waits, else it joins the pool's queue. The owner advances it
     /// in the same call. The goal's predicate must stay pure until the first advance that holds a workspace.
-    /// <paramref name="workspaces"/> can be null for a planner with <see cref="AlwaysRequests"/>. Where movers take
-    /// turns, the request works only while the mover of <paramref name="turn"/> has a place.
+    /// <paramref name="workspaces"/> can be null for a planner with <see cref="AlwaysRequests"/>.
     /// </summary>
     /// <exception cref="NotSupportedException">The planner requires synchronous queries. Check
     /// <see cref="SupportsRequests"/> before creating a workspace or beginning a request.</exception>

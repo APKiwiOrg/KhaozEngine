@@ -1,7 +1,6 @@
 namespace KhaozEngine.Tests.Movement.Fixtures;
 
-/// <summary>Why a test asks a whole map only. A run over pieces leaves these out, with the filter
-/// WholeMapOnly!=NativeMap&amp;WholeMapOnly!=Refused&amp;WholeMapOnly!=NoTimeLimit.</summary>
+/// <summary>Why a test asks a whole map only. A run over pieces leaves out the tests with one of these values.</summary>
 internal static class WholeMapOnly
 {
     internal const string Reason = nameof(WholeMapOnly);

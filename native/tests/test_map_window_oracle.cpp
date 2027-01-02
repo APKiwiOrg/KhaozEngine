@@ -547,9 +547,9 @@ TEST_CASE("generated map windows equal the whole map at patch boundaries" *
     CHECK(tested > 0);
     if (!export_only()) {
         groups.report();
-        groups.require_none({finding::refused_answer});
+        groups.require_only_accepted();
         if (ordinary) {
-            groups.require_none({finding::unread_wall, finding::unread_wall_at_other_floor});
+            groups.require_none(finding::unread_wall);
             CHECK(shared_refusals(all_counts) == "");
         }
         if (const auto minimum = number_from_environment("KE_MAP_WINDOW_ORACLE_MIN_COMPARED_WINDOWS", 0); minimum != 0)
@@ -702,7 +702,7 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
     if (export_samples)
         return;
     groups.report();
-    groups.require_none({finding::refused_answer});
+    groups.require_only_accepted();
     std::string missing_ingredients;
     std::string missing_pairs;
     compared_content total;
@@ -760,7 +760,7 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
     MESSAGE("unseen ingredients:" << (missing_ingredients.empty() ? " none" : missing_ingredients));
     MESSAGE("unseen ingredient pairs:" << (missing_pairs.empty() ? " none" : missing_pairs));
     if (ordinary) {
-        groups.require_none({finding::unread_wall, finding::unread_wall_at_other_floor});
+        groups.require_none(finding::unread_wall);
         CHECK(shared_refusals(results) == ordinary_mix_refusals);
         CHECK_MESSAGE(missing_ingredients.empty(), "The ordinary mixes compare no" << missing_ingredients);
         CHECK_MESSAGE(house_over_crossed_floors, "No ordinary mix has a window over a building and crossed floors");

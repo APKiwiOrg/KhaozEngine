@@ -64,9 +64,8 @@ finding shared_refusal(std::string_view reason) {
 } // namespace
 
 bool accepted(finding kind) noexcept {
-    return kind == finding::long_limit || kind == finding::unread_wall || kind == finding::unread_wall_at_other_floor ||
-           kind == finding::unavailable_plants || kind == finding::ambiguous_plants ||
-           kind == finding::unprepared_rooms || kind == finding::refused_scene || kind == finding::roof_from_beside;
+    return kind == finding::long_limit || kind == finding::unread_wall || kind == finding::unavailable_plants ||
+           kind == finding::ambiguous_plants || kind == finding::refused_scene || kind == finding::roof_from_beside;
 }
 
 std::optional<finding> finding_of(const comparison& answer, const scene_scope& scope) {
@@ -126,11 +125,15 @@ void finding_groups::report() const {
     }
 }
 
-void finding_groups::require_none(std::initializer_list<finding> kinds) const {
-    for (const auto kind : kinds) {
-        const auto found = groups_[static_cast<std::size_t>(kind)].windows;
-        CHECK_MESSAGE(found == 0, name_of(kind) << " in " << found << " windows");
-    }
+void finding_groups::require_none(finding kind) const {
+    const auto found = groups_[static_cast<std::size_t>(kind)].windows;
+    CHECK_MESSAGE(found == 0, name_of(kind) << " in " << found << " windows");
+}
+
+void finding_groups::require_only_accepted() const {
+    for (std::size_t i = 0; i < groups_.size(); ++i)
+        if (const auto kind = static_cast<finding>(i); !accepted(kind))
+            require_none(kind);
 }
 
 } // namespace map_window_oracle

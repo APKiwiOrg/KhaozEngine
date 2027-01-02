@@ -68,16 +68,17 @@ slot crosses the window while its ground sits beside it, and whose wall or stair
 from another moved floor. The stair and wall cases at that boundary also run in the directed suite.
 The crossed-floor sweep and mixes containing it can count one #2585 omission in a window when both answers lack a wall or
 stairs that the map itself stores, the narrow view never read the patch of the record, and no record in a read patch names
-that floor. Two groups are accepted and counted apart. "Wall over no ground" has no floor or ceiling cell at its real box.
-"Wall or stairs of the map at ground of another floor only" has such a cell, and none of the floor of its lines. A wall with
-a cell of the floor of its lines stays red, and so do stairs over no ground. What a placed building loses is red in a group
+that floor. Two groups are counted apart. "Wall over no ground" has no floor or ceiling cell at its real box. A longer sweep
+accepts it. "Wall or stairs of the map at ground of another floor only" has such a cell, and none of the floor of its lines.
+No made map gives it, so every sweep asks for zero and only the saved maps in `solid/` show it. A wall with a cell of the
+floor of its lines stays red, and so do stairs over no ground. What a placed building loses is red in a group
 of its own, because a window finds a building by the box around its floors, rooms, objects and lights, and not by its
 lines (#2603). The other answer checks still apply to that window.
 
 `--test-suite=map_window_oracle_long_fractions` has the only far rings and grids on cells with a long fraction, such as
 0.33333333 m or five nanometres. The edge of such a patch can lie less than 0.1 mm beside a multiple of 128 m, and the
-quotient of that edge and the cell size then has more digits than an exact number holds. No map of the family sweep or
-of the mixes has such cells, so a fault there is never one of long fractions. Four windows at each such edge have
+quotient of that edge and the cell size then has more digits than an exact number holds. The family sweep and the mixes
+make no such cells. Four windows at each such edge have
 borders 0.0000001 m beside the multiple.
 A refusal that both answers share is a fault there, with two exceptions. The windows of its three grids also ask for a
 border at the float next to zero. No exact number holds a border closer to zero than 2^-62 m, so both answers have to
@@ -99,13 +100,13 @@ ask for the exact number of windows of each refusal, which is none for the singl
 |---|---|
 | Plants `Ambiguous` | Two floors of the same height lie over each other, so no one floor carries the plant. A mix lays its maps over each other |
 | Plants `Unavailable` | A room lies outside of its parent room (#2620) |
-| Rooms `NotRepresentable` | The floor of the room has cells of five nanometres (#2638). Accepted in exactly 7 windows, one of `fine-ring.json` and six of `seed-long-fraction-21.json` |
+| Rooms `NotRepresentable` | The floor of the room has cells of five nanometres (#2638). Two cases ask for it, in one window of `fine-ring.json` and in six of `seed-long-fraction-21.json`. Every sweep asks for zero, however long it runs |
 | Scene `NotRepresentable` | A border of the window lies closer to zero than an exact number can |
 | Anything else, such as terrain | No made map gives it, so it is red in every sweep |
 
 A limit that only the narrow window meets is counted and listed when a side of the window is longer than 200 m.
 Up to 200 m in both directions it fails the comparison.
-Both sweeps end with one line for each group of findings, with its windows, its seeds and whether it is accepted. What both
+Both sweeps end with one line for each group of findings, with its windows, its seeds and whether it is accepted. A group that is not accepted has to be empty. What both
 answers refuse has groups by its reason there. The last lines give the amount of each kind of content that was compared.
 When matching refusals leave both acquired views intact, the sweep
 continues comparing the other requested answers and marks that window as partly compared.

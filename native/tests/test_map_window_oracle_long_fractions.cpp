@@ -1,5 +1,4 @@
 #include "map_window_oracle.hpp"
-#include "map_window_oracle_findings.hpp"
 #include "map_window_oracle_fixture.hpp"
 #include "map_window_oracle_maps.hpp"
 #include "map_window_oracle_sweep.hpp"
@@ -34,7 +33,6 @@ bool beyond_exact_numbers(const scene_scope& scope) {
 TEST_CASE("a window over cells with a long fraction equals the whole map" *
           doctest::test_suite("map_window_oracle_long_fractions")) {
     sweep_counts counts;
-    finding_groups groups;
     std::size_t beyond = 0;
     const auto start = std::chrono::steady_clock::now();
     for (std::uint32_t row = 0; row < long_fraction_rows; ++row) {
@@ -51,13 +49,11 @@ TEST_CASE("a window over cells with a long fraction equals the whole map" *
                                                {.narrow = narrow_scene, .whole = whole_scene});
             count_window(answer, scope, counts, start);
             beyond += beyond_exact_numbers(scope);
-            groups.observe(row, answer, scope);
         };
         probe_windows(window_seed, generated.kind, generated.borders, check, zero_border::next_float);
     }
     if (export_only())
         return;
-    groups.report();
     MESSAGE("long fractions maps=" << counts.maps << " windows=" << counts.windows
                                    << " compared=" << counts.compared_windows << " beyond exact numbers=" << beyond);
     CHECK_MESSAGE(counts.first_difference.empty(), counts.first_difference);

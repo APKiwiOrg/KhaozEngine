@@ -129,6 +129,29 @@ exact_status exact_value::negate(exact_value& out) const noexcept {
     return normalize(-int128{numerator_}, int128{denominator_}, out);
 }
 
+exact_status exact_value::whole_quotient(exact_value divisor, bool upper, std::int64_t& out) const noexcept {
+    out = 0;
+    if (divisor.numerator_ == 0)
+        return exact_status::zero_denominator;
+    const bool negative = (numerator_ < 0) != (divisor.numerator_ < 0);
+    auto [whole, rest] = divide(product(magnitude(numerator_), static_cast<std::uint64_t>(divisor.denominator_)),
+                                product(static_cast<std::uint64_t>(denominator_), magnitude(divisor.numerator_)));
+    if (rest != uint128{} && negative != upper)
+        whole = whole + uint128::from(1);
+    exact_value rounded;
+    const auto status = bounded(whole, uint128::from(1), negative, rounded);
+    out = rounded.numerator_;
+    return status;
+}
+
+exact_status exact_value::floor_of_quotient(exact_value divisor, std::int64_t& out) const noexcept {
+    return whole_quotient(divisor, false, out);
+}
+
+exact_status exact_value::ceiling_of_quotient(exact_value divisor, std::int64_t& out) const noexcept {
+    return whole_quotient(divisor, true, out);
+}
+
 std::int64_t exact_value::floor() const noexcept { return numerator_ / denominator_ - (numerator_ % denominator_ < 0); }
 
 std::int64_t exact_value::ceiling() const noexcept {

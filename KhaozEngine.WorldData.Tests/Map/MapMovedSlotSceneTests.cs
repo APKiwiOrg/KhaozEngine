@@ -23,6 +23,8 @@ public sealed class MapMovedSlotSceneTests
     [InlineData(SlotCase.WallOnACeiling)]
     [InlineData(SlotCase.StairsOnACeilingOverMovedGround)]
     [InlineData(SlotCase.StairsOnACeilingOfABuilding)]
+    [InlineData(SlotCase.StairsOnACeilingOverCellsOfTheMap)]
+    [InlineData(SlotCase.StairsOnACeilingOverCellsOfAnotherBuilding)]
     public void AWindowOfAScene_HoldsWhatTheSameWindowHoldsWithoutOne(SlotCase slot)
     {
         var (document, assets) = MapScenesMovedSlots.Build(slot);

@@ -217,7 +217,11 @@ public sealed class GroundPiecesSlopeTests
             var ticks = new List<WalkTick>();
             for (int tick = 0; tick < at; tick++) ticks.Add(walk.Tick());
 
-            if (unloads) scene.Pieces.Unload(scene.Source, scene.Landing);
+            if (unloads)
+            {
+                if (at == 0) scene.Pieces.Unload(scene.Landing);
+                else scene.Pieces.Unload(scene.Source, scene.Landing);
+            }
             else Assert.Equal(0u, scene.Pieces.Edit(scene.Landing).reason);
 
             bool holds = at > first && at <= last + 1;
@@ -229,7 +233,11 @@ public sealed class GroundPiecesSlopeTests
             }
             if (unloads)
             {
-                if (at <= first) Assert.Equal(RangeMoveStatus.WaitingForPath, walk.Go(20)[^1].Status);
+                if (at <= first)
+                {
+                    int waitTicks = at == 0 ? 210 : 20;
+                    Assert.All(walk.Go(waitTicks), tick => Assert.Equal(RangeMoveStatus.WaitingForPath, tick.Status));
+                }
                 scene.Pieces.LoadAll();
             }
             Assert.Equal(RangeMoveStatus.InRange, walk.Go(240)[^1].Status);
@@ -267,13 +275,15 @@ public sealed class GroundPiecesSlopeTests
         void Refuses(GroundNavigation map)
         {
             PiecesWalk walk = scene.Walk(map, context: edited.Context);
-            for (int tick = 0; tick < 2; tick++)
-            {
-                RangeSteering refused = walk.Mover.Tick(walk.Body, Tuning, walk.Target, 0.01f, false, PiecesWalk.Dt,
-                    edited.Context);
-                Assert.Equal((RangeMoveStatus.Blocked, ContactDropRuntimeRefusal.ShapesChanged),
-                    (refused.Status, refused.DropRefusal));
-            }
+            var blocked = (RangeMoveStatus.Blocked, ContactDropRuntimeRefusal.ShapesChanged);
+            RangeSteering first = walk.Steer();
+            Assert.Equal(blocked, (first.Status, first.DropRefusal));
+            NavPath? route = walk.Mover.ActivePathForTests;
+
+            Assert.All(walk.Go(180), tick => Assert.Equal(RangeMoveStatus.Blocked, tick.Status));
+            RangeSteering afterSixSeconds = walk.Steer();
+            Assert.Equal(blocked, (afterSixSeconds.Status, afterSixSeconds.DropRefusal));
+            Assert.Same(route, walk.Mover.ActivePathForTests);
             Assert.Equal(Above, walk.Feet);
         }
     }

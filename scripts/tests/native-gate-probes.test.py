@@ -14,7 +14,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "scripts")]
-from native_gate.configure_probes import CAPTURE, OVERRIDES, ProbeAnswers, seed_rows
+from native_gate.configure_probes import CAPTURE, OVERRIDES, ProbeAnswers, apple_toolchain, seed_rows
 
 
 class ConfigureProbes(unittest.TestCase):
@@ -62,7 +62,7 @@ file(WRITE "${CMAKE_BINARY_DIR}/header" "${HAVE_X}")
 file(WRITE "${CMAKE_BINARY_DIR}/variant" "${read_by_sdl}")
 """, encoding="utf-8")
         env = {name: value for name, value in os.environ.items() if not OVERRIDES.fullmatch(name)}
-        env.update(self.probes.environment())
+        env = {name: value for name, value in {**env, **self.probes.environment()}.items() if value is not None}
         result = subprocess.run(["cmake", "-S", str(source), "-B", str(build), f"-DCMAKE_PROJECT_SDL3_INCLUDE={self.hook}"],
                                 capture_output=True, text=True, env=env)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -97,6 +97,55 @@ endif()
                                     ("sdl", "set(read_by_sdl 1)", True), ("cmake", "set(CMAKE_C_STANDARD 11)", True)):
             with self.subTest(case):
                 self.assertEqual(runs, (self.configure(case, observer=listing) / "probe-ran").exists())
+
+    def test_agents_with_another_language_share_the_answers(self):
+        names = ("LANG", "LC_ALL", "LC_CTYPE", "LC_MESSAGES")
+        for number, values in enumerate(({"LANG": "C.UTF-8"}, {name: "C.UTF-8" for name in names}, {"LC_ALL": "de_DE.UTF-8"}, {})):
+            with self.subTest(values), mock.patch.dict(os.environ, values):
+                for name in set(names) - values.keys():
+                    os.environ.pop(name, None)
+                self.assertEqual(number == 0, (self.configure(f"language-{number}") / "probe-ran").exists())
+
+    def test_another_compiler_sdk_or_macos_build_counts_and_a_restart_does_not(self):
+        system, developer = self.root / "usr/bin", self.root / "Xcode.app/Contents/Developer"
+        sdk, compilers, build = developer / "SDKs/MacOSX.sdk", developer / "Toolchains/usr/bin", self.root / "build"
+        for folder in (system, sdk, compilers):
+            folder.mkdir(parents=True)
+        (sdk / "SDKSettings.json").write_text('{"Version": "27.3"}')
+        build.write_text("26D60\n")
+        scripts = {"xcode-select": f"echo {developer}", "sw_vers": f"read build < {build}; echo $build",
+                   "xcrun": f'case "$*" in *--find*) echo {compilers}/clang;; *) echo {sdk};; esac'}
+        for path in (*(system / name for name in ("cc", "c++", "clang", "clang++", "cmake", "ninja", "git", *scripts)),
+                     *(compilers / name for name in ("clang", "ld", "ar"))):
+            path.write_text(f"#!/bin/sh\n{scripts.get(path.name, '')}\n")
+            path.chmod(0o755)
+
+        def another_compiler():
+            clang = compilers / "clang"
+            times, size = clang.stat(), clang.stat().st_size
+            (compilers / "new").write_text("x" * size)
+            (compilers / "new").replace(clang)
+            os.utime(clang, ns=(times.st_atime_ns, times.st_mtime_ns))
+
+        def restarted(path, **options):
+            fields = os.stat(path, **options)
+            return os.stat_result([*fields[:2], fields.st_dev + 4, *fields[3:]],
+                                  {name: getattr(fields, name) for name in ("st_mtime_ns", "st_ctime_ns")})
+
+        tools = SimpleNamespace(describe=lambda *command: "the same version")
+        with (mock.patch.dict(os.environ, {"PATH": str(system)}), mock.patch("native_gate.configure_probes.SYSTEM", system),
+              mock.patch("native_gate.configure_probes.LOCAL_OVERLAYS", ())):
+            before = apple_toolchain(tools)
+            self.assertIsNotNone(before)
+            with mock.patch.object(Path, "stat", restarted):
+                self.assertEqual(apple_toolchain(tools), before)
+            for name, change in (("compiler", another_compiler), ("macOS build", lambda: build.write_text("26D61\n")),
+                                 ("SDK", lambda: (sdk / "SDKSettings.json").write_text('{"Version": "27.4"}'))):
+                with self.subTest(name):
+                    change()
+                    after = apple_toolchain(tools)
+                    self.assertNotEqual(after, before)
+                    before = after
 
     def test_an_environment_override_set_by_a_listing_skips_load_and_save(self):
         listing = 'set(ENV{CPATH} "${CMAKE_CURRENT_SOURCE_DIR}")'
@@ -185,6 +234,10 @@ endif()"""
               mock.patch("native_gate.configure_probes.apple_toolchain", return_value={"sdk": "/sdk", "version": "21"}) as toolchain):
             plain = ProbeAnswers.for_gate(gate)
             self.assertIsNotNone(plain)
+            with mock.patch.dict(os.environ, {"LANG": "de_DE.UTF-8", "LC_CTYPE": "C"}):
+                self.assertEqual(ProbeAnswers.for_gate(gate).context, plain.context)
+            with mock.patch.dict(os.environ, {"SOURCE_DATE_EPOCH": "1"}):
+                self.assertNotEqual(ProbeAnswers.for_gate(gate).context, plain.context)
             toolchain.return_value = {"sdk": "/sdk", "version": "22"}
             self.assertNotEqual(ProbeAnswers.for_gate(gate).context, plain.context)
             gate.ci = True

@@ -36,9 +36,17 @@ internal sealed class MapScenesFarPatch
         Near = _set.Patches.Values.Single(p => p.Records.Exists(Outdoor));
         Far = Add("far", MapSurfaceRole.SupportFloor, 1280, 100);
         _ledge = Add("far-ledge", MapSurfaceRole.SupportFloor, 1280, 400);
-        Far.Records.Add(Exterior("world"));
-        int outside = Near.Records.FindIndex(Outdoor);
-        Near.Records[outside] = (MapSpaceDoc)Near.Records[outside] with { Parent = new("world", Far.Key) };
+        StoreWorld(Near, Far);
+    }
+
+    /// <summary>Puts the space around the outdoor space of one patch into another.</summary>
+    internal static MapRecordRef StoreWorld(MapSurfacePatch near, MapSurfacePatch store)
+    {
+        var world = new MapRecordRef("world", store.Key);
+        store.Records.Add(Exterior(world.Id));
+        int outside = near.Records.FindIndex(Outdoor);
+        near.Records[outside] = (MapSpaceDoc)near.Records[outside] with { Parent = world };
+        return world;
     }
 
     /// <summary>A public map with one more record in that patch.</summary>

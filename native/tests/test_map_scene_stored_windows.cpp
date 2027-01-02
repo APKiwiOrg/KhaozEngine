@@ -4,6 +4,7 @@
 #include "map_session_folder.hpp"
 #include "worlddata/map/effective_acquire.hpp"
 #include "worlddata/map/scene_acquisition.hpp"
+#include "worlddata/map/support_selection.hpp"
 #include "worlddata/map/terrain_window.hpp"
 
 #include <doctest/doctest.h>
@@ -188,7 +189,23 @@ TEST_CASE("a scene that ends beside a patch shows all of it or nothing" *
 
 TEST_CASE("a scene has read what its window asks for by the slots of moved ground" *
           doctest::test_suite("map_scene_acquisition_seeds")) {
-    compare_stored_scenes("fixtures/map/scene-windows-slots.tsv", 13);
+    compare_stored_scenes("fixtures/map/scene-windows-slots.tsv", 15);
+}
+
+TEST_CASE("a window opens over cells whose size has many digits" * doctest::test_suite("map_scene_acquisition_seeds")) {
+    constexpr auto file = "fixtures/map/scene-windows-uneven-cells.tsv";
+    compare_stored_scenes(file, 17);
+    with_scene(file, "Cave", [](const auto& scene, const auto&) {
+        const auto view = scene.surface_view();
+        const membership_cold_view cold(view);
+        const membership_frame_point beside_a_metre{{}, 1e-7F, 1, -0.5F};
+        const auto stand = select_support(cold, {beside_a_metre, {}, {}, {}, 2, 2, {}}).result;
+        CHECK(stand.status() == support_status::supported);
+        CHECK(stand.space == "cave");
+        const auto room = query_cold_membership(cold, beside_a_metre).observation;
+        CHECK(room.status() == membership_status::resolved);
+        CHECK(room.space == "cave");
+    });
 }
 
 TEST_CASE("a window costs the same however many rooms follow in the row" *

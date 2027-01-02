@@ -178,7 +178,7 @@ jobs:
         env:
           RUN: ${{ matrix.rid }} ${{ matrix.repeat }}
           TIMING_NATIVE: ${{ github.workspace }}/program/native
-          TIMING_OUTPUT: ${{ github.workspace }}/result
+          TIMING_OUTPUT: ${{ github.workspace }}/result/timing-${{ matrix.rid }}-${{ matrix.repeat }}
           TIMING_REPEAT: ${{ matrix.repeat }}
         run: |
           mkdir -p "$TIMING_OUTPUT"
@@ -226,6 +226,8 @@ jobs:
         with:
           pattern: timing-*-[1-5]
           path: results
+          # The action makes a folder for each result only when several match, so each result brings its own.
+          merge-multiple: true
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: timing

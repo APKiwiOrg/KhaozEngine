@@ -1396,25 +1396,27 @@ push, a `Reset`, a root and a goal that moves during the run for an edge.
 
 Nine rules decide about it, and each looks at one thing.
 
-1. **When.** A body looks for a way back wherever the map does not let it stand, whatever it stands on. On something that
-   the map does not know, as on a crate, it goes towards the nearest stand as far as it gets.
-2. **Where to.** To the nearest stand in a straight line on the ground that carries it. Stands less than a step higher or
-   lower than that ground come first, so a body beside a ramp goes back along it. Only without one a step of the same
+1. **When.** A body looks for a way back wherever the map does not let it stand near an edge, whatever it stands on. On
+   something that the map does not know, as on a crate, it goes towards the nearest stand as far as it gets.
+2. **Where to.** To the nearest stand in a straight line on the ground that carries it. Stands less than a step higher
+   or lower than that ground come first, so a body beside a ramp goes back along it. Only without one a step of the same
    ledge counts, up or down, and none that lies more than one step above the feet.
 3. **Which step.** It ends no farther from the stand, and no more than a quarter of the radius beside the straight line
    there. At its end that stand is still the nearest, or another one is that lies at least a centimetre nearer than the
    first one did. Where the body may stand at its end, it also has to be able to walk on from there to the stand. A
    missing block on the way is waited for like any other.
 4. **How far down.** No step back ends more than a step of height below its start.
-5. **Whether a tick leads on.** It brings the body nearer by at least a hundredth of its own step, or to a height that it
-   has not had on this way back. The legacy controller smooths heights, so a body can rise without a step or go on
-   sinking while it waits.
-6. **When it plans again.** When its step is refused or does not lead on, standing still does not either, and a new route
-   would begin with another stand, or from where the body may stand by now. The distance that it made does not count, so
-   a step of a few millimetres can be enough.
-7. **When it gives up.** In the same case, when a new route would begin with the same stand. The mover then says
-   `Unreachable` on that tick, on a whole map and over pieces. It asks again on every tick, so a body goes back without a
-   new order once what stood in its way is gone.
+5. **Whether a tick leads on.** It brings the body nearer by more than a hundredth of its own step, or to a height that
+   it has not had on this way back. For a body that stands still only the height counts. The legacy controller smooths
+   heights, so a body can rise without a step or go on sinking while it waits.
+6. **When it plans again.** When its step is refused or does not lead on, standing still does not either, and a new
+   route would begin with another stand, or from where the body may stand by now. The distance that it made does not
+   count, so a step of a few millimetres can be enough.
+7. **When it gives up.** In the same case, when a new route would begin with the same stand. A straightened route first
+   gets one plan without straightening. The mover then says `Unreachable` on that tick, on a whole map and over pieces.
+   It asks again on every tick, so a body goes back without a new order once what stood in its way is gone. With the
+   legacy controller the first `Unreachable` can be followed by a way back, because the controller goes on lifting or
+   lowering the body while it waits. A caller should give up only when the answer stays for some ticks.
 8. **How often it plans.** The first new route comes at once. Each further one waits for `ReplanCooldownSeconds`, until
    the body passes a waypoint. So something that pushes a body on every tick does not make it plan on every tick.
 9. **How long it is on its way back.** As long as the map does not let it stand, and until it has passed the first stand

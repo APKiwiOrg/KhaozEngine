@@ -38,6 +38,7 @@ public sealed class EditorDocument
         _doc = doc ?? throw new ArgumentNullException(nameof(doc));
         Registry = registry ?? MapDocRegistry.CreateDefault();
         _savedHighWater = doc.NumericIdHighWaterMark;
+        if (doc.ResolverIdentity is not null) doc.Surfaces.Memory ??= new();
         History.Registry = Registry;
     }
 

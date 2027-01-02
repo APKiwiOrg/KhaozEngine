@@ -3357,7 +3357,8 @@ classes. An operation that needs a block which is not loaded ends the search.
 
 `khaoz_nav_find_paths` runs a batch of route questions in order, each on a search that the caller made
 with `khaoz_nav_search_create`. A question admits the start, and the goal of a point question, by the
-body's footprint and resting layer. A refusal there answers unreachable. It then searches and, when
+body's footprint and resting layer. A refused goal answers unreachable, and so does a refused start from which
+the body cannot [go back from an edge](#back-from-an-edge). It then searches and, when
 asked, straightens: a waypoint goes only where the walk rule admits the centre line and both side
 lines, 0.499 cells to each side. Side lines along an axis stay inside their cells, oblique ones also
 judge the neighbour rows. The last waypoint and both ends of a hop, a drop or a layer change always
@@ -3376,6 +3377,33 @@ the rest of the batch alone. A warmed search allocates nothing for an equal batc
 `khaoz_nav_find_starts` gives for each point the cell in which a search from there would start and
 whether the body may stand there. A plain map reads the radius and the snap radius of the question for it. A caller uses it to decide whether a finished route still serves a
 body that has moved.
+
+#### Back from an edge
+
+A live body can hang over an edge where no stand admits its footprint. [`way_back.cpp`](src/worlddata/nav/way_back.cpp)
+finds the nearest stand to which it can go back in a straight line, for both kinds of ground. The route of such a start
+is that stand and then, bit for bit, the route from there. `khaoz_nav_find_starts` answers `KHAOZ_NAV_VERDICT_BACK`
+with the cell of the stand, and the rule `KHAOZ_NAV_SEGMENT_BACK` allows the steps to it. A start that is admitted
+costs nothing more.
+
+- It is asked only for a refused start near an edge: where a column within the radius and one column more is a hole or a
+  floor more than a step below the ground that carries the body, or where the ground under the middle lies that far below
+  the feet. The first stands lie that far behind an edge.
+  A body that is off the hole and not there yet can still be refused, because the middle of its cell is over the hole
+  or too near to a wall. The README of
+  [KhaozEngine.Movement](../KhaozEngine.Movement/README.md#back-from-an-edge) says what counts as a hole and as a way.
+- The stands less than a step from the height of that ground are tried first, in the order of their distance, then by Z
+  and X, and after them the others in the same order. A block is waited for as soon as the search reads a column in it.
+  That can be one with floor only, which tells a slope from an edge or which ground carries the body. A question that
+  waited goes on in the stage that it waited in, and each column that it reads is paid for.
+- Two floors are one ground when the columns between them, along one axis and then the other, join them, each by at most
+  a step of height. A gap between floors of the same level joins them too. Where a slope rises more than a step for each
+  column its heights look like an edge. It is none when the bake walks nearly as high a step between two stands beside
+  it or farther along.
+- A step ends no farther from the stand, no more than a step of height below its start and at most a quarter of the
+  radius beside the straight line there. From its end the stand has to be the answer still, or an ordinary walk away
+  where the body may stand. Another stand can be the answer there too, when it lies at least a centimetre nearer than the
+  first one did from the start of the step. So the distance falls with each change, and two stands never take turns.
 
 ### Squares and blocks of a path map
 
@@ -3511,7 +3539,9 @@ the associated budget. An update drains the queue outside the publication locks,
 A retained route covers the blocks within the body's radius and half a cell along its walking legs and at airborne
 endpoints. The half cell on each axis is there because the height at which a body rests between the middle of a column
 and its border depends on the next column too. Those are the same blocks that a question asks for before it delivers the
-route, unless it closed missing blocks. Ask `khaoz_nav_route_step` before each step all the same, also before the first:
+route, unless it closed missing blocks. A route whose start [goes back from an edge](#back-from-an-edge) also covers every
+block within three radii and four columns of its start along each axis, because any of them can decide which
+stand it goes back to. Ask `khaoz_nav_route_step` before each step all the same, also before the first:
 a change in between can have replaced a block, and one that the budget refused can have asked old searches and routes to
 let go. Then the search answers `CHANGED` and the route zero, although the published list is still the same.
 
@@ -3549,7 +3579,8 @@ square counts as read from the start, because the caller read the cells there. A
 again and ask a new question. A search that answered `CHANGED` holds no block.
 
 A search does not ask for a block that a step only touches. Before a route is delivered, each block within the body's
-radius and half a cell of its legs has to be there, and the question stops at the first one that is not. When it has
+radius and half a cell of its legs has to be there, and around a start near an edge those that a retained route covers.
+The question stops at the first one that is not. When it has
 come, the same route is delivered. A list notes for each block in which directions an existing block is missing, so a
 question asks only beside those. A goal with an extent needs the columns whose centres lie in its square, and not the
 blocks around them.

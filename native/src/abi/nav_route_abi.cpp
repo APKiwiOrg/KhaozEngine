@@ -312,7 +312,8 @@ khaoz_status deliver_world(route_query& query, const khaoz_nav_world_question& i
     case route_state::finished: {
         const auto& view = query.held_world();
         if (input.keep_route && query.result().route.size() <= input.waypoint_capacity && view.pin) {
-            auto held = view.stream->keep_route(*view.pin, input.question.start, query.result().route);
+            const auto& found = query.result();
+            auto held = view.stream->keep_route(*view.pin, input.question.start, found.route, found.goes_back);
             if (const auto status = store_route(std::move(held), answer.route); status != KHAOZ_OK)
                 return status;
         }
@@ -455,11 +456,11 @@ khaoz_status KHAOZ_CALL khaoz_nav_find_starts(khaoz_worldstore_token token, cons
                 return KHAOZ_ERROR_UNSUPPORTED;
             for (uint32_t i = 0; i < count; ++i) {
                 ground.ask_again();
-                const auto start = basic_search<Ground>::start_cell(ground, feet[i], snap_radius);
+                auto start = basic_search<Ground>::start_cell(ground, feet[i], snap_radius);
+                admitted[i] =
+                    ground.footprints() ? start_verdict(ground, feet[i], start) : verdict(ground, start.has_value());
                 cells[i] = start ? khaoz_nav_cell{start->layer, start->x, start->z, ground.feet(*start)}
                                  : khaoz_nav_cell{-1, -1, -1, {}};
-                const bool stands = ground.footprints() ? admits(ground, feet[i]) : start.has_value();
-                admitted[i] = verdict(ground, stands);
             }
             return KHAOZ_OK;
         });

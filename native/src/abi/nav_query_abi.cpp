@@ -69,7 +69,7 @@ khaoz_status KHAOZ_CALL khaoz_nav_check_segments(khaoz_worldstore_token token, u
                                                  const khaoz_nav_segment* segments, uint32_t count, uint8_t* allowed) {
     const khaoz::fp::FpScope scope;
     return khaoz::abi::guard([&]() -> khaoz_status {
-        if (rule > KHAOZ_NAV_SEGMENT_WALK ||
+        if (rule > KHAOZ_NAV_SEGMENT_BACK ||
             !disjoint(std::array{output_range(segments, count), output_range(allowed, count)}))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         return on_ground(token, std::nullopt, [&](const auto& ground) -> khaoz_status {
@@ -77,9 +77,8 @@ khaoz_status KHAOZ_CALL khaoz_nav_check_segments(khaoz_worldstore_token token, u
                 return KHAOZ_ERROR_UNSUPPORTED;
             for (uint32_t i = 0; i < count; ++i) {
                 ground.ask_again();
-                segment_request request(ground, segments[i], rule == KHAOZ_NAV_SEGMENT_WALK);
-                request.advance();
-                allowed[i] = verdict(ground, request.accepted());
+                const bool accepted = allows(ground, rule, segments[i]);
+                allowed[i] = verdict(ground, accepted);
             }
             return KHAOZ_OK;
         });
@@ -214,7 +213,7 @@ khaoz_status KHAOZ_CALL khaoz_nav_world_check_segments(khaoz_worldstore_token vi
                                                        khaoz_nav_world_verdict* allowed) {
     const khaoz::fp::FpScope scope;
     return khaoz::abi::guard([&]() -> khaoz_status {
-        if (rule > KHAOZ_NAV_SEGMENT_WALK ||
+        if (rule > KHAOZ_NAV_SEGMENT_BACK ||
             !disjoint(std::array{output_range(segments, count), output_range(allowed, count)}))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         world_view held;
@@ -223,9 +222,8 @@ khaoz_status KHAOZ_CALL khaoz_nav_world_check_segments(khaoz_worldstore_token vi
         const world_ground ground(held);
         for (uint32_t i = 0; i < count; ++i) {
             ground.ask_again();
-            segment_request request(ground, segments[i], rule == KHAOZ_NAV_SEGMENT_WALK);
-            request.advance();
-            allowed[i] = world_verdict(ground, request.accepted());
+            const bool accepted = allows(ground, rule, segments[i]);
+            allowed[i] = world_verdict(ground, accepted);
         }
         return KHAOZ_OK;
     });
@@ -244,10 +242,11 @@ khaoz_status KHAOZ_CALL khaoz_nav_world_find_starts(khaoz_worldstore_token view,
         const world_ground ground(held);
         for (uint32_t i = 0; i < count; ++i) {
             ground.ask_again();
-            const auto start = world_search::start_cell(ground, feet[i], 0.0F);
+            auto start = world_search::start_cell(ground, feet[i], 0.0F);
+            const auto verdict = start_verdict(ground, feet[i], start);
             cells[i] = start ? khaoz_nav_cell{start->layer, start->x, start->z, ground.feet(*start)}
                              : khaoz_nav_cell{-1, -1, -1, {}};
-            admitted[i] = world_verdict(ground, admits(ground, feet[i]));
+            admitted[i] = {need(ground), verdict, {}};
         }
         return KHAOZ_OK;
     });

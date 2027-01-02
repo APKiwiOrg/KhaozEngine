@@ -49,14 +49,26 @@ template <class Columns> void footprint_request<Columns>::start() noexcept {
         return;
     }
     bounds_ = *bounds;
+    if (wider_ > 0.0)
+        widen();
     z_ = bounds_.z0;
     low_y_ = minimum(sweep_.from.y, sweep_.to.y);
     high_y_ = maximum(sweep_.from.y, sweep_.to.y);
     rows_.set(sweep_, columns_->extent(), radius, bounds_);
+    nearest_ = std::numeric_limits<double>::infinity();
+    over_hole_ = false;
     if (z_ > bounds_.z1)
         finish(true);
     else
         next_ = operation::footprint_row;
+}
+
+/// Takes in more columns on each side, as far as the ground goes.
+template <class Columns> void footprint_request<Columns>::widen() noexcept {
+    const int more = static_cast<int>(std::ceil(wider_ / columns_->extent().cell_size));
+    const auto [width, height] = columns_->size();
+    bounds_ = {std::max(0, bounds_.x0 - more), std::min(width - 1, bounds_.x1 + more), std::max(0, bounds_.z0 - more),
+               std::min(height - 1, bounds_.z1 + more)};
 }
 
 template <class Columns> uint32_t footprint_request<Columns>::step(uint32_t columns) noexcept {
@@ -93,13 +105,14 @@ template <class Columns> uint32_t footprint_request<Columns>::step_columns(uint3
         if (!accepted || row_.needs_read()) {
             const auto& extent = columns_->extent();
             const auto size = static_cast<double>(extent.cell_size);
-            if (touches(sweep_, {extent.min_x + x * size, bottom_, size}, columns_->body().radius)) {
+            const column_square square{extent.min_x + x * size, bottom_, size};
+            if (touches(sweep_, square, columns_->body().radius + wider_)) {
                 row_.require(x);
                 if (columns_->waits()) {
                     x_ = x;
                     return taken - 1;
                 }
-                if (!accepted && !(rule_ == footprint_rule::ignore_closed_blocks && row_.closed())) {
+                if (!accepted && !excused(column, square)) {
                     finish(false);
                     return taken;
                 }
@@ -150,6 +163,49 @@ bool footprint_request<Columns>::accepts(const typename Columns::column& column)
     }
     // The shared midpoints and unbounded outer bands leave no gaps in a nonempty column.
     return matched || exclusions_only;
+}
+
+template <class Columns>
+bool footprint_request<Columns>::excused(const typename Columns::column& column, const column_square& square) noexcept {
+    if (rule_ != footprint_rule::near_edge)
+        return rule_ == footprint_rule::ignore_closed_blocks && row_.closed();
+    if (row_.closed())
+        return wider_ > 0.0;
+    if (is_hole(column)) {
+        over_hole_ = true;
+        return true;
+    }
+    const double away = squared_distance(sweep_, square);
+    nearest_ = minimum(nearest_, away);
+    return away > 0.0 && away >= kept_;
+}
+
+/// A column that is empty, or whose next ground below the body is free up to over its head or covered below its feet.
+template <class Columns>
+bool footprint_request<Columns>::is_hole(const typename Columns::column& column) const noexcept {
+    const auto& body = columns_->body();
+    std::size_t below = 0;
+    while (below < column.size() && column.height(below) < high_y_ - body.surface_reach)
+        ++below;
+    if (below == 0)
+        return column.size() == 0;
+    const khaoz_nav_surface ground = column.surface(below - 1);
+    const double free_to = static_cast<double>(ground.height) + ground.headroom;
+    return (free_to <= high_y_ && below == column.size()) || free_to >= high_y_ + body.height;
+}
+
+template <class Columns>
+std::optional<double> footprint_request<Columns>::floor_near(const typename Columns::column& column,
+                                                             double height) const noexcept {
+    const double low = minimum(sweep_.from.y, sweep_.to.y);
+    const double high = maximum(sweep_.from.y, sweep_.to.y);
+    std::optional<double> nearest;
+    for (std::size_t i = 0; i < column.size(); ++i) {
+        const double floor = column.height(i);
+        if (fits(column.surface(i), low, high) && (!nearest || std::abs(floor - height) < std::abs(*nearest - height)))
+            nearest = floor;
+    }
+    return nearest;
 }
 
 template <class Columns> void footprint_request<Columns>::finish_row() noexcept {

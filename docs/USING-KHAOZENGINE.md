@@ -10664,8 +10664,11 @@ introduced. Ordinary `AllowsSegment` still refuses a fall.
 
 Supported alignment, roots and the supported launch prefix remain cancelable. Current range membership arrives
 there, and due goal drift refreshes through the follower's single query site before departure, even during cooldown.
-A replacement without that Drop releases preparation without a landing acknowledgement. A refreshed Drop keeps its
-ordinary cooldown. The first command that leaves support commits the flight. Its endpoints remain fixed through
+With fixed-quota planning the mover asks as soon as the route does not lead to the goal any more, and the body stands
+still until the answer is there. A goal that walks on below the edge costs no question.
+A replacement without that Drop releases preparation without a landing acknowledgement. A body that runs for the edge
+goes on when the same Drop comes first on the new route. Otherwise it goes back to the nearest stand first. A refreshed
+Drop keeps its ordinary cooldown. The first command that leaves support commits the flight. Its endpoints remain fixed through
 airborne ticks until actual supported completion, with no airborne query.
 
 Use the same `PlayerPathInput` for the tick and command submission. It preserves the actual camera-relative

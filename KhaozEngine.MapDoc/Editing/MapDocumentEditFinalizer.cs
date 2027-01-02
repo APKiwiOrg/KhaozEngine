@@ -202,7 +202,7 @@ public static class MapDocumentEditFinalizer
             {
                 w.WriteStartArray();
                 MapPrefabJson.Write(w, pair.Key);
-                w.WriteStringValue(Surfaces.MapSurfaceSemantics.PatchDigest(pair.Value));
+                w.WriteStringValue(document.Surfaces.PatchDigest(pair.Value));
                 w.WriteEndArray();
             }
             w.WriteEndArray();

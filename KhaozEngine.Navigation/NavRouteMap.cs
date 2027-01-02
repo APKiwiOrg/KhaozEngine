@@ -32,8 +32,8 @@ internal abstract class NavRouteMap
     /// at <paramref name="begin"/>.</summary>
     internal abstract NavRouteAnswer OnLevel(NavPath path, int index, Vector2 begin, Vector3 feet);
 
-    /// <summary>Fills the feet of a body at rest on each waypoint. No when one of them has no height.</summary>
-    internal abstract NavRouteAnswer FindRest(NavPath path, Span<Vector3> feet);
+    /// <summary>Fills the feet of a body at rest on each waypoint from one on. No when one of them has no height.</summary>
+    internal abstract NavRouteAnswer FindRest(NavPath path, Span<Vector3> feet, int first = 0);
 
     /// <summary>The drop to a waypoint. No where nobody can follow it, and Unknown while the map cannot say.</summary>
     internal abstract NavRouteAnswer Drop(NavPath path, int index, out NavRouteDrop drop);

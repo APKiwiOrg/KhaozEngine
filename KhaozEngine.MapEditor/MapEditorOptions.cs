@@ -131,6 +131,9 @@ public sealed class MapEditorOptions
     /// unavailable with that diagnostic, and a windowed open or reload refuses as a load failure.</summary>
     public Func<MapDocument, MapAssetClosure>? MarkerAssets;
     public KhaozEngine.MapDoc.Render3D.IMapNativeRenderHost? NativeRenderHost;
+
+    /// <summary>What the native view of this session may read and prepare. The limits of the game stay as they are.</summary>
+    public MapEditSessionLimits SessionLimits = new();
     public string NativeStyleId = "";
     public Func<MapFramePoint>? NativeObserver;
     public Func<string?>? NativeObserverSpaceId;

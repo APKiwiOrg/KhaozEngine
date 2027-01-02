@@ -24,7 +24,7 @@ internal readonly record struct NavNativeQuery(khaoz_nav_question Question, khao
         PathQueryBudget budget, bool straighten = false, NavSpace? measured = null)
     {
         if (TryToReach(start, goal, radius, budget, straighten, out NavNativeQuery query)) return query;
-        // Without a place to stand at the start there is no route, and the caller's function is not asked.
+        // Without a start there is no route, and the caller's function is not asked.
         int chosen = 0;
         khaoz_nav_cell[] cells = view.SharesStart(start, start, radius, budget.SnapRadius)
             ? Choose(view, goal, radius, measured, out chosen)

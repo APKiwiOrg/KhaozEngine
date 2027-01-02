@@ -154,8 +154,8 @@ void verify_admissions(const nav_corpus::corpus& corpus, khaoz_worldstore_token 
         std::array<uint8_t, 2> admitted{};
         REQUIRE(khaoz_nav_find_starts(view_of(map, question.exclusions, views), ends.data(), 2, 0.0F, 0.0F,
                                       cells.data(), admitted.data()) == KHAOZ_OK);
-        CHECK(admitted[0] == static_cast<uint8_t>(walked));
-        CHECK(admitted[1] == static_cast<uint8_t>(walked));
+        CHECK((admitted[0] == KHAOZ_NAV_VERDICT_YES) == walked);
+        CHECK((admitted[1] == KHAOZ_NAV_VERDICT_YES) == walked);
     }
 }
 

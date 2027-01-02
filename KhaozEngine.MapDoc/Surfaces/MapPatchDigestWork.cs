@@ -2,12 +2,13 @@ using System;
 
 namespace KhaozEngine.MapDoc.Surfaces;
 
-/// <summary>Counts the patch digests computed on one thread, for tests.</summary>
+/// <summary>Counts the patches encoded and the patch digests computed on one thread, for tests.</summary>
 internal sealed class MapPatchDigestWork
 {
     [ThreadStatic] static MapPatchDigestWork? t_current;
     internal static MapPatchDigestWork? Current => t_current;
     internal int Digests;
+    internal int Encodings;
 
     internal IDisposable ObserveForTests() => new Observation(this);
 

@@ -42,6 +42,20 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - A window over ground with a footprint in each patch and another floor beside it opens. It could be refused as
   `Corrupt` with `ReferenceMissing`, although the map is right, because a scene did not ask for the neighbours of a
   patch that it had read before for one record alone.
+- A window of a map that holds no roof is prepared faster and with less memory. It no longer works out its rooms, which
+  only decide whether a roof shows. A failure in that step alone no longer keeps such a window from opening, the limits
+  for reading it still apply. **Breaking.** `MapRenderPlan.RoofEvaluation` is null for it.
+- The view of the map editor has limits of its own, `MapEditorOptions.SessionLimits`, and opens full ground. Before, one
+  full patch of 64 by 64 cells was already too large for it. The limits of a game do not change. When a limit stops the
+  view, the editor names the place and the limit. `MapRenderSourceState` can carry its own `MaxPreparedBytes` and
+  `MaxPreparedFaces`.
+- A window in the middle of full ground is prepared faster. It no longer compiles the ground that it holds but does not
+  draw when the drawn ground has no soft paint. Otherwise it compiles the parts of that ground that the soft edges are
+  made from.
+- An edit in the map editor stops the editor for a shorter time on a map with much ground. It no longer encodes the
+  ground that it leaves alone, and the index of the ground takes cells that lie side by side as one rectangle. Opening,
+  resolving and saving a map use the same index. The surfaces of prefabs, ground with a pose of its own and the ground
+  under plants that an edit works out again are still encoded.
 - A window of a map that ends less than a cell before a patch of ground opens. It was refused as `Corrupt` with
   `ReferenceMissing` when that patch named another floor, because the window finds the patch and the scene had not read
   it. The same refusal met an object or marker that takes its height from the ground beside such a patch, and two
@@ -598,6 +612,31 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   drop are not the ones of the bake, on whole maps too. Such a drop said only `Blocked` before.
 - An exception or a missing answer in the first hold of a slope drop no longer breaks the next tick, on whole maps too.
 - The message of `NavBakeLoadStatus.EngineChanged` says that the map has to be baked again with this engine.
+- Over a path world a walk also ends when the body slides along something and comes ever less nearer to its waypoint. A
+  tick costs time when the body came nearer by less than a hundredth of its own step. Before, only a tick without any
+  gain did, so with `StraightenRoutes` a body at a wall went on long after it had all but stopped.
+- Native ABI 73 tells where a body near an edge can go back to.
+  - The verdict `KHAOZ_NAV_VERDICT_BACK` names a start that only has a way back, with the stand that it leads to. The
+    rule `KHAOZ_NAV_SEGMENT_BACK` checks the steps of that way.
+- A body that is nearer to an edge than its radius, or a little beyond it, finds its way back. `MoveToRange` answered
+  `Unreachable` there on every tick, and the body stayed for good after a push, a `Reset`, a root or a goal that moved
+  during its run for the edge. Its route now begins with the nearest stand that a straight way leads to.
+  - A start that was admitted keeps its route. `AllowsSegment` and `FindStands` keep their answers, and `GroundPursuit`
+    still refuses a charge from there, now with `GroundPursuitDetail.InvalidEntry`.
+  - The way leads to the ground that carries the body. It never goes down by more than a step height at once, also where
+    the floor lies little more than a step below the edge.
+  - It also leads back from over an overhang that ends below the edge.
+  - A ledge that is narrower than the body still answers `Unreachable`. So does a way back whose step is refused or
+    brings the body no nearer, as on a crate that the map does not know.
+  - For such a body `Unreachable` is asked again on every tick and can change. With the legacy controller the first one
+    can be followed by a way back. A caller should give up only when the answer stays for some ticks.
+- A body that runs for an edge goes on with its run when its goal moves and the new route leads over the same edge
+  first. A goal that moved on every tick called it back from each run, so it never left the ledge.
+- Before a body leaves the ground over an edge, or goes onto a slope that it only comes down, `MoveToRange` checks that its
+  route leads to the goal as it is on that tick. With planning in slices a body could go down for a goal that had already
+  gone back up. A goal that walks on below costs no new plan.
+- A body that is pushed while a root holds it at the start of a drop goes back there and runs for the edge when the root
+  ends. It stayed `Blocked`.
 - `PathFollower` gives no direction where it gave one that is not a number: when the point that it follows lies exactly
   above or below the feet, as a waypoint on the next floor or a partial route that ends right below its goal.
 - `GroundPursuitDetail` has two new members at its end, `MapNotLoaded` and `MapChanged`, for maps that are loaded in
@@ -1133,7 +1172,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 72 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 73 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)

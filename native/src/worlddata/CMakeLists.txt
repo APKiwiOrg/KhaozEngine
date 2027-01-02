@@ -1553,12 +1553,12 @@ add_subdirectory(math)
 
 target_sources(khaoz_native_worlddata_objects PRIVATE
     map/acquisition_facts.cpp map/native_bound_slots.cpp map/scoped_acquisition.cpp map/scene_native.cpp
-    map/window_expansion.cpp map/room_rings.cpp map/scene_reach.cpp map/scene_slots.cpp
+    map/window_expansion.cpp map/patch_ways.cpp map/room_rings.cpp map/scene_reach.cpp map/scene_slots.cpp
     map/stored_records.cpp)
 set_property(SOURCE map/scoped_acquisition.cpp map/scene_native.cpp map/window_expansion.cpp map/scene_reach.cpp
     map/scene_slots.cpp APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 if(BUILD_TESTING)
-    khaoz_add_doctest(worlddata.MapAcquisition 2 --test-suite=map_acquisition)
+    khaoz_add_doctest(worlddata.MapAcquisition 3 --test-suite=map_acquisition)
     khaoz_add_doctest(worlddata.MapAcquisitionSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_acquisition_seeds)
     khaoz_add_doctest(worlddata.MapAcquisitionAllocations 1 TARGET khaoz_native_tiles_allocation_tests
@@ -2010,7 +2010,9 @@ set_property(SOURCE map/scene_acquisition.cpp map/placement_cell_scene.cpp APPEN
 if(BUILD_TESTING)
     target_sources(khaoz_native_worlddata_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/tests/map_scene_window_trace.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_damaged_names.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_scene_acquisition.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_scene_names.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_scene_stored_windows.cpp")
     target_sources(khaoz_native_tiles_allocation_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/tests/test_map_scene_acquisition_memory.cpp"
@@ -2018,8 +2020,11 @@ if(BUILD_TESTING)
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/map_scene_window_trace.cpp"
         APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
     khaoz_add_doctest(worlddata.MapSceneAcquisition 10 --test-suite=map_scene_acquisition)
-    khaoz_add_doctest(worlddata.MapSceneAcquisitionSeeds 14 TARGET khaoz_native_map_seed_tests
+    khaoz_add_doctest(worlddata.MapSceneAcquisitionSeeds 17 TARGET khaoz_native_map_seed_tests
         --test-suite=map_scene_acquisition_seeds)
+    khaoz_add_doctest(worlddata.MapSceneNames 1 TARGET khaoz_native_map_seed_tests --test-suite=map_scene_names)
+    configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/scene-names.tsv"
+                   "${PROJECT_BINARY_DIR}/fixtures/map/scene-names.tsv" COPYONLY)
     khaoz_add_doctest(worlddata.MapSceneSharedByteCeilings 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_scene_shared_byte_ceilings)
     set_tests_properties(worlddata.MapSceneSharedByteCeilings PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
@@ -2037,10 +2042,10 @@ if(BUILD_TESTING)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/scene-growth/${file}"
                        "${PROJECT_BINARY_DIR}/fixtures/map/scene-growth/${file}" COPYONLY)
     endforeach()
-    set_tests_properties(worlddata.MapSceneAcquisition worlddata.MapSceneAcquisitionSeeds
+    set_tests_properties(worlddata.MapSceneAcquisition worlddata.MapSceneAcquisitionSeeds worlddata.MapSceneNames
         worlddata.MapSceneAcquisitionAllocations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     foreach(fixture border cave far-record ledge parted porch river rooms rows seats slots shore stacked tower
-        uneven-cells yard damage foliage limits)
+        uneven-cells ways yard damage damaged-names foliage limits)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/scene-windows-${fixture}.tsv"
                        "${PROJECT_BINARY_DIR}/fixtures/map/scene-windows-${fixture}.tsv" COPYONLY)
     endforeach()

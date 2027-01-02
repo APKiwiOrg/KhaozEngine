@@ -272,6 +272,7 @@ worlddata.MapSceneAcquisition
 worlddata.MapSceneSharedAdmission
 worlddata.MapSceneSharedByteCeilings
 worlddata.MapSceneAcquisitionSeeds
+worlddata.MapSceneNames
 worlddata.MapSceneAcquisitionAllocations
 worlddata.MapTerrainCanonicalAllocations
 worlddata.MapTerrainCanonicalSeeds

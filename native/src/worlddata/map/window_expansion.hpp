@@ -2,6 +2,7 @@
 
 #include "acquisition_facts.hpp"
 #include "effective_source_geometry.hpp"
+#include "patch_ways.hpp"
 
 #include <functional>
 
@@ -44,7 +45,10 @@ class window_expansion {
                      window_reader& reader);
 
     /// Takes in a patch that the search has found, or an empty slot that it has covered.
-    void found(patch_key_view key) { whole(key, 0); }
+    void found(patch_key_view key) {
+        ways_.reach(facts_.key(key), 0);
+        whole(key, 0);
+    }
     void run();
 
   private:
@@ -61,6 +65,12 @@ class window_expansion {
         bool operator()(const patch_need& a, const patch_need& b) const noexcept;
     };
 
+    /// The records that wait for one patch, each once, in the order in which they came.
+    struct standing_records {
+        std::map<record_ref, std::int64_t, acquisition_record_order> depths;
+        std::vector<const std::pair<const record_ref, std::int64_t>*> in_order;
+    };
+
     void take_over(record_ref reference);
     void next_record();
     void next_heights();
@@ -75,7 +85,9 @@ class window_expansion {
     void whole(patch_key_view key, std::int64_t depth);
     void beside(patch_key_view key, std::int64_t depth);
     void give(record_ref reference, const topology_record& record, std::int64_t depth);
-    void schedule(record_ref reference, std::int64_t depth);
+    void schedule(record_ref reference, std::int64_t depth, patch_key_view from);
+    /// Takes up what waits as soon as its patch has a way within the limit, and refuses the window when none has.
+    void take_nearer();
     /// Takes a record of a patch beside the window as soon as it lies over the window, and a ring as soon as the window
     /// holds its room.
     void follow(const record_need& need, const topology_record& record);
@@ -90,6 +102,7 @@ class window_expansion {
     const acquisition_window& window_;
     window_reader& reader_;
     bool ground_alone_;
+    std::int64_t record_depth_;
     membership_rect rectangle_{};
     std::set<record_need, need_order> pending_;
     std::set<record_ref, acquisition_record_order> scheduled_;
@@ -98,9 +111,14 @@ class window_expansion {
     std::map<record_ref, std::vector<record_ref>, acquisition_record_order> rings_;
     // No list knows a wall by the real place of its lines. So each patch that is read for its own sake has them read
     // too. A patch that was read only for such a line asks only for those near the window, so no row leads on.
-    std::map<patch_key_view, std::vector<record_need>, surface_detail::key_less> standing_;
+    std::map<patch_key_view, standing_records, surface_detail::key_less> standing_;
     std::set<patch_need, need_order> carriers_;
     acquisition_keys read_for_carriers_;
+    // The limit counts the changes of patch on the way to a patch. The depth of a need counts the names on its way, and
+    // orders the reads.
+    patch_ways ways_;
+    // A shorter way can come after a longer one, so a patch that is too far waits until no other record leads on.
+    std::vector<record_need> far_;
     record_places places_;
     std::optional<effective_surface> looked_;
     std::size_t footprints_ = 0;

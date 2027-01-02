@@ -3,6 +3,7 @@
 #include "map_scene_window_trace.hpp"
 #include "map_session_folder.hpp"
 #include "worlddata/map/effective_acquire.hpp"
+#include "worlddata/map/patch_ways.hpp"
 #include "worlddata/map/scene_acquisition.hpp"
 #include "worlddata/map/support_selection.hpp"
 #include "worlddata/map/terrain_window.hpp"
@@ -46,9 +47,12 @@ std::unique_ptr<open_map> tiled_map(std::string_view line, const map_session::fs
     return map_trace::opened(open_map::from_folder(map_trace::text_of(folder)));
 }
 
+/// With the managed ceiling, a window that opens may count no more bytes than C# counted for it.
+enum class byte_ceiling : std::uint8_t { usual, managed };
+
 /// Runs the windows of a file whose maps stand in front of them, each with the seats of its S row, the roles of its R
 /// row and the page reads of its P row.
-void compare_stored_scenes(const char* file, std::size_t count) {
+void compare_stored_scenes(const char* file, std::size_t count, byte_ceiling bytes = byte_ceiling::usual) {
     std::optional<map_trace::scratch_folder> folder;
     std::unique_ptr<open_map> map;
     std::shared_ptr<const scene_generation> generation;
@@ -94,9 +98,18 @@ void compare_stored_scenes(const char* file, std::size_t count) {
             scope.value.surfaces.roles = floors_alone;
         if (limits)
             scope.value.surfaces.limits = *limits;
-        const auto acquired = seats.empty() ? acquire_scene(*map, generation, scope.value)
-                                            : acquire_scene(*map, generation, scope.value, {},
-                                                            scene_acquisition_foliage{{{}, seats}, {}});
+        // Only an admission counts what a window holds on its way.
+        std::optional<scene_acquisition_admission> admission;
+        if (bytes == byte_ceiling::managed && row[13] == "-") {
+            scene_acquisition_limits ceilings{};
+            ceilings.demand.prepared_bytes = map_session::number_of<std::int64_t>(row[15]);
+            admission.emplace(ceilings);
+        }
+        std::optional<scene_acquisition_foliage> foliage;
+        if (!seats.empty())
+            foliage.emplace(scene_acquisition_foliage{{{}, seats}, {}});
+        const auto acquired =
+            acquire_scene(*map, generation, scope.value, {}, foliage, admission ? &*admission : nullptr);
         compare_witness(acquired, row);
         REQUIRE((acquired.scene != nullptr) == acquired.witness.complete_for_scope);
         if (acquired.scene)
@@ -211,6 +224,27 @@ TEST_CASE("a window opens over cells whose size has many digits" * doctest::test
 TEST_CASE("a window costs the same however many rooms follow in the row" *
           doctest::test_suite("map_scene_acquisition_seeds")) {
     compare_stored_scenes("fixtures/map/scene-windows-rows.tsv", 20);
+}
+
+TEST_CASE("a window counts shared ground once and takes the shortest way to a far patch" *
+          doctest::test_suite("map_scene_acquisition_seeds")) {
+    compare_stored_scenes("fixtures/map/scene-windows-ways.tsv", 6, byte_ceiling::managed);
+}
+
+TEST_CASE("the shortest way to each patch takes each way once" * doctest::test_suite("map_scene_acquisition_seeds")) {
+    constexpr std::int64_t patches = 1000;
+    const auto patch = [](std::int64_t slot) { return patch_key_view{"ground", slot, 0}; };
+    patch_ways ways;
+    ways.reach(patch(0), 0);
+    for (std::int64_t at = 1; at < patches; ++at)
+        ways.lead(patch(at - 1), patch(at), 1);
+    ways.lead(patch(0), patch(patches), 1);
+    for (std::int64_t at = 2; at <= patches; ++at)
+        ways.lead(patch(at), patch(at - 1), 0);
+    CHECK(ways.at(patch(patches / 2)) == patches / 2);
+    CHECK(ways.shorten() == 2 * patches - 1);
+    for (std::int64_t at = 1; at <= patches; ++at)
+        CHECK(ways.at(patch(at)) == 1);
 }
 
 TEST_CASE("a row of moved houses costs the same however far it goes on" *

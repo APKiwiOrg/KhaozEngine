@@ -95,6 +95,33 @@ public sealed class MapFootprintCellRangeTests
         Assert.Equal((MapAcquireStatus.CapacityExceeded, new MapSceneCapacity("MaxPageMetadataChecks", 2, 1)), (refused.Status, refused.Capacity));
     }
 
+    /// <summary>A tower of moved floors, each with a room that needs the floor above it, so each floor takes a round of its own.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Each_room_and_each_moved_floor_is_asked_once_in_all_rounds(bool effective)
+    {
+        const int storeys = 50;
+        MapPatchKey[] floors = [.. Enumerable.Range(0, storeys + 1).Select(n => new MapPatchKey($"storey-{n}", 0, 0))];
+        MapDocument doc = AcquisitionBoundFixtures.Document();
+        foreach (MapPatchKey floor in floors)
+        {
+            AcquisitionBoundFixtures.Surface(doc, floor.SurfaceId, MapSurfaceRole.SupportFloor);
+            AcquisitionBoundFixtures.Add(doc, AcquisitionBoundFixtures.Patch(floor, 300, minX: 20, minZ: 20));
+        }
+        for (int n = 0; n < storeys; n++)
+            AcquisitionBoundFixtures.Room(doc.Surfaces.Patches[floors[n]], $"room-{n}", $"cells-{n}", 20 * MapPatchKey.SlotCells + 20, floors[n + 1].SurfaceId, floors[n + 1].SurfaceId);
+        var probe = new R2AcquisitionProbeSource(doc, [floors[0]]);
+        var context = new MapEffectiveContext(AcquisitionConformanceFixtures.Context(probe).Surfaces, floors.ToDictionary(
+            floor => MapEffectiveContext.Key(MapPrefabChildKind.Surface, floor.SurfaceId), _ => new MapEffectiveTransform(0, 0, 0, 0, 1)), probe.RootSha256);
+        var work = new MapAcquisitionWork();
+        // One page read allows 1,025 checks. All rooms and floors of each round together would take more.
+        MapSurfaceScope window = Window(20.25f, 20.25f, 20.75f, 20.75f, new(MaxPageReads: 1));
+        MapScopedAcquisition.Result result = effective ? MapEffectiveAcquisition.Run(probe, window, work, context) : MapScopedAcquisition.Run(probe, window, work);
+        Assert.Equal((MapAcquireStatus.Complete, null, (long)storeys), (result.Status, result.Detail, work.FootprintCellVisits));
+        Assert.Equal(floors[1..], probe.Session.ExplicitReads);
+    }
+
     [Fact]
     public void Fewer_checks_reveal_the_refusal_of_a_larger_allowance()
     {

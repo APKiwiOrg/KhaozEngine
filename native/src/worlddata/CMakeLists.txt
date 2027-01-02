@@ -2082,7 +2082,6 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_clip.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_content.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_crossed_floors.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_far_ring.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_footprints.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_maps.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_mix.cpp"

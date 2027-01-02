@@ -56,6 +56,13 @@ when both answers lack that wall, the narrow view never read its storage patch, 
 in a read patch names that floor, and no floor or ceiling cell touches the wall's real box.
 The other answer checks still apply to that window.
 
+`--test-suite=map_window_oracle_long_fractions` has the only far rings whose records lie on cells with a long
+fraction, such as 0.33333333 m or five nanometres. The edge of such a patch can lie less than 0.1 mm beside a multiple
+of 128 m, and the quotient of that edge and the cell size then has more digits than an exact number holds.
+The far rings of the family sweep and of the mixes have cells of 1 m, 12.5 cm, 2.5 cm, 5 mm or 1 mm, so a fault there is
+never one of long fractions. Four windows at each such edge have borders 0.0000001 m beside the multiple.
+Every window of the suite has to be compared, and a refusal that both answers share is a fault there.
+
 Run a crossed-floor-only range with `KE_MAP_WINDOW_ORACLE_KIND=crossed-floors` and
 `KE_MAP_WINDOW_ORACLE_FAMILY_INDEXED=1`. The first seed and count then index maps within
 that family. `KE_MAP_WINDOW_ORACLE_MIN_COMPARED_WINDOWS` sets a floor on successful comparisons.

@@ -289,14 +289,13 @@ TEST_CASE("the far storage patch supplies a room ring at its own location" * doc
 }
 
 TEST_CASE("ground with cells of five nanometres is drawn whole" * doctest::test_suite("map_window_oracle")) {
-    constexpr std::uint32_t seed = 74;
+    constexpr std::uint32_t row = 3;
     constexpr float place = 600;
-    const auto sample = make_map(seed);
-    REQUIRE(sample.kind == map_kind::far_ring);
+    const auto sample = make_long_fraction_ring(row);
     save_sample("seed-fine-ground.json", sample.document);
     const auto map = map_trace::opened(open_map::from_memory(sample.document));
     check_map(*map, sample.assets,
-              {"fine-ground", seed, scope_for(place - 1, -1, place + 1, 1, scene_channels::terrain)});
+              {"fine-ground", row, scope_for(place - 1, -1, place + 1, 1, scene_channels::terrain)});
 }
 
 TEST_CASE("a limit that only the window meets is a fault up to 200 m in both directions" *

@@ -1,5 +1,6 @@
 #include "map_window_oracle_maps.hpp"
 
+#include "map_window_oracle_far_ring.hpp"
 #include "map_window_oracle_map_rows.hpp"
 
 #include "map_prefab_inventory_trace.hpp"
@@ -198,47 +199,6 @@ void far_boundaries(map_rows& map, std::uint32_t seed, map_kind kind) {
     far.finish();
     ledge.finish();
     upper.finish();
-}
-
-void far_ring(map_rows& map, std::uint32_t seed) {
-    const auto slot = 40 + seed % 39;
-    const auto cell = seed % 16 == 6 ? 1 : 200000000;
-    const patch_key_view far_key{"far", cell == 1 ? slot : static_cast<std::int64_t>(cell) * slot / 8, 0};
-    const patch_key_view near_key{"floor", 0, 0};
-    floor_rows floor(map, {"floor", 1, 1, 15});
-    floor_rows far(map, {"far", 1, cell, 50});
-    floor_rows other(map, {"ring-floor", 1, 1, 100, surface_role::support_floor, row_direction::negative_z});
-    const patch_key_view other_key{"ring-floor", slot + 1, 0};
-    const auto x = static_cast<std::int64_t>(4 + seed % 8);
-    const record_ref parent{"ring-yard", far_key};
-    const record_ref outer{"ring-outer", other_key};
-    const std::array<water_rect, 1> area{{{x, 0, x + 3, 2}}};
-    const std::array<topology_record, 4> far_records{{
-        {"outdoor", exterior},
-        {"ring-yard", space_record{space_kind::exterior, outer, {}, {}, {}, {}, {}}},
-        {"room", space_record{space_kind::room, parent, {}, {}, {}, {}, {}}},
-        {"ring",
-         prism_domain{
-             {"room", far_key}, parent, "", "storey", {{{1, 1}, {1, 100}, row_direction::negative_z}, area, {}}, 1, 4}},
-    }};
-    const std::array near_records{footprint("footprint", {"outdoor", far_key}, near_key)};
-    const std::array<topology_record, 1> other_records{{{"ring-outer", exterior}}};
-    floor.patch(near_key, near_records);
-    far.patch(far_key, far_records);
-    other.patch(other_key, other_records);
-    const patch_key_view grounded{"ring-floor", 0, 0};
-    const std::array grounded_cell{static_cast<std::int32_t>(x)};
-    const std::array grounded_records{
-        topology_record{"ring-floor-cell", space_footprint{parent,
-                                                           grounded,
-                                                           grounded_cell,
-                                                           {bound_kind::support_floor, grounded.surface_id, {}},
-                                                           {bound_kind::open_top, {}, {}}}}};
-    other.patch(grounded, grounded_records, static_cast<std::int32_t>(x), 0, 1);
-    floor.finish();
-    far.finish();
-    other.finish();
-    map.borders.push_back({static_cast<float>(x), 0, 1});
 }
 
 void filled(map_rows& map, std::uint32_t seed) {

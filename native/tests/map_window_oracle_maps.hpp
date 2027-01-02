@@ -44,6 +44,7 @@ struct generated_map {
 [[nodiscard]] std::string_view kind_name(map_kind kind) noexcept;
 [[nodiscard]] generated_map make_map(std::uint32_t seed);
 [[nodiscard]] generated_map make_crossed_floors(std::uint32_t sample, bool place_buildings = true);
+[[nodiscard]] generated_map make_long_fraction_ring(std::uint32_t sample);
 [[nodiscard]] std::string make_slanted_soft_map(bool turned);
 [[nodiscard]] std::string make_unlinked_opening_map();
 [[nodiscard]] generated_map make_moved_seat_map();

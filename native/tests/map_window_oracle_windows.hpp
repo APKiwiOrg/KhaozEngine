@@ -20,6 +20,15 @@ inline scene_scope scope_for(float left, float bottom, float right, float top,
             channels};
 }
 
+/// A square window in the local coordinates of a frame, where a border can lie closer to 128 m than a world float can.
+inline scene_scope scope_in_frame(std::int32_t frame, float minimum, float maximum) {
+    auto scope = scope_for(minimum, minimum, maximum, maximum);
+    scope.surfaces.frame.x = frame;
+    scope.draw.min_x += 128.0 * frame;
+    scope.draw.max_x += 128.0 * frame;
+    return scope;
+}
+
 inline std::array<float, 5> around(float edge, float cell) {
     return {edge - cell / 2, std::nextafter(edge, -std::numeric_limits<float>::infinity()), edge,
             std::nextafter(edge, std::numeric_limits<float>::infinity()), edge + cell / 2};
@@ -48,7 +57,7 @@ void probe_windows(std::uint32_t seed, map_kind kind, std::span<const map_border
         }
         return;
     }
-    const auto border = borders[seed % borders.size()];
+    const auto border = borders[kind == map_kind::far_ring ? 0 : seed % borders.size()];
     const auto width = std::array{10.0F, border.cell * 64, border.cell * 256}[seed % 3];
     const auto depth = std::array{10.0F, border.cell * 64, border.cell * 192}[seed % 3];
     const auto x_edges = around(border.x, border.cell);
@@ -129,6 +138,18 @@ void probe_windows(std::uint32_t seed, map_kind kind, std::span<const map_border
         check(scope_for(border.x + 1.25F, -.75F, border.x + 1.75F, -.25F, scene_channels::rooms));
         for (const auto x : x_edges)
             check(scope_for(.25F, .1F, x + 3, .9F, scene_channels::rooms));
+        for (const auto place : borders.subspan(1)) {
+            check(scope_for(place.x - 1, -1, place.x + 1, 1, scene_channels::terrain));
+            check(scope_for(place.x - 1, -1, place.x + 3, 3, scene_channels::rooms));
+            const auto frame = std::nearbyint(place.x / 128);
+            if (std::abs(place.x - 128 * frame) < .01F)
+                for (const float beside : {-1e-7F, 1e-7F}) {
+                    check(scope_in_frame(static_cast<std::int32_t>(frame), -1, beside));
+                    check(scope_in_frame(static_cast<std::int32_t>(frame), beside, 1));
+                }
+        }
+        if (borders.size() > 1)
+            check(scope_for(.25F, -5, 200, 5, scene_channels::rooms));
         return;
     }
     if (kind == map_kind::far_wall || kind == map_kind::far_strip)

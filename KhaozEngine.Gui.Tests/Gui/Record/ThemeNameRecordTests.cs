@@ -17,6 +17,8 @@ public sealed class ThemeNameRecordTests : RecordTest
         Write(output, Losses);
         output.Append("case=widgets\n");
         Write(output, CanvasDetailRecordTests.Naked());
+        output.Append("case=dialogs\n");
+        Write(output, Dialogs);
         string? difference = RecordGolden.Check("ThemeNames", output.ToString(), dense: true);
         Assert.True(difference is null, difference);
     }
@@ -28,7 +30,7 @@ public sealed class ThemeNameRecordTests : RecordTest
         {
             const string unknown = " has no ";
             int at = entry.Message.IndexOf(unknown, StringComparison.Ordinal);
-            if (at >= 0) Names.Add(entry.Message[(at + unknown.Length)..^1]);
+            Names.Add(at >= 0 ? entry.Message[(at + unknown.Length)..^1] : "another warning");
         }
 
         public void Flush() { }
@@ -49,6 +51,9 @@ public sealed class ThemeNameRecordTests : RecordTest
             output.Append(entry.Name).Append('=').AppendJoin(", ", asked.Names).Append('\n');
         }
     }
+
+    private static IEnumerable<DetailCase> Dialogs =>
+        [new("", "a dialog with one answer", s => s.At(0, () => new PopupPanel { Viewport = new(900, 700), TitleFont = s.Font, BodyFont = s.Font }.Draw(s.Batch, s.White, new())))];
 
     private static IEnumerable<DetailCase> Losses =>
     [

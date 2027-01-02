@@ -29,21 +29,28 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   editor view included, shows no ground of a patch that its window does not lie over, and `MapTerrainPhysics.Compile`
   makes no collision there. A wall strip or an opening that takes its heights from another patch now brings that patch,
   where the window refused before. Where only the lines of other walls lead to a wall on a moved floor, it comes as long
-  as that floor lies within one slot of 64 cells of the window. A wall or stairs that stand over the window but
-  over no ground at all come only when something else brings the patch that stores them. The release before showed such a
-  wall by luck, because it read more patches. What a window reads to find a wall counts toward its limits, so one that
-  just kept a limit before can be refused now. The digest of a window (`MapReadWitness.ScopedDigest`) and the dependency
-  digest of its plants change where it got smaller. The engine saves neither. **Breaking** for a tool that reads
-  records, drawn terrain or collision of patches outside of its window.
+  as that floor lies within one slot of 64 cells of the window. A wall or stairs that stand over the window but over no
+  ground at all come only when something else brings the patch that stores them. The release before showed such a wall
+  by luck, because it read more patches. What a window reads to find a wall counts toward its limits, so one that just
+  kept a limit before can be refused now. Three more things count there. A scene opens a window of its own for each
+  patch that it needs and that no earlier window held whole, which counts toward `MaxPatchScopes`. Each window goes once
+  through the list of what placed buildings store, which counts toward `MaxPageMetadataChecks`. And a patch that is the
+  floor or ceiling of a room, and that the window lies over, brings its records and not its ground alone. The digest of
+  a window (`MapReadWitness.ScopedDigest`) and the dependency digest of its plants change where it got smaller. The
+  engine saves neither. **Breaking** for a tool that reads records, drawn terrain or collision of patches outside of its
+  window.
+- A window beside a record that names something missing opens and leaves that record out. The last release refused it
+  with `Missing`. A window that holds the record is still refused.
 - A damaged map whose stairs stand on other stairs no longer ends the process, and no longer opens practically without
   an end. A long row of such stairs did the first, and a small map whose stairs share many others did the second. No
   editor stores them, because a save refuses them. Floors that paint each other in a long row no longer end the process
   either, and a save takes those.
-- Three faults that only builds from `main` had are gone, no release has them. A window beside walls or stairs that rest
-  on the same few patches counted far too many bytes, and could be refused with `MaxPreparedBytes`. A window whose space
-  stood inside eight others was refused with `MaxRecordDepth`, also when all of them lie in one patch. That limit counts
-  patches again, as in the last release. And a window over rooms on many moved floors counted each room again for each
-  floor, up to `MaxPageMetadataChecks`.
+- Four faults that only builds from `main` had are gone, no release has them. A damaged map whose wall names itself or
+  another wall as its line ended the process. A window beside walls or stairs that rest on the same few patches counted
+  far too many bytes, and could be refused with `MaxPreparedBytes`. A window whose space stands inside several others
+  could be refused with `MaxRecordDepth`, also when most of them lie in one patch. That limit counts patches again, as
+  in the last release. And a window over rooms on many moved floors counted each room again for each floor, up to
+  `MaxPageMetadataChecks`.
 - `MapQueryLimits.MaxPageReads` is 128 by default. It was 32. A window holds the ground just beside its border whole, so
   it reads more, and over ground with a patch in every square the old default refused nearly every window. The checks
   that follow from this limit, `MaxPageMetadataChecks` and `MaxPageRangeOperations`, grow with it. The digest of a window

@@ -110,6 +110,9 @@ drift, corridor and terminal rules can refresh the resulting route. A due refres
 preparation holds before departure. Membership and Reset cancel immediately, including when switching
 from region to point. Reset a pending follower before discarding it.
 
+Movers that [take turns](../KhaozEngine.Movement/README.md#movers-that-take-turns-to-plan) follow their old route while
+they wait, and `PlanningPending` is true then as well.
+
 Disposing a pool cancels leased and queued requests and immediately clears their followers'
 `PlanningPending` flags. A completed result that already released its lease remains available for
 adoption. The next due tick that needs to begin a request on that pool throws `ObjectDisposedException`.

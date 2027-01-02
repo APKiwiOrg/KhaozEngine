@@ -2,6 +2,7 @@
 
 #include "map_window_oracle.hpp"
 #include "map_window_oracle_maps.hpp"
+#include "map_window_oracle_unread_wall.hpp"
 #include "worlddata/map/membership_coordinates.hpp"
 #include "worlddata/map/terrain_canonical.hpp"
 
@@ -35,6 +36,7 @@ struct solid_topology_check {
     std::vector<record_ref> walls;
     std::vector<ground_cell_faces> ground;
     std::optional<record_ref> unread_wall;
+    wall_ground unread_wall_ground{};
 };
 
 [[nodiscard]] solid_topology_check compare_authored_topology(const scoped_scene& narrow, const scoped_scene& whole,

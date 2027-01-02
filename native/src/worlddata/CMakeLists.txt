@@ -2055,7 +2055,7 @@ if(BUILD_TESTING)
         --test-suite=map_window_oracle_presence)
     khaoz_add_doctest(worlddata.MapWindowOracleSoftOutline 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_window_oracle_soft_outline)
-    khaoz_add_doctest(worlddata.MapWindowOracleMovedWalls 2 TARGET khaoz_native_map_seed_tests
+    khaoz_add_doctest(worlddata.MapWindowOracleMovedWalls 4 TARGET khaoz_native_map_seed_tests
         --test-suite=map_window_oracle_moved_walls)
     khaoz_add_doctest(worlddata.MapWindowOracleLongStairs 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_window_oracle_long_stairs)
@@ -2125,6 +2125,11 @@ if(BUILD_TESTING)
             seed-through-line-wall.json
             seed-unread-moved-wall.json
             seed-unseen-strip.json
+            stairs-over-other-floor.json
+            wall-beside-ground.json
+            wall-over-floor-of-lines.json
+            wall-over-other-floor.json
+            wall-over-storing-floor.json
             windows.tsv)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/window-oracle/solid/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/map/window-oracle/solid/${fixture}" COPYONLY)

@@ -4,8 +4,10 @@
 #include "map_window_oracle_fixture.hpp"
 #include "map_window_oracle_maps.hpp"
 #include "map_window_oracle_mix.hpp"
+#include "map_window_oracle_raw.hpp"
 #include "map_window_oracle_records.hpp"
 #include "map_window_oracle_sweep.hpp"
+#include "map_window_oracle_unread_wall.hpp"
 #include "map_window_oracle_windows.hpp"
 #include "worlddata/map/root_surfaces.hpp"
 
@@ -34,6 +36,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -254,8 +257,31 @@ TEST_CASE("a translated wall crosses a window whose patches hold neither chain" 
     compare_solid_cases("unread-chains");
 }
 
-// The third fixture holds a wall over no ground.
-TEST_CASE("a wall crosses a window that reads no patch of its strip" *
+TEST_CASE("ground of the floor of its lines brings a wall that is stored far away" *
+          doctest::test_suite("map_window_oracle_moved_walls")) {
+    compare_solid_cases("ground-of-lines");
+}
+
+TEST_CASE("a window may lack only what has no ground of the floor of its lines" *
+          doctest::test_suite("map_window_oracle_moved_walls")) {
+    constexpr std::array maps{std::tuple{"seed-unread-moved-wall.json", "wall-2-0", wall_ground::none},
+                              std::tuple{"wall-beside-ground.json", "wall-2-0", wall_ground::other_floor},
+                              std::tuple{"wall-over-other-floor.json", "wall-2-0", wall_ground::other_floor},
+                              std::tuple{"wall-over-storing-floor.json", "wall-2-0", wall_ground::other_floor},
+                              std::tuple{"wall-over-floor-of-lines.json", "wall-2-0", wall_ground::floor_of_its_lines},
+                              std::tuple{"stairs-over-other-floor.json", "stair-2-0", wall_ground::other_floor}};
+    for (const auto& [file, id, expected] : maps) {
+        CAPTURE(file);
+        const auto map = map_trace::opened(
+            open_map::from_file((std::filesystem::path("fixtures/map/window-oracle/solid") / file).string()));
+        const auto product = whole_product(capture_fixture(*map, "mixed"), whole_query(), false);
+        const authored_topology raw(product->context().source(), {});
+        CHECK(ground_at_record(raw.view(), id) == expected);
+    }
+}
+
+// One fixture holds a wall over no ground.
+TEST_CASE("a wall or stairs cross a window that reads no patch of their record" *
           doctest::test_suite("map_window_oracle_unread_walls")) {
     compare_solid_cases("unread-wall");
 }

@@ -13,9 +13,11 @@ namespace map_window_oracle {
 enum class finding : std::uint8_t {
     long_limit,
     unread_wall,
+    unread_wall_at_other_floor,
     unavailable_plants,
     short_limit,
     corrupt_reference,
+    building_wall,
     roof,
     seat,
     other,

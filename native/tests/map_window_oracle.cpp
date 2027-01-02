@@ -488,8 +488,10 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
         answer.compared = compared;
         if (authored.unread_wall && (answer.result == outcome::equal || answer.result == outcome::paint_outside)) {
             std::ostringstream text;
-            text << describe(window) << " unread wall " << authored.unread_wall->id << '@';
+            text << describe(window) << " unread wall or stairs " << authored.unread_wall->id << '@';
             add_patch(text, authored.unread_wall->anchor);
+            answer.unread_wall_at_other_floor = authored.unread_wall_ground == wall_ground::other_floor;
+            text << (answer.unread_wall_at_other_floor ? " at ground of another floor only" : " over no ground");
             answer.unread_wall = text.str();
         }
         if (answer.result == outcome::equal || answer.result == outcome::paint_outside ||

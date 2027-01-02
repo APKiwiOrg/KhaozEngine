@@ -97,7 +97,8 @@ class path_world_store : public std::enable_shared_from_this<path_world_store> {
     [[nodiscard]] world_view select(uint32_t body, uint32_t areas, const std::shared_ptr<route_query>& search = {},
                                     const world_view* previous = nullptr) const;
     [[nodiscard]] std::shared_ptr<world_hold> keep_route(const world_hold& searched, khaoz_nav_vector start,
-                                                         std::span<const raw_waypoint> route) const;
+                                                         std::span<const raw_waypoint> route,
+                                                         bool goes_back = false) const;
     [[nodiscard]] bool route_is_current(const world_hold& route) const;
     void drain() const noexcept { budget_->drain(); }
     [[nodiscard]] std::shared_ptr<world_hold> keep_drop(const world_hold& route,

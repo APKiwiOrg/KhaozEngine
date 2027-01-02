@@ -16,14 +16,44 @@ internal sealed class ContactDropFollower(GroundNavigation navigation, NavDropTr
     Phase _phase;
     NavDropFootprint? _corridor;
     ContactDropExecutionBasis? _execution;
-    bool _interrupted;
+    bool _interrupted, _paused, _mustAsk;
     float _highest = traversal.StartFeet.Y;
 
+    /// <summary>Whether the body runs for the edge and is still on the ground. A new route that leads over the same edge
+    /// first does not turn it round.</summary>
+    internal bool Runs => _terrain is null && _phase == Phase.Launch && (_execution is not null || _paused) && !_interrupted;
     internal bool Preparing => _terrain?.Preparing ?? _phase is Phase.Align or Phase.Launch;
     internal ContactDropRuntimeRefusal Refusal => _terrain?.Refusal ?? ContactDropRuntimeRefusal.None;
     internal NavDropTraversal Traversal => traversal;
     /// <summary>The blocks of a path world that this body runs and falls on, which belong to one route.</summary>
     internal NavWorldDrop? Pieces => pieces;
+
+    /// <summary>Whether the route leads to the goal as it is now. It is asked before the command from which nobody can turn
+    /// back, off an edge or onto a slope.</summary>
+    internal Func<bool>? LeadsToGoal
+    {
+        get;
+        init
+        {
+            field = value;
+            if (_terrain is not null) _terrain.LeadsToGoal = value;
+        }
+    }
+
+    /// <summary>Whether the last tick stopped before that command, because the route does not lead there any more.</summary>
+    internal bool MustAsk => _terrain?.MustAsk ?? _mustAsk;
+
+    /// <summary>Goes on with the run on the blocks of a new route over the same edge.</summary>
+    internal void GoOnOver(NavWorldDrop? same) => pieces = same;
+
+    /// <summary>Stops a run while nobody knows yet whether it still leads to the goal. It goes on from where the body stands.</summary>
+    internal void Pause()
+    {
+        if (!Runs) return;
+        _paused = true;
+        _execution = null;
+        _corridor = null;
+    }
 
     internal RangeSteering Tick(in MoveState body, in MoveTuning tuning, bool run, float dt,
         GroundMoveContext context, PlayerPathInput? playerInput, out bool complete, out bool replan)
@@ -53,7 +83,7 @@ internal sealed class ContactDropFollower(GroundNavigation navigation, NavDropTr
     RangeSteering Step(in MoveState body, in MoveTuning tuning, bool run, float dt,
         GroundMoveContext context, PlayerPathInput? playerInput, out bool complete, out bool replan)
     {
-        complete = replan = false;
+        complete = replan = _mustAsk = false;
         Vector3 feet = Feet(body, tuning);
         if (_execution is not null &&
             (!_execution.Matches(body, run, dt, context.NavigationFrame) || !KeepsItsHold(pieces, body))) _interrupted = true;
@@ -62,7 +92,8 @@ internal sealed class ContactDropFollower(GroundNavigation navigation, NavDropTr
             replan = body.Grounded && !body.Swimming;
             return Hold(replan ? RangeMoveStatus.Following : RangeMoveStatus.Suspended);
         }
-        if (_phase == Phase.Align)
+        // A push can move a rooted body away again until its run begins.
+        if (_execution is null && !_paused)
         {
             if (!body.Grounded || body.Swimming) return Hold(RangeMoveStatus.Suspended);
             if (!GroundTraversalProbe.Near(feet, traversal.StartFeet))
@@ -74,6 +105,12 @@ internal sealed class ContactDropFollower(GroundNavigation navigation, NavDropTr
                 bool steps = Accepted(aligned, tuning, context) && Supported(aligned);
                 if (steps && navigation.AllowsSegment(feet, AbsoluteFeet(aligned, tuning)))
                     return new(input, RangeMoveStatus.Following);
+                // Something pushed the body to an edge, and from there a route of its own leads back.
+                if (steps && navigation.Map.WayBack(feet) is not null)
+                {
+                    replan = true;
+                    return Hold(RangeMoveStatus.Following);
+                }
                 // The refusal can be the answer of a map that the route was not found on, and is no obstacle then.
                 return Hold(steps && pieces is { IsOnTheSameMap: false }
                     ? RangeMoveStatus.WaitingForPath : Status(aligned, RangeMoveStatus.Following));
@@ -91,11 +128,18 @@ internal sealed class ContactDropFollower(GroundNavigation navigation, NavDropTr
             if (pieces is not null && !pieces.TakeHold())
             {
                 _phase = Phase.Align;
+                _paused = false;
                 return Hold(RangeMoveStatus.WaitingForPath);
             }
             var previewBasis = new ContactDropPredictionBasis();
-            RangeMoveStatus preview = ContactDropPreview.Prove(navigation, traversal, body, tuning, run, dt, context, previewBasis, playerInput, pieces);
+            RangeMoveStatus preview = ContactDropPreview.Prove(navigation, traversal, body, tuning, run, dt, context, previewBasis, playerInput, pieces, resumes: _paused);
+            if (_paused && preview == RangeMoveStatus.Blocked)
+            {
+                replan = true;
+                return Hold(RangeMoveStatus.Following);
+            }
             if (preview != RangeMoveStatus.Dropping) return Hold(preview);
+            _paused = false;
             _execution = new(previewBasis, run, dt, context.NavigationFrame);
             _corridor = new(tuning, traversal.StartFeet, traversal.LandingFeet, navigation.MaxDropMetres);
             if (pieces is null && !_corridor.Certify(navigation.Footprint)) return Hold(RangeMoveStatus.Blocked);
@@ -150,8 +194,14 @@ internal sealed class ContactDropFollower(GroundNavigation navigation, NavDropTr
             (double)_highest - AbsoluteFeet(next, tuning).Y > navigation.MaxDropMetres ||
             next.ContactFirstAirLandingFeet is { } first && !Target(first + next.State.Frame.PhysicsOrigin))
             return Hold(Status(next, RangeMoveStatus.Blocked));
+        bool leaves = !next.State.State.Grounded || next.ContactFirstAirLandingFeet is not null;
+        if (leaves && _phase == Phase.Launch && LeadsToGoal?.Invoke() == false)
+        {
+            _mustAsk = true;
+            return Hold(RangeMoveStatus.WaitingForPath);
+        }
         _execution!.Expect(next);
-        if (!next.State.State.Grounded || next.ContactFirstAirLandingFeet is not null) _phase = Phase.Falling;
+        if (leaves) _phase = Phase.Falling;
         return new(command, RangeMoveStatus.Dropping);
     }
 

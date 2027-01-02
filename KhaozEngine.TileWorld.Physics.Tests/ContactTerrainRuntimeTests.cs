@@ -69,6 +69,33 @@ public class ContactTerrainRuntimeTests
         Assert.True(ReachGeometry.Within(new(body.Position, tuning.CapsuleRadius, tuning.CapsuleHalfHeight), target, 0));
     }
 
+    [Fact]
+    public void ABodyThatLandedAtTheFootOfASlopeWalksOnWithANewOrder()
+    {
+        using var scene = new ContactTerrainScene(4f);
+        GroundNavigation navigation = Load(scene);
+        Vector3 half = Vector3.UnitY * ContactTerrainScene.Tuning.CapsuleHalfHeight;
+        ReachTarget goal = ReachTarget.Point(scene.To + new Vector3(1.5f, 0f, 0f) + half);
+        var order = new MoveToRange(navigation);
+        var body = new MoveState { Position = scene.From + half, Grounded = true, SpeedScale = 1 };
+        bool landed = false;
+        RangeMoveStatus status = default;
+        for (int tick = 0; tick < 120 && status != RangeMoveStatus.InRange; tick++)
+        {
+            var input = new PlayerPathInput(0.7f);
+            RangeSteering steering = order.Tick(body, ContactTerrainScene.Tuning, goal, 0.05f, run: true,
+                ContactTerrainScene.Dt, scene.Context, input);
+            status = steering.Status;
+            body = Step(scene.Context, body, input.Command(steering, run: true));
+            if (landed || !body.Grounded || body.Position.Y > scene.To.Y + half.Y + 0.01f) continue;
+            landed = true;
+            Assert.False(navigation.Footprint.Accepts(body.Position - half));
+            order = new MoveToRange(navigation);
+        }
+        Assert.True(landed);
+        Assert.Equal(RangeMoveStatus.InRange, status);
+    }
+
     internal static GroundNavigation Load(ContactTerrainScene scene)
     {
         var options = ContactTerrainOptInTests.Options with { CaptureTerrainDescentEvidence = true };

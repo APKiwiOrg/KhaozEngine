@@ -22,6 +22,11 @@ struct column_square {
     double left, bottom, size;
 };
 
-[[nodiscard]] bool touches(khaoz_nav_segment sweep, column_square column, double radius) noexcept;
+/// The square of the distance from a line to a column, or zero where the line runs through it.
+[[nodiscard]] double squared_distance(khaoz_nav_segment sweep, column_square column) noexcept;
+
+[[nodiscard]] inline bool touches(khaoz_nav_segment sweep, column_square column, double radius) noexcept {
+    return squared_distance(sweep, column) <= radius * radius;
+}
 
 } // namespace khaoz::worlddata::nav

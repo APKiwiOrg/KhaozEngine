@@ -2,6 +2,7 @@
 
 #include "map_ground.hpp"
 #include "map_handles.hpp"
+#include "way_back.hpp"
 #include "world_handles.hpp"
 
 namespace khaoz::worlddata::nav {
@@ -18,6 +19,28 @@ template <class Ground> [[nodiscard]] uint8_t verdict(const Ground& ground, bool
 
 [[nodiscard]] inline khaoz_nav_world_verdict world_verdict(const world_ground& ground, bool admitted) noexcept {
     return {need(ground), verdict(ground, admitted), {}};
+}
+
+/// Whether a route can start at a point. One that first goes back from an edge starts in the cell it goes back to.
+template <class Ground>
+[[nodiscard]] uint8_t start_verdict(const Ground& ground, khaoz_nav_vector feet, std::optional<node>& cell) noexcept {
+    const bool stands = admits(ground, feet);
+    if (!stands && !ground.waits())
+        if (const auto place = way_back(ground, feet)) {
+            cell = place;
+            return KHAOZ_NAV_VERDICT_BACK;
+        }
+    return verdict(ground, stands);
+}
+
+/// The answer to a segment under one of the rules.
+template <class Ground>
+[[nodiscard]] bool allows(const Ground& ground, uint32_t rule, khaoz_nav_segment segment) noexcept {
+    if (rule == KHAOZ_NAV_SEGMENT_BACK)
+        return steps_back(ground, segment);
+    segment_request request(ground, segment, rule == KHAOZ_NAV_SEGMENT_WALK);
+    request.advance();
+    return request.accepted();
 }
 
 /// Does the work of a call on the ground of a view. Only a plain map reads the radius, or else that of its body.

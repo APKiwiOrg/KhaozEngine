@@ -38,7 +38,7 @@ internal sealed unsafe class NavWorldRouteMap(NavPathWorld world, NavNativeHandl
         };
     }
 
-    internal override NavRouteAnswer FindRest(NavPath path, Span<Vector3> feet)
+    internal override NavRouteAnswer FindRest(NavPath path, Span<Vector3> feet, int first = 0)
     {
         if (feet.IsEmpty) return NavRouteAnswer.Yes;
         NavPathStands stands = Stands(path);
@@ -49,8 +49,8 @@ internal sealed unsafe class NavWorldRouteMap(NavPathWorld world, NavNativeHandl
         {
             for (int i = 0; i < feet.Length; i++)
             {
-                Vector2 at = path.Waypoints[i].Position;
-                points[i] = new() { x = at.X, z = at.Y, stand = rows[i].stand };
+                Vector2 at = path.Waypoints[first + i].Position;
+                points[i] = new() { x = at.X, z = at.Y, stand = rows[first + i].stand };
             }
             var question = new RestQuestion(view, points, rests, feet.Length);
             if (!stands.TryAsk(ref question)) return NavRouteAnswer.Unknown;

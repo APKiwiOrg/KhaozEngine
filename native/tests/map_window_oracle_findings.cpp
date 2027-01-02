@@ -20,6 +20,10 @@ std::string_view name_of(finding kind) noexcept {
         return "wall or stairs of the map at ground of another floor only";
     case finding::unavailable_plants:
         return "plants unavailable in both";
+    case finding::ambiguous_plants:
+        return "plants ambiguous in both";
+    case finding::unprepared_rooms:
+        return "rooms that neither side can prepare";
     case finding::short_limit:
         return "limit in a window up to 200 m";
     case finding::corrupt_reference:
@@ -30,6 +34,8 @@ std::string_view name_of(finding kind) noexcept {
         return "roof";
     case finding::seat:
         return "seat";
+    case finding::refused_terrain:
+        return "terrain refused by both";
     case finding::other:
         return "other difference";
     case finding::count:
@@ -42,7 +48,8 @@ std::string_view name_of(finding kind) noexcept {
 
 bool accepted(finding kind) noexcept {
     return kind == finding::long_limit || kind == finding::unread_wall || kind == finding::unread_wall_at_other_floor ||
-           kind == finding::unavailable_plants;
+           kind == finding::unavailable_plants || kind == finding::ambiguous_plants ||
+           kind == finding::unprepared_rooms;
 }
 
 std::optional<finding> finding_of(const comparison& answer, const scene_scope& scope) {
@@ -78,8 +85,19 @@ void finding_groups::observe(std::uint32_t seed, const comparison& answer, const
         add(*kind, seed);
     if (!answer.unread_wall.empty())
         add(answer.unread_wall_at_other_floor ? finding::unread_wall_at_other_floor : finding::unread_wall, seed);
-    if (answer.whole_problem.find("plants Unavailable") != std::string::npos && answer.result != outcome::difference)
+    if (answer.result == outcome::difference)
+        return;
+    const auto refused_by_both = [&](std::string_view answers) {
+        return answer.whole_problem.find(answers) != std::string::npos;
+    };
+    if (refused_by_both("plants Unavailable"))
         add(finding::unavailable_plants, seed);
+    if (refused_by_both("plants Ambiguous"))
+        add(finding::ambiguous_plants, seed);
+    if (refused_by_both("rooms "))
+        add(finding::unprepared_rooms, seed);
+    if (refused_by_both("terrain "))
+        add(finding::refused_terrain, seed);
 }
 
 void finding_groups::report() const {
@@ -92,6 +110,13 @@ void finding_groups::report() const {
         for (const auto seed : group.seeds)
             text << ' ' << seed;
         MESSAGE(text.str());
+    }
+}
+
+void finding_groups::require_none(std::initializer_list<finding> kinds) const {
+    for (const auto kind : kinds) {
+        const auto found = groups_[static_cast<std::size_t>(kind)].windows;
+        CHECK_MESSAGE(found == 0, name_of(kind) << " in " << found << " windows");
     }
 }
 

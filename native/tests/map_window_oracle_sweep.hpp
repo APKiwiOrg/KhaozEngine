@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstddef>
 #include <map>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -36,7 +37,6 @@ struct sweep_counts {
     compared_content compared;
     outside_paint_pieces paint_pieces{};
     paint_roundoff maximum_roundoff{};
-    std::size_t calibration_differences{};
     std::size_t first_difference_map{};
     std::chrono::duration<double> first_difference_time{};
     std::map<std::string, whole_problem_counts> whole_problems;
@@ -50,5 +50,8 @@ struct sweep_counts {
 void count_window(const comparison& answer, const scene_scope& scope, sweep_counts& counts,
                   std::chrono::steady_clock::time_point start);
 void report_sweep_refusals(std::string_view family, const sweep_counts& counts);
+
+/// Every refusal that both answers share, with its windows, or an empty text.
+[[nodiscard]] std::string shared_refusals(std::span<const sweep_counts> families);
 
 } // namespace map_window_oracle

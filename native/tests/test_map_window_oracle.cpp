@@ -45,37 +45,7 @@ namespace {
 
 using namespace map_window_oracle;
 
-bool calibrate_base() { return map_trace::environment("KE_MAP_WINDOW_ORACLE_CALIBRATE") == "78025f287b"; }
-
-bool allow_rim_only() {
-    return calibrate_base() || map_trace::environment("KE_MAP_WINDOW_ORACLE_ALLOW_RIM_ONLY") == "1";
-}
-
-bool known_base_difference(std::string_view name, const comparison& answer) {
-    if (!calibrate_base() || answer.result != outcome::difference)
-        return false;
-    const std::string_view text = answer.description;
-    const auto missing = [&](std::string_view surface) {
-        return text.find(" status narrow=Corrupt reason=46 ") != std::string_view::npos &&
-               text.find(surface) != std::string_view::npos && text.ends_with("whole=Complete");
-    };
-    if (name == "fine-ring")
-        return text.find(
-                   " held record[0] narrow(8)=outside-map@fine/300000001/0 whole(10)=distant-ring@fine/300000001/0") !=
-               std::string_view::npos;
-    if (name == "rim-wall")
-        return text.find(" held record[0] narrow(8)=world@far/20/0 whole(11)=rim-wall@far/20/0") !=
-               std::string_view::npos;
-    if (name == "far-wall")
-        return text.find(" held record[0] narrow(2)=outdoor@far/") != std::string_view::npos &&
-               text.find(" whole(5)=lower@far/") != std::string_view::npos;
-    if (name == "rim-chain")
-        return missing(" surface=far-ledge record=");
-    if (name == "rim-seat")
-        return missing(" surface=wall record=");
-    return (name == "far-chain" || name == "seat" || name == "paint" || name == "paint-gap") &&
-           missing(" surface=ledge record=");
-}
+bool allow_rim_only() { return map_trace::environment("KE_MAP_WINDOW_ORACLE_ALLOW_RIM_ONLY") == "1"; }
 
 void check_map(const open_map& map, std::string_view assets, const window_case& window) {
     const auto answer =
@@ -84,11 +54,10 @@ void check_map(const open_map& map, std::string_view assets, const window_case& 
     if (answer.cut.measured)
         MESSAGE(window.map << " drawn cut narrow=" << answer.cut.narrow_triangles
                            << " whole=" << answer.cut.whole_triangles);
-    if (answer.result == outcome::paint_outside || (answer.result == outcome::rim_only && allow_rim_only()) ||
-        known_base_difference(window.map, answer))
+    if (answer.result == outcome::paint_outside || (answer.result == outcome::rim_only && allow_rim_only()))
         MESSAGE(answer.description);
     else
-        CHECK_MESSAGE(answer.result == outcome::equal, answer.description);
+        check_fully_equal(answer);
 }
 
 void compare_map(const std::filesystem::path& file, std::string_view assets, const window_case& window) {
@@ -142,6 +111,9 @@ auto accepted_documents() {
 
 // Together they compare every family, and one of them a window over a placed building and crossed floors without paint.
 constexpr std::array<std::uint32_t, 5> ordinary_mixes{58, 67, 94, 169, 233};
+// Borders nearer to zero than an exact number can be, and a plant over two floors of equal height.
+constexpr std::string_view rooms_on_tiny_cells = "rooms NotRepresentable";
+constexpr std::string_view ordinary_mix_refusals = "plants Ambiguous in 8, scene NotRepresentable in 4";
 
 auto all_ingredient_pairs() {
     constexpr auto kinds = static_cast<std::size_t>(map_kind::count);
@@ -166,17 +138,8 @@ void check_seed(std::uint32_t seed, const generated_map& generated, sweep_counts
         window_case window{kind_name(generated.kind), seed, scope};
         window.allow_unread_wall = generated.kind == map_kind::crossed_floors;
         const auto answer = compare_window(*map, generation, window, {.narrow = narrow_scene, .whole = whole_scene});
-        if (known_base_difference(kind_name(generated.kind), answer)) {
-            ++counts.windows;
-            if (counts.calibration_differences++ == 0)
-                MESSAGE("calibrated at map "
-                        << counts.maps << " seconds="
-                        << std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() << " "
-                        << answer.description);
-        } else {
-            count_window(answer, scope, counts, start);
-            groups.observe(seed, answer, scope);
-        }
+        count_window(answer, scope, counts, start);
+        groups.observe(seed, answer, scope);
     };
     probe_windows(seed, generated.kind, generated.borders, check);
 }
@@ -205,7 +168,7 @@ void compare_solid_cases(std::string_view group) {
         const auto generation = capture_fixture(*map, fields[2]);
         const auto answer = compare_window(*map, generation, window, {.narrow = narrow_scene, .whole = whole_scene});
         report_compared(window.map, answer.compared);
-        CHECK_MESSAGE(answer.result == outcome::equal, answer.description);
+        check_fully_equal(answer);
         if (answer.result != outcome::equal) {
             ++unequal;
             continue;
@@ -240,7 +203,7 @@ TEST_CASE("a slanted soft outline agrees across patch joins" * doctest::test_sui
             const std::size_t min_patches = i == 0 ? 3 : 1;
             MESSAGE(name << " soft patches narrow=" << answer.cut.narrow_soft_patches
                          << " whole=" << answer.cut.whole_soft_patches);
-            CHECK_MESSAGE(answer.result == outcome::equal, answer.description);
+            check_fully_equal(answer);
             CHECK(answer.cut.narrow_soft_patches >= min_patches);
             CHECK(answer.cut.whole_soft_patches >= min_patches);
         }
@@ -310,8 +273,16 @@ TEST_CASE("a window over only the porch holds the porch records" * doctest::test
 }
 
 TEST_CASE("the far storage patch supplies a room ring at its own location" * doctest::test_suite("map_window_oracle")) {
-    compare_map("fixtures/map/window-oracle/fine-ring.json", "shore",
-                {"fine-ring", 0, scope_for(.25F, -.9F, 82, -.1F, scene_channels::water)});
+    constexpr std::array<std::string_view, 2> ring{"distant-ring", "distant-ring-domain"};
+    const auto map = map_trace::opened(open_map::from_file("fixtures/map/window-oracle/fine-ring.json"));
+    const auto answer = compare_window(*map, capture_fixture(*map, "shore"),
+                                       {.map = "fine-ring",
+                                        .seed = 0,
+                                        .scope = scope_for(.25F, -.9F, 82, -.1F, scene_channels::water),
+                                        .expected_records = ring},
+                                       {.narrow = narrow_scene, .whole = whole_scene});
+    CHECK_MESSAGE(answer.result != outcome::difference, answer.description);
+    CHECK(answer.whole_problem == rooms_on_tiny_cells);
 }
 
 TEST_CASE("ground with cells of five nanometres is drawn whole" * doctest::test_suite("map_window_oracle")) {
@@ -431,6 +402,7 @@ TEST_CASE("a difference outside requires a proof that only external building pai
                                            {.narrow = narrow_scene, .whole = whole_scene});
         CAPTURE(edge);
         CHECK_MESSAGE(answer.result == outcome::paint_outside, answer.description);
+        CHECK_MESSAGE(answer.whole_problem.empty(), answer.whole_problem);
         if (edge == 1.5F) {
             CHECK(answer.paint.cut > 0);
             CHECK(answer.paint.rounded_plain > 0);
@@ -511,6 +483,7 @@ TEST_CASE("generated map windows equal the whole map at patch boundaries" *
     const auto start_seed = static_cast<std::uint64_t>(first) * stride + ordinal;
     REQUIRE(start_seed + static_cast<std::uint64_t>(count - 1) * stride <= std::numeric_limits<std::uint32_t>::max());
     const bool full_sweep = !selector && first == 0 && count >= kinds;
+    const bool ordinary = full_sweep && count == kinds;
     std::array<sweep_counts, kinds> all_counts;
     finding_groups groups;
     const auto start = std::chrono::steady_clock::now();
@@ -542,8 +515,8 @@ TEST_CASE("generated map windows equal the whole map at patch boundaries" *
                 << " paint-outside=" << counts.paint_outside << " paint-cut=" << counts.paint_pieces.cut
                 << " paint-touched=" << counts.paint_pieces.touch << " paint-held-without-triangles="
                 << counts.paint_pieces.held_without_triangles << " paint-unpacked=" << counts.paint_pieces.unpacked
-                << " paint-disjoint=" << counts.paint_pieces.separated << " paint-rounded-plain-windows="
-                << counts.paint_pieces.rounded_plain << " known=" << counts.calibration_differences);
+                << " paint-disjoint=" << counts.paint_pieces.separated
+                << " paint-rounded-plain-windows=" << counts.paint_pieces.rounded_plain);
         if (kind == map_kind::grid && !export_only() && !allow_rim_only()) {
             CHECK(counts.compared_windows == counts.windows);
             CHECK(counts.refused_windows == 0);
@@ -575,6 +548,11 @@ TEST_CASE("generated map windows equal the whole map at patch boundaries" *
     CHECK(tested > 0);
     if (!export_only()) {
         groups.report();
+        groups.require_none({finding::refused_terrain});
+        if (ordinary) {
+            groups.require_none({finding::unread_wall, finding::unread_wall_at_other_floor});
+            CHECK(shared_refusals(all_counts) == "");
+        }
         if (const auto minimum = number_from_environment("KE_MAP_WINDOW_ORACLE_MIN_COMPARED_WINDOWS", 0); minimum != 0)
             CHECK(compared_windows >= minimum);
         report_compared("single-family sweep", total, full_sweep);
@@ -725,6 +703,7 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
     if (export_samples)
         return;
     groups.report();
+    groups.require_none({finding::refused_terrain});
     std::string missing_ingredients;
     std::string missing_pairs;
     compared_content total;
@@ -782,6 +761,8 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
     MESSAGE("unseen ingredients:" << (missing_ingredients.empty() ? " none" : missing_ingredients));
     MESSAGE("unseen ingredient pairs:" << (missing_pairs.empty() ? " none" : missing_pairs));
     if (ordinary) {
+        groups.require_none({finding::unread_wall, finding::unread_wall_at_other_floor});
+        CHECK(shared_refusals(results) == ordinary_mix_refusals);
         CHECK_MESSAGE(missing_ingredients.empty(), "The ordinary mixes compare no" << missing_ingredients);
         CHECK_MESSAGE(house_over_crossed_floors, "No ordinary mix has a window over a building and crossed floors");
     }

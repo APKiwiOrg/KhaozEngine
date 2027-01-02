@@ -114,4 +114,16 @@ void report_sweep_refusals(std::string_view family, const sweep_counts& counts) 
         MESSAGE(family << " matching refusals exceed 10%: " << counts.refused_windows << "/" << counts.windows);
 }
 
+std::string shared_refusals(std::span<const sweep_counts> families) {
+    std::map<std::string_view, std::size_t> windows;
+    for (const auto& counts : families)
+        for (const auto& [reason, seen] : counts.whole_problems)
+            if (seen.matching_windows != 0)
+                windows[reason] += seen.matching_windows;
+    std::ostringstream text;
+    for (const auto& [reason, count] : windows)
+        text << (text.tellp() == 0 ? "" : ", ") << reason << " in " << count;
+    return text.str();
+}
+
 } // namespace map_window_oracle

@@ -477,10 +477,12 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
     terrain_cut_count cut;
     compared_content compared;
     std::vector<std::string> matching_refusals;
+    std::string refused_windows;
     const auto keep_matching_refusal = [&](const comparison& answer) {
         if (answer.result != outcome::whole_refusal)
             return false;
         matching_refusals.push_back(answer.whole_problem);
+        refused_windows += (refused_windows.empty() ? describe(window) : "") + ' ' + answer.description;
         return true;
     };
     const auto with_cut = [&](comparison answer) {
@@ -501,6 +503,8 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
                     answer.whole_problem += '\n';
                 answer.whole_problem += reason;
             }
+        if (answer.result == outcome::equal)
+            answer.description = refused_windows;
         return answer;
     };
     std::ostringstream missing;
@@ -535,8 +539,8 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
                                  describe(window) + " whole terrain refused reason=" + reason,
                                  {},
                                  "terrain " + reason});
-            matching_refusals.push_back("terrain " + reason);
-            compared[compared_kind::walls] = authored.walls.size();
+            keep_matching_refusal(
+                {outcome::whole_refusal, "terrain refused reason=" + reason, {}, "terrain " + reason});
         } else if (narrow_error) {
             const auto state = narrow_error->reason == refusal_reason::work_capacity_exceeded ? outcome::narrow_limit
                                                                                               : outcome::difference;
@@ -592,7 +596,8 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
         return with_cut({outcome::difference, describe(window) + ' ' + *delta});
     if (auto seats = compare_authored_seats(*actual.scene, *expected.scene, window.scope))
         return with_cut({outcome::difference, describe(window) + ' ' + *seats});
-    if (auto observation = compare_observations(*actual.scene, *expected.scene, window.scope, compared)) {
+    if (auto observation = compare_observations(*actual.scene, *expected.scene, window.scope, compared);
+        observation && !keep_matching_refusal(*observation)) {
         observation->description = describe(window) + ' ' + observation->description;
         return with_cut(std::move(*observation));
     }

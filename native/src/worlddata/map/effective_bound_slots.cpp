@@ -87,7 +87,8 @@ class effective_slots {
     void floors() {
         for (const auto& [id, captured] : facts_.captured_surfaces()) {
             const auto& surface = captured.row;
-            if (!surface.pose || surface.ground.role != static_cast<std::uint8_t>(surface_role::support_floor))
+            if (!captured.searched || !surface.pose ||
+                surface.ground.role != static_cast<std::uint8_t>(surface_role::support_floor))
                 continue;
             require(metadata_.before_metadata());
             collect(surface, window_, true);
@@ -97,6 +98,10 @@ class effective_slots {
     std::vector<patch_key_view> take() {
         auto pending = inventory_.take();
         std::ranges::sort(pending, surface_detail::key_less{});
+        // Check the candidate ceiling before dropping slots the index proved empty.
+        const acquisition_keys requested(pending.begin(), pending.end());
+        const auto empty = facts_.empty_reservations(requested);
+        std::erase_if(pending, [&](patch_key_view key) { return empty.contains(key); });
         return pending;
     }
 

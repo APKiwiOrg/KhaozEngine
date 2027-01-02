@@ -41,6 +41,8 @@ class folder_scene_owners {
                                                                           scene_row_filter filter);
     [[nodiscard]] row_answer<bool> is_global(scene_dependency_key key);
     [[nodiscard]] row_answer<std::span<const prefab_reference* const>> roofs_of(scene_dependency_key key);
+    /// The paint of the map, of buildings and of objects that can lie on a painted cell near a window.
+    [[nodiscard]] row_answer<std::vector<scene_painter>> painters_near(const scene_box& box);
     /// Which of the objects that are decoded are roofs, and what their buildings name in vain.
     [[nodiscard]] row_answer<const scene_roofs*> roofs();
 
@@ -71,6 +73,8 @@ class folder_scene_owners {
     [[nodiscard]] row_answer<std::optional<floor_points>> chain_named(const standing_parts::outside_name& name);
     [[nodiscard]] row_answer<const effective_transform*> seat_of(std::string_view placement);
     void look_inside(const owned_row& child, const inner_work& work);
+    /// A floor in the search for paint. Nothing when nobody has it, or when it is a floor of an owner without a patch.
+    [[nodiscard]] row_answer<std::optional<scene_paint_floor>> paint_floor(std::string_view id);
     /// Adds the edges of an owner that lead into other squares and back, or says what they wait for.
     [[nodiscard]] not_loaded link(square_owners& part, std::string_view id, scene_owner& owner);
     void keep(std::uint64_t bytes);

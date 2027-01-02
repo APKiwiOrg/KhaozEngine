@@ -21,6 +21,7 @@ class scene_ground_search {
     [[nodiscard]] const membership_rect& extent() const noexcept { return extent_; }
     [[nodiscard]] const scene_box& own_box() const noexcept { return own_; }
     [[nodiscard]] bool placed() const noexcept { return placed_; }
+    [[nodiscard]] bool includes_paint() const noexcept;
     /// The box in which an index knows all that the window finds, when no floor is searched further than this.
     [[nodiscard]] scene_box box(double search_reach, bool posed_floors) const noexcept;
     [[nodiscard]] bool finds(const scene_resource& row) const;

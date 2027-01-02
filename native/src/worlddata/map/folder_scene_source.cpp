@@ -8,7 +8,10 @@
 #include "scene_ground_search.hpp"
 #include "surface_ranges.hpp"
 
+#include "common/fp_scope.hpp"
+
 #include <algorithm>
+#include <limits>
 #include <utility>
 
 namespace khaoz::worlddata::map {
@@ -184,6 +187,15 @@ std::vector<scene_dependency_key> folder_scene_source::found_by(const scene_grou
     for (const auto* row : owned)
         matches.add(*row);
     return std::move(matches).sorted();
+}
+
+std::vector<scene_painter> folder_scene_source::painters_near(const membership_rect& window) const {
+    constexpr auto infinity = std::numeric_limits<double>::infinity();
+    const fp::FpScope fp;
+    const scene_box box{window.minimum.x.to_double(fp), -infinity, window.minimum.z.to_double(fp),
+                        window.maximum.x.to_double(fp), infinity,  window.maximum.z.to_double(fp)};
+    loads_->prepare_once(box);
+    return loads_->settled([&](folder_scene_rows&) { return loads_->owners().painters_near(box); });
 }
 
 std::span<const prefab_reference* const> folder_scene_source::roofs_of(scene_dependency_key key) const {

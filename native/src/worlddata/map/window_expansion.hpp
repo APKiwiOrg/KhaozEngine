@@ -4,6 +4,9 @@
 #include "effective_source_geometry.hpp"
 
 #include <functional>
+#include <optional>
+#include <utility>
+#include <vector>
 
 namespace khaoz::worlddata::map {
 
@@ -26,6 +29,9 @@ class window_reader {
     /// The records that may lie over the window and that no list of a patch names, until the next question. Only a ring
     /// may be one that does not.
     virtual std::span<const surface_incident_record> over(const membership_rect& window) = 0;
+    /// The records of the stored ground that lie over the window, whatever ground is under them, until this is asked
+    /// again.
+    virtual std::span<const record_ref> stored_over(const membership_rect& window) = 0;
     /// True when the window lies over the patch, whatever its filters say.
     virtual bool meets(const surface_patch& patch) = 0;
     /// The slots that the footprints of the window need as floors and ceilings and that nobody has asked for. What was
@@ -44,7 +50,7 @@ class window_expansion {
                      window_reader& reader);
 
     /// Takes in a patch that the search has found, or an empty slot that it has covered.
-    void found(patch_key_view key) { whole(key, 0); }
+    void found(patch_key_view key);
     void run();
 
   private:
@@ -61,7 +67,9 @@ class window_expansion {
         bool operator()(const patch_need& a, const patch_need& b) const noexcept;
     };
 
-    void take_over(record_ref reference);
+    void take_over(record_ref named);
+    /// Goes on until nothing that the window holds leads to anything else.
+    void finish();
     void next_record();
     void next_heights();
     void next_carriers();
@@ -104,6 +112,8 @@ class window_expansion {
     record_places places_;
     std::optional<effective_surface> looked_;
     std::size_t footprints_ = 0;
+    /// The footprints and the floors for which the window has asked for bounds.
+    std::optional<std::pair<std::size_t, std::size_t>> bounded_;
 };
 
 } // namespace khaoz::worlddata::map

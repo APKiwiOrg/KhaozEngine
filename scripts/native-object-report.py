@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Maintain main's object and shader caches, taking library findings as untrusted data."""
+"""Maintain main's object, shader and download caches, taking library findings as untrusted data."""
 
 import argparse
 from datetime import datetime
@@ -11,10 +11,9 @@ import subprocess
 import sys
 import tempfile
 
-from native_object_policy import (CACHE_JOBS, COMPARE_JOB, COMPARED_RIDS, EQUAL_STEP, FINDING, KEPT_CACHE_ENTRIES,
-                                  LIBRARY_RUNS, LINUX_RIDS, MAC_RID, SANITIZER_CACHE_PREFIX, SHADER_CACHE_PREFIXES,
-                                  SWITCH_LABEL, cache_prefix,
-                                  library_runs, names)
+from native_object_policy import (CACHE_JOBS, COMPARE_JOB, COMPARED_RIDS, DOWNLOAD_CACHE_PREFIXES, EQUAL_STEP, FINDING,
+                                  KEPT_CACHE_ENTRIES, LIBRARY_RUNS, LINUX_RIDS, MAC_RID, SANITIZER_CACHE_PREFIX,
+                                  SHADER_CACHE_PREFIXES, SWITCH_LABEL, cache_prefix, library_runs, names)
 
 STATUSES = ("equal", "different", "no-partner", "unreadable")
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -83,18 +82,34 @@ def cached_entries():
     return [entry for entry in entries if entry["ref"] == MAIN_REF]
 
 
+def replaced_downloads(copies):
+    """The copies of one kind that are older than a copy which a job has restored."""
+    stored = {copy["id"]: datetime.fromisoformat(copy["created_at"]) for copy in copies}
+    newest = {}
+    for copy in copies:
+        # GitHub gives a copy the same two times until a job restores it, and a version of its own for other paths.
+        time, version = stored[copy["id"]], copy["version"]
+        if datetime.fromisoformat(copy["last_accessed_at"]) > time:
+            newest[version] = max(time, newest.get(version, time))
+    return [copy["id"] for copy in copies if stored[copy["id"]] < newest.get(copy["version"], stored[copy["id"]])]
+
+
 def cache_deletions(entries, differing, ended, problems):
     suffix = r"[0-9a-f]{64}-[0-9]+"
     families = {cache_prefix(job, rid): (suffix, rid) for job in CACHE_JOBS for rid in LINUX_RIDS}
     families[cache_prefix("build", MAC_RID)] = (suffix, MAC_RID)
     families.update(dict.fromkeys(SHADER_CACHE_PREFIXES, (suffix, None)))
     families[SANITIZER_CACHE_PREFIX] = (r"[0-9]+", None)
+    families.update(dict.fromkeys(DOWNLOAD_CACHE_PREFIXES, (r"[0-9a-f]{64}", None)))
     deletes = []
     for prefix, (suffix, rid) in families.items():
         key = re.compile(re.escape(prefix) + suffix)
         try:
-            matching = [(datetime.fromisoformat(entry["created_at"]), entry["id"])
-                        for entry in entries if key.fullmatch(entry["key"])]
+            found = [entry for entry in entries if key.fullmatch(entry["key"])]
+            if prefix in DOWNLOAD_CACHE_PREFIXES:
+                deletes.extend(replaced_downloads(found))
+                continue
+            matching = [(datetime.fromisoformat(entry["created_at"]), entry["id"]) for entry in found]
             if rid in differing:
                 cutoff = datetime.fromisoformat(ended)
                 deletes.extend(identifier for created, identifier in matching if created <= cutoff)
@@ -168,7 +183,7 @@ def switch_body(rid, finding, run_id):
     lines = [
         f"{subject(rid, run_id)}{run_url(partner['run'])}, which reused {partner['reused_objects']} objects.",
         "", "Differing files", "", *(f"- `{name}`" for name in finding["differences"]), "",
-        f"Builds of {rid} now compile every object. Close this issue when the difference is explained.", "",
+        f"Builds of {rid} now compile every object. The pull request that repairs the cause should close this issue.", "",
     ]
     good = last_equal_commit(rid, run_id)
     if good is None:

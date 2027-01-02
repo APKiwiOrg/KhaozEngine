@@ -322,6 +322,9 @@ class acquisition_run final : private window_reader {
     std::span<const surface_incident_record> over(const membership_rect& window) override {
         return answer_of(source_.over(window));
     }
+    std::span<const record_ref> stored_over(const membership_rect& window) override {
+        return answer_of(source_.stored_over(window));
+    }
     bool meets(const surface_patch& patch) override { return answer_of(source_.meets(patch)); }
     std::vector<patch_key_view> bounds(const acquisition_keys& for_lines) override;
     void check_depth(std::int64_t depth) override { check_count(depth, limits_.record_depth, "MaxRecordDepth"); }

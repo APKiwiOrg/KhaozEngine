@@ -607,6 +607,17 @@ row_answer<std::vector<const folder_patch*>> folder_scene_rows::searched(const s
     return found;
 }
 
+row_answer<std::vector<square_place>> folder_scene_rows::paint_beside(const scene_box& box) {
+    not_loaded missing;
+    std::vector<square_place> squares;
+    add_squares(reached(box, scene_channels::terrain), squares, missing);
+    add_squares(turned_beside(box), squares, missing);
+    if (missing.any())
+        return missing;
+    each_once(squares);
+    return squares;
+}
+
 row_answer<std::vector<const folder_patch*>> folder_scene_rows::around(std::span<const folder_patch* const> asked) {
     not_loaded missing;
     std::vector<square_place> squares;

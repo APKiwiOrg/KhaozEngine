@@ -24,6 +24,7 @@ class map_root;
 class open_map;
 enum class scene_channels : std::uint8_t;
 struct scene_refused;
+struct scene_painter;
 class scene_ground_search;
 
 /// A patch of the map under the name that a scene gives it.
@@ -96,6 +97,9 @@ class scene_source {
     /// The floors, patches and records that a window finds by the rule of the last search, in the order of their keys.
     [[nodiscard]] virtual std::vector<scene_dependency_key>
     found_by(const scene_ground_search& window, std::size_t maximum, std::uint64_t& visits) const = 0;
+    /// The paint that can lie on a painted cell near this window, the same floor more than once too. Whoever asks
+    /// compares the cells and leaves the rest.
+    [[nodiscard]] virtual std::vector<scene_painter> painters_near(const membership_rect& window) const = 0;
 
     /// The rows by which the map itself says that this is a roof.
     [[nodiscard]] virtual std::span<const prefab_reference* const> roofs_of(scene_dependency_key key) const = 0;

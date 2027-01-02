@@ -436,6 +436,10 @@ if args[:1] == ['api']:
         return dict(id=identifier, key=f"{prefix}{digest}-{identifier}", ref=ref,
                     created_at=f"2026-12-30T{10 - age:02}:00:00.5Z")
 
+    def download(self, identifier, prefix, age, *, digest="a" * 64, restored=True, version="1", ref="refs/heads/main"):
+        entry = dict(self.cache(identifier, prefix, age, ref=ref), key=prefix + digest, version=version)
+        return dict(entry, last_accessed_at="2026-12-31T10:00:00.5Z" if restored else entry["created_at"])
+
     def list_caches(self, *pages, total=None):
         if total is None:
             total = sum(map(len, pages))
@@ -524,6 +528,39 @@ if args[:1] == ['api']:
                              for index, entry in enumerate(self.entries * 6)]
                 complete = self.entries + unrelated + entries
                 self.list_caches(complete[:100], complete[100:])
+                calls, deleted = self.report(run="")
+                self.assertEqual(self.OLDER | expected, deleted)
+                self.assertEqual([], self.opened(calls))
+
+    def test_an_older_download_goes_only_after_a_job_has_restored_the_new_one(self):
+        nuget, linux, arm, mac = policy.DOWNLOAD_CACHE_PREFIXES
+        self.assertEqual(("nuget-Windows-", "native-build-tool-archives-linux-x64-", "native-build-tool-archives-osx-arm64-"),
+                         (nuget, linux, mac))
+        new = "b" * 64
+        for case, entries, expected in (
+            ("the new copy is there and was restored",
+             [self.download(603, nuget, 1, digest=new), self.download(602, nuget, 2), self.download(601, nuget, 3),
+              self.download(604, mac, 2), self.download(605, mac, 1, digest=new)], {601, 602, 604}),
+            ("no new copy", [self.download(601, nuget, 2)], set()),
+            ("no job has restored the new copy",
+             [self.download(601, nuget, 2), self.download(602, nuget, 1, digest=new, restored=False)], set()),
+            ("only the copy in the middle was restored",
+             [self.download(601, nuget, 3, restored=False), self.download(602, nuget, 2),
+              self.download(603, nuget, 1, digest=new, restored=False)], {601}),
+            ("the new copy belongs to another ref",
+             [self.download(601, nuget, 2), self.download(602, nuget, 1, digest=new, ref=OWN)], set()),
+            ("two listed kinds with a common beginning",
+             [self.download(601, linux, 2), self.download(602, arm, 1, digest=new)], set()),
+            ("a kind that is not listed begins like one that is",
+             [self.download(601, nuget, 2), self.download(602, nuget + "ARM64-", 1, digest=new),
+              self.download(603, nuget + "ARM64-", 3)], set()),
+            ("a key that only begins like a download", [self.download(601, nuget, 2, digest="a" * 65),
+                                                       self.download(602, nuget, 1)], set()),
+            ("the same key twice", [self.download(601, nuget, 2), self.download(602, nuget, 1)], {601}),
+            ("the same key for other paths", [self.download(601, nuget, 2), self.download(602, nuget, 1, version="2")], set()),
+        ):
+            with self.subTest(case):
+                self.list_caches(self.entries + entries)
                 calls, deleted = self.report(run="")
                 self.assertEqual(self.OLDER | expected, deleted)
                 self.assertEqual([], self.opened(calls))

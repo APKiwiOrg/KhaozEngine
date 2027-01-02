@@ -105,6 +105,8 @@ internal sealed class MapEffectiveAcquisition : IMapWindowReader
             Collect(surface.Id, MapEffectiveGeometry.CellRange(_context, surface.Id,
                 new(window.MinX, window.MinZ), new(window.MaxX, window.MaxZ)), knownCoverage: true);
         }
+        // Check the candidate ceiling before dropping slots the index proved empty.
+        keys.RemoveWhere(_facts.IsKnownEmpty);
         return Array.AsReadOnly(keys.ToArray());
 
         void Collect(string id, MapCellRect range, bool knownCoverage = false)

@@ -2,6 +2,7 @@
 
 #include "answer_errors.hpp"
 #include "filled.hpp"
+#include "paint_window_search.hpp"
 #include "refusal_error.hpp"
 #include "resident_pages.hpp"
 #include "scene_acquisition_admission.hpp"
@@ -72,8 +73,8 @@ class folder_session final : public acquisition_source {
           floors_(options.floors.begin(), options.floors.end()),
           budget_(options.shared_budget ? options.shared_budget
                                         : std::make_shared<surface_page_budget>(scope.limits.page_reads)),
-          admission_(options.scene_admission), around_patch_(options.around_patch), scope_digest_(std::move(digest)),
-          kept_(loads_->budget()) {
+          admission_(options.scene_admission), around_patch_(options.around_patch), paint_(options.paint),
+          scope_digest_(std::move(digest)), kept_(loads_->budget()) {
         scope_.roles = roles_;
     }
 
@@ -88,7 +89,7 @@ class folder_session final : public acquisition_source {
     lattice_result<std::optional<effective_surface>> surface(std::string_view id) noexcept override;
     lattice_result<std::optional<std::span<const surface_incident_record>>>
     incidents(patch_key_view key) noexcept override;
-    lattice_result<std::span<const surface_incident_record>> over(const membership_rect& window) noexcept override;
+    lattice_result<std::span<const record_ref>> stored_over(const membership_rect& window) noexcept override;
     lattice_result<bool> meets(const surface_patch& patch) noexcept override;
 
   private:
@@ -129,12 +130,13 @@ class folder_session final : public acquisition_source {
     std::shared_ptr<surface_page_budget> budget_;
     scene_acquisition_admission* admission_;
     bool around_patch_;
+    const paint_window_search* paint_;
     std::string scope_digest_;
     acquisition_reservations reserved_;
     /// The patches that were given, and what touches each of them once somebody has asked.
     std::map<surface_page_key, const folder_patch*, surface_detail::key_less> served_;
     std::map<surface_page_key, std::vector<surface_incident_record>, surface_detail::key_less> touching_;
-    std::vector<surface_incident_record> over_;
+    std::vector<record_ref> stored_over_;
     growing_room kept_;
 };
 
@@ -176,7 +178,12 @@ void folder_session::find_on(const map_surface& floor, const membership_rect& wo
                              found_patches& result) {
     const auto id = floor.ground.id;
     surface_slot_rect cells{};
-    require(window_cells(world, floor.ground.frame, cells));
+    const auto painted = painted_floor(floor.row);
+    if (const auto* target =
+            painted ? loads_->settled([&](folder_scene_rows& rows) { return rows.surface(*painted); }) : nullptr)
+        cells = session_paint_cells(floor.ground, target->ground, world, paint_);
+    else
+        require(window_cells(world, floor.ground.frame, cells));
     const auto slots = slots_of(cells);
     const auto window = loads_->rows().homes_of(floor, slots);
     const auto squares = loads_->settled([&](folder_scene_rows& rows) { return rows.present(window, patch_parts); });
@@ -333,23 +340,17 @@ lattice_result<bool> folder_session::meets(const surface_patch& patch) noexcept 
     return answered<bool>([&] { return under_window(patch); });
 }
 
-lattice_result<std::span<const surface_incident_record>> folder_session::over(const membership_rect& window) noexcept {
-    using rows = std::span<const surface_incident_record>;
-    return answered<rows>([&]() -> rows {
-        over_.clear();
+lattice_result<std::span<const record_ref>> folder_session::stored_over(const membership_rect& window) noexcept {
+    using records = std::span<const record_ref>;
+    return answered<records>([&]() -> records {
         if (around_patch_)
-            return over_;
+            return {};
         // The window of moved floors has the metres of their place, and nobody knows where it lies in the world.
         if (!floors_.empty() && loads_->rows().places().of(floors_.front()->ground.id) != 0)
             reject(refusal(reason::acquisition_contract_mismatch).operation("FolderGround").field_path("Window"));
-        const auto found = loads_->settled([&](folder_scene_rows&) { return loads_->records().over(window); });
-        const budget_room names(loads_->budget(), found.capacity() * sizeof(record_ref));
-        for (const auto& record : found) {
-            kept_.charge(3 * sizeof(surface_incident_record) + record.id.size() + record.anchor.surface_id.size() + 2);
-            over_.push_back({std::string(record.id),
-                             {std::string(record.anchor.surface_id), record.anchor.slot_x, record.anchor.slot_z}});
-        }
-        return over_;
+        stored_over_ = loads_->settled([&](folder_scene_rows&) { return loads_->records().over(window); });
+        kept_.charge(stored_over_.capacity() * sizeof(record_ref));
+        return stored_over_;
     });
 }
 

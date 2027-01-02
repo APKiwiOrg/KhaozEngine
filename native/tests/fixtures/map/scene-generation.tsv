@@ -64,6 +64,7 @@ R	Surface:east/deck	0	0	b0f4e5714324686b96ba053009c5f5e5384c7b83efe401fe08452de5
 R	Surface:west/deck	-1	0	8f634167c8112874dffb2d2ca571a1f7563144af9755cd1aa4808d407549b2ee	-4620693209092194303	-4503599627370496	-4618598629417532907	4611896699645476111	9218868437227405312	4611060091026233619
 O	Prefab:east	Placement:east/roof,Record:east/lower,Record:east/lower-domain,Record:east/upper,Record:east/upper-domain,RoofGroup:east/living,RoofLink:east/main-roof,Storey:east/lower-storey,Storey:east/upper-storey,Surface:east/deck	Prefab:east
 O	Prefab:west	Placement:west/roof,Record:west/lower,Record:west/lower-domain,Record:west/upper,Record:west/upper-domain,RoofGroup:west/living,RoofLink:west/main-roof,Storey:west/lower-storey,Storey:west/upper-storey,Surface:west/deck	Prefab:west
+S	rooms	whole	bytes	22094	Ready	45b41ad35599e8c13b0e1e9ae96f15ae81bde412006ce0600d285da055c00df2	0	25	79	29	21902	-	-	-	146
 S	rooms	tiled	default	0	Ready	e13637cfcd1150145a07a8310bb62e885e088dcdd791dfe6da38a01c14e47524	0	25	79	23051	19926	-	-	-	146
 A	tree
 R	Patch:floor/-1/-1	0	0	df701ff4341e1a45aa9d2322a025aa79ded0dc0de559f212125e81fed687b58a	-4607182417726275583	-4503599627370496	-4706261610602168319	4517110426252607489	9218868437227405312	4616189619128500225

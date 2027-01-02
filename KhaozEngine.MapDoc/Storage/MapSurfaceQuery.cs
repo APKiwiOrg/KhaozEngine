@@ -40,12 +40,26 @@ internal static class MapSurfaceQuery
     static IEnumerable<MapSurfaceRef> SceneDescriptors(IMapSurfaceSource source, MapSurfaceScope scope)
     {
         if (scope.SceneAdmission is null || scope.DiscoverySurfaces is null) return source.Surfaces;
-        return scope.DiscoverySurfaces.Order(StringComparer.Ordinal).Select(id => source switch
+        return scope.DiscoverySurfaces.Order(StringComparer.Ordinal).Select(id => Descriptor(source, id)).OfType<MapSurfaceRef>();
+    }
+
+    static MapSurfaceRef? Descriptor(IMapSurfaceSource source, string id) => source switch
+    {
+        MapStoredSurfaceSource stored => stored.SceneSurface(id),
+        MapDocumentSurfaceSource resident => resident.SceneSurface(id),
+        _ => source.Surfaces.FirstOrDefault(s => s.Id == id),
+    };
+
+    static MapCellRect FindCells(IMapSurfaceSource source, MapSurfaceScope scope, MapExactRect world, MapSurfaceRef surface)
+    {
+        if (MapPaintSearch.TargetId(surface) is { } target)
         {
-            MapStoredSurfaceSource stored => stored.SceneSurface(id),
-            MapDocumentSurfaceSource resident => resident.SceneSurface(id),
-            _ => source.Surfaces.FirstOrDefault(s => s.Id == id),
-        }).OfType<MapSurfaceRef>();
+            if (scope.PaintSearch is { } paintSearch && paintSearch.Cells(surface) is { } posedCells)
+                return posedCells;
+            if (Descriptor(source, target) is { } painted)
+                return MapPaintSearch.Cells(world, surface, painted);
+        }
+        return MapSurfaceRanges.Cells(world, surface.Frame);
     }
 
     static MapPatchFindResult FindCore(IMapSurfaceSource source, MapSurfaceStorageIndex index, MapSurfaceScope scope,
@@ -62,7 +76,7 @@ internal static class MapSurfaceQuery
             budget.BeforeMetadata();
             if ((scope.DiscoverySurfaces is { } ids && !ids.Contains(surface.Id)) || !scope.Roles.Contains(surface.Role)) continue;
             if (reserve is not null) budget.BeforeRange();
-            MapCellRect cells = MapSurfaceRanges.Cells(world, surface.Frame);
+            MapCellRect cells = FindCells(source, scope, world, surface);
             MapSlotRect slots;
             try { slots = MapSurfaceRanges.Slots(cells); }
             catch (OverflowException) when (reserve is not null) { throw new MapExactOverflowException(); }

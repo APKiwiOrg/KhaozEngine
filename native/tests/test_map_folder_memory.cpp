@@ -653,7 +653,7 @@ TEST_CASE("the records that lie over a window without ground charge what they ta
     auto opened = ground.open(scope, {.floors = floors});
     REQUIRE(std::holds_alternative<std::unique_ptr<acquisition_source>>(opened));
     const charge_watch watch(loads->budget());
-    lines_found(std::get<std::unique_ptr<acquisition_source>>(opened)->over(window));
+    lines_found(std::get<std::unique_ptr<acquisition_source>>(opened)->stored_over(window));
     CHECK(watch.uncharged() <= small_change);
 }
 

@@ -15,14 +15,15 @@ std::string_view native_digest(const map_lease& lease) noexcept {
 
 class leased_session final : public acquisition_source {
   public:
-    leased_session(std::unique_ptr<surface_session> session, std::string digest) noexcept
-        : session_(std::move(session)), scope_digest_(std::move(digest)) {}
+    leased_session(std::unique_ptr<surface_session> session, std::string digest,
+                   const paint_window_search* paint) noexcept
+        : session_(std::move(session)), scope_digest_(std::move(digest)), paint_(paint) {}
 
     std::string_view snapshot_id() const noexcept override { return session_->lease().picture().snapshot_id; }
     std::string_view root_sha256() const noexcept override { return native_digest(session_->lease()); }
     acquisition_observation<acquisition_discovery> find() noexcept override {
         const auto before = pages_read();
-        auto found = session_->find();
+        auto found = paint_ != nullptr ? session_->find(*paint_) : session_->find();
         const auto pages = pages_read() - before;
         if (auto* patches = std::get_if<found_patches>(&found))
             return {acquisition_discovery{std::move(*patches), snapshot_id(), scope_digest_}, pages};
@@ -54,6 +55,7 @@ class leased_session final : public acquisition_source {
   private:
     std::unique_ptr<surface_session> session_;
     std::string scope_digest_;
+    const paint_window_search* paint_;
 };
 
 } // namespace
@@ -84,7 +86,7 @@ ground_session leased_ground::open(const space_scope& scope, const ground_option
         if (auto* error = std::get_if<refusal>(&digest))
             return std::move(*error);
         return std::make_unique<leased_session>(std::get<std::unique_ptr<surface_session>>(std::move(opened)),
-                                                std::get<std::string>(std::move(digest)));
+                                                std::get<std::string>(std::move(digest)), options.paint);
     } catch (...) {
         return refusal(refusal_reason::out_of_memory);
     }

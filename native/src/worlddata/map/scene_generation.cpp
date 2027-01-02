@@ -19,9 +19,51 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <iterator>
 #include <limits>
+#include <set>
+#include <utility>
 
 namespace khaoz::worlddata::map {
+
+std::vector<patch_key_view> scene_native_rows::patches_in(std::string_view surface,
+                                                          std::span<const surface_slot_rect> slots) const {
+    std::vector<patch_key_view> keys;
+    const auto found = by_surface.find(surface);
+    if (found == by_surface.end())
+        return keys;
+
+    const auto& rows = found->second;
+    const bool multiple = slots.size() > 1;
+    std::set<patch_key_view, surface_detail::key_less> unique;
+    const auto coordinates = [](const surface_index_entry* entry) {
+        return std::pair{entry->key.slot_z, entry->key.slot_x};
+    };
+    for (const auto& range : slots) {
+        if (!range.valid())
+            continue;
+        auto at = std::ranges::lower_bound(rows, std::pair{range.min_z, range.min_x}, {}, coordinates);
+        while (at != rows.end()) {
+            const auto key = (*at)->key.view();
+            if (key.slot_z >= range.max_z)
+                break;
+            if (range.contains(key.slot_x, key.slot_z)) {
+                if (multiple)
+                    unique.insert(key);
+                else
+                    keys.push_back(key);
+                ++at;
+            } else {
+                const auto z = key.slot_z + (key.slot_x >= range.max_x ? 1 : 0);
+                at = std::ranges::lower_bound(std::next(at), rows.end(), std::pair{z, range.min_x}, {}, coordinates);
+            }
+        }
+    }
+    if (multiple)
+        keys.assign(unique.begin(), unique.end());
+    return keys;
+}
+
 namespace {
 
 using reason = refusal_reason;
@@ -121,6 +163,7 @@ class scene_capture {
                                       output_.foliage_);
         scene_owner_capture owners(picture_.root, owner_lists_of(output_.lease()), output_.assets_,
                                    output_.root_digest_, world, output_.contents_, scan_, foliage, observer_);
+        owners.capture_paint(output_.paint_);
         capture_native(owners, *registry, world, foliage, metadata.entries());
         std::vector<root_tile> tile_hashes;
         if (resident) {
@@ -159,7 +202,8 @@ class scene_capture {
         foliage.finish();
         if (root_.foliage())
             output_.foliage_source_ = scene_value(foliage::foliage_pack_source::open(output_.lease_));
-        output_.spatial_.build(output_.ordered_);
+        output_.paint_.finish(output_, scan_);
+        output_.spatial_.build(output_.ordered_, output_.paint_.bounds());
     }
 
   private:
@@ -198,6 +242,9 @@ class scene_capture {
             for (const auto& record : entry->record_ids)
                 native.records.try_emplace(record, key);
         }
+        for (auto& floor : native.by_surface)
+            std::ranges::sort(floor.second, surface_detail::key_less{},
+                              [](const auto* entry) { return entry->key.view(); });
         for (const auto& surface : picture_.surfaces)
             if (!native.by_surface.contains(surface.ground.id)) {
                 const auto digest = surface.row->semantic_sha256.value_or("");

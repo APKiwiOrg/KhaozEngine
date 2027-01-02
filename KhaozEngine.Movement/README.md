@@ -1009,7 +1009,7 @@ without `SampleWater` is refused there.
 | 1 | All profiles are Legacy with zero Drop allowance | Original supported tuning and Stair recipe |
 | 2 | Contact exists and every Drop allowance is zero | Format 1 plus effective kind, foot fraction, water policy and zero placement offset |
 | 3 | Evidence capture is off and any profile has positive `MaxDropMetres` | Format 2 plus f32 allowance, f32 walk speed, f32 run speed and u8 air momentum per profile. Ordered Stair candidates precede Drop candidates |
-| 4 | `CaptureTerrainDescentEvidence` is true | Format 3 identity plus explicit capture/profile terrain flags, canonical physical evidence and authenticated per-profile ordered workloads. Header flag 1 marks drifted evidence in versioned encoding 5 |
+| 4 | `CaptureTerrainDescentEvidence` is true | Format 3 identity plus explicit capture/profile terrain flags, canonical physical evidence and authenticated per-profile ordered workloads. Header flag 1 marks drifted evidence in versioned encoding 6 |
 
 `PhysicsNavBakeOptions.CaptureTerrainDescentEvidence` and per-profile `AllowTerrainDescents` are non-positional,
 explicit opt-ins, both false by default. An enabled terrain profile requires non-aquatic OrdinaryContact, positive
@@ -1019,6 +1019,14 @@ with the profile flag. Consumers must opt in and rebake after adopting the relea
 Terrain opt-in is additive. Every candidate with sharp topology attempts the unchanged sharp proof first.
 Only a sharp refusal with applicable terrain can attempt the terrain proof. New terrain topology uses the terrain
 proof alone. Every accepted Drop retains its proving route. Policy selection reads that route, never geometry.
+
+An analytic face contributes a strip when its authored XZ triangle and the column overlap by at most that
+face's recorded drift on a column axis or an authored edge normal. The comparison uses exact projections
+against the fixed column. A strip cannot veto a direction during the candidate scan. The steep-band lookup
+still treats the source column as ambiguous when its body-radius neighbourhood reaches two steep components.
+If the represented steep seeds form separate chains, the certificate rebuilds its topology using faces that
+extend beyond their drift in at least one touched column. The source and landing must still take part in that topology. The represented column
+rows and every face on the way remain available for coverage, live comparison and path world records.
 
 Format 4 stores the ordered candidate list as canonical unsigned LEB128 counts and ZigZag LEB128 deltas of flattened
 integer layer/cell endpoints, followed by link-kind bytes. Each profile retains its original layer data and acceptance
@@ -1032,8 +1040,8 @@ regeneration.
 
 The evidence block has two layouts under format 4. Evidence from a capture whose analytic triangles are exact
 keeps the unversioned layout and header flags 0, so its bytes are unchanged. A capture with any drifted analytic
-triangle sets header flag 1. Its block starts with an encoding version byte, currently 5. Encoding 5 is the exact
-layout with four additions. Each face adds its installed owner, leaf and feature address and its audited drift as
+triangle sets header flag 1. Its block starts with an encoding version byte, currently 6. Encoding 6 uses the drifted
+evidence layout. Each face adds its installed owner, leaf and feature address and its audited drift as
 f32, and an analytic face adds
 the three vertex-table indices of its authored triangle in represented vertex order. Each bound raw row adds
 one byte and, when the canonical authored face is another face, that face's key. The name and vertex tables
@@ -1041,11 +1049,12 @@ include the added owners, key sources and authored points under the same sorted 
 requires every authored vertex to be a single-precision triple within the stored drift of its represented vertex,
 bounds references by the represented reference budget below, and rejects unused table rows and unconsumed bytes
 as before. The workload digest also binds the flag, so a versioned block cannot be read as the unversioned
-layout. A flagged file with another encoding version loads as `UnsupportedFormat`, and an engine without
-encoding 5 refuses flag 1 the same way. A drifted bake made before encoding 5 has no accepted terrain links
-and needs a rebake. Enabled profiles require legal Stair/Drop shapes and positive non-aquatic OrdinaryContact Drop
-permission. Their candidates are never regenerated. Loading never replays refused verdicts. Refusals remain
-authenticated bake-time facts.
+layout. An engine identity mismatch returns `EngineChanged` before reading the evidence. With the same engine
+identity, a flagged file with encoding 5 returns `UnsupportedFormat`. Encoding 6 preserves that layout and
+requires a rebake of drifted files so they use the current terrain descent verdicts.
+Navigation squares that were cut from an older bake use their own format and can still be read, but they lack the
+slopes that come back. Cut them again from the new bake. Enabled profiles require legal Stair/Drop shapes and
+positive non-aquatic OrdinaryContact Drop permission. Loading uses stored candidates and verdicts.
 
 Evidence is pooled across enabled profiles and retains only accepted terrain proofs' reads and certificate inputs,
 including whole queried columns, original raw identities and required complete solid groups. Neither sharp proof
@@ -1850,7 +1859,7 @@ selection. Only selected triangles bind to installed feature addresses in this q
 and rows that are not triangles cannot be authored faces of the field, so they never enter an authored fan.
 The raw binding retains the bound represented witness with a separate canonical key, or the proved canonical
 member itself when it is in the witness's exact-height raw fan. Both evidence layouts store the represented face
-ordinal, and encoding 5 also stores the separate canonical key. The dependency subset keeps that canonical face
+ordinal, and encoding 6 also stores the separate canonical key. The dependency subset keeps that canonical face
 when the capture retained it.
 `ContactTerrainProfileEvidence` associates admitted original layer/cell addresses with those raw sources, without
 looking up a layer by resting-height proximity. Missing capability, source identity, ambiguous raw support or

@@ -5,6 +5,7 @@
 #include "folder_scene_rows.hpp"
 #include "scene_foliage_capture.hpp"
 #include "scene_owner_capture.hpp"
+#include "scene_paint.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -29,6 +30,8 @@ struct square_owners {
     std::vector<std::unique_ptr<const root_block>> blocks;
     scene_owners made;
     scene_owner_capture::loose_ends loose;
+    /// The floors that its buildings and objects bring, for the search for paint.
+    scene_paint_catalog paint;
     /// The owners and masks of the square in the layers of map.json. Null for a map without plants.
     std::unique_ptr<foliage::block> plant_rows;
     /// What plants make room for in this square.

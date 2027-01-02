@@ -13,10 +13,29 @@ namespace KhaozEngine.MapDoc.Scene;
 internal sealed class MapSceneWindows(MapSceneData data, bool placed)
 {
     readonly List<MapExactRect> _windows = [];
+    List<int>? _windowsWithoutPaint;
+    List<MapExactRect>? _paintOnlyWindows;
+    bool _mainPaint;
+
+    internal IEnumerable<MapExactRect> PaintRectangles
+    {
+        get
+        {
+            int start = _mainPaint ? 0 : 1;
+            for (int i = start; i < _windows.Count; i++)
+                if (_windowsWithoutPaint is null || _windowsWithoutPaint.BinarySearch(i) < 0)
+                    yield return _windows[i];
+            if (_paintOnlyWindows is { } paintOnly)
+                foreach (var window in paintOnly) yield return window;
+        }
+    }
+
+    internal bool MainIncludesPaint => _mainPaint;
+    internal void OpenForPaint(MapSurfaceScope window) => (_paintOnlyWindows ??= []).Add(window.WorldRectangle());
+
+    /// <summary>True when the main window covers the seat's ground.</summary>
 
     internal IReadOnlyList<MapExactRect> Places => _windows;
-
-    /// <summary>True when the first window holds all of <paramref name="window"/>, which then finds nothing more.</summary>
     internal bool InMain(MapSurfaceScope window) => _windows[0].Contains(window.WorldRectangle());
 
     /// <summary>Takes in a window and gives the box in which the index knows all that it finds, with the rule that tells it from the rest.
@@ -24,6 +43,13 @@ internal sealed class MapSceneWindows(MapSceneData data, bool placed)
     internal (MapBox3 Box, Func<MapSceneResourceKey, bool> Finds) Open(MapSurfaceScope window)
     {
         var rect = window.WorldRectangle();
+        bool paint = window.Roles.Contains(MapSurfaceRole.PaintOverride);
+        if (_windows.Count == 0) _mainPaint = paint;
+        else if (!paint)
+        {
+            MapSceneAdmission.Current?.ReserveBytes(16);
+            (_windowsWithoutPaint ??= []).Add(_windows.Count);
+        }
         _windows.Add(rect);
         var own = Box(0);
         if (placed) return (own, Ground);

@@ -10,6 +10,8 @@
 
 namespace khaoz::worlddata::map {
 
+struct paint_window_search;
+
 struct ground_options {
     /// The floors to search, each of them out of this ground and in the order of their names.
     std::span<const map_surface* const> floors;
@@ -20,6 +22,9 @@ struct ground_options {
     surface_payload_observer payloads{};
     /// Whether this is a search around one patch and no window. Then nobody asks which records lie over its scope.
     bool around_patch = false;
+    /// Where the window and the floors stand in the world. It outlives the session. Null when the scope is in metres of
+    /// the world and no floor is moved.
+    const paint_window_search* paint = nullptr;
 };
 
 using ground_session = std::variant<std::unique_ptr<acquisition_source>, refusal>;

@@ -97,6 +97,18 @@ public class TerrainEvidenceCodecTests
     }
 
     [Fact]
+    public void DriftedEvidenceFromBeforeTheStripRuleRequiresRebaking()
+    {
+        var (evidence, columns) = Fixture(drift: 1f / 1024);
+        byte[] bytes = TerrainEvidenceWriter.Encode(evidence, columns);
+        Assert.Equal(evidence.ReferenceCount, TerrainEvidenceDecoder.Decode(bytes, evidence.Options, columns, versioned: true).ReferenceCount);
+
+        bytes[0] = 5;
+        Assert.Throws<TerrainEvidenceEncodingException>(() =>
+            TerrainEvidenceDecoder.Decode(bytes, evidence.Options, columns, versioned: true));
+    }
+
+    [Fact]
     [Trait("Issue", "2114")]
     public void AValidDriftedReferenceBatchIsChargedBeforeItsColumnCanAllocate()
     {

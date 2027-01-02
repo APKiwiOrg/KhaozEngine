@@ -52,6 +52,19 @@ internal static class WindowGroundFixtures
         return set;
     }
 
+    /// <summary>A room with one cell of about a metre over a floor of the smallest cells. The cells under the room lie in more patches than a window reads.</summary>
+    internal static MapSurfaceSet SmallestCells()
+    {
+        var set = new MapSurfaceSet();
+        MapPatchKey ceiling = new("ceiling", 0, 0);
+        set.Refs.Add(Surface(ceiling.SurfaceId, MapSurfaceRole.Ceiling) with { Frame = Frame with { CellUnitMetres = new(int.MaxValue, int.MaxValue - 1) } });
+        set.Refs.Add(Surface("floor", MapSurfaceRole.SupportFloor) with { Frame = Frame with { CellUnitMetres = new(1, int.MaxValue) } });
+        Add(set, new("floor", 0, 0), 0, 0);
+        Add(set, ceiling, 0, 300).Records.AddRange([Space("room"), new MapSpaceFootprint("room-cells", new("room", ceiling), ceiling, [5],
+            new(MapBoundKind.SupportFloor, "floor", null), new(MapBoundKind.Ceiling, ceiling.SurfaceId, null))]);
+        return set;
+    }
+
     /// <summary>The rows of all cases in one map, or one of the rows alone.</summary>
     internal static MapDocument Document(MapSurfaceSet? row = null) => new()
     {

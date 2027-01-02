@@ -123,22 +123,31 @@ window_expansion::window_expansion(acquisition_facts& facts, const acquisition_r
 }
 
 void window_expansion::run() {
-    if (!ground_alone_) {
-        // What follows asks the source again, so the names are kept first.
-        std::vector<record_ref> over;
-        for (const auto& record : reader_.over(rectangle_))
-            if (const record_ref named{record.id, record.anchor.view()}; !facts_.has_record(named))
-                over.push_back(facts_.reference(named));
-        for (const auto& reference : over)
-            take_over(reference);
-    }
-    std::optional<std::pair<std::size_t, std::size_t>> bounded;
+    if (ground_alone_)
+        return finish();
+    // What follows asks the source again, so the names are kept first.
+    std::vector<record_ref> over;
+    for (const auto& record : reader_.over(rectangle_))
+        if (const record_ref named{record.id, record.anchor.view()}; !facts_.has_record(named))
+            over.push_back(facts_.reference(named));
+    for (const auto& named : over)
+        take_over(named);
+    finish();
+    // All ground under the window is found by now. So a floor that only the records below name has none there, and
+    // nobody asks for it.
+    facts_.stop_searching_floors();
+    for (const auto& named : reader_.stored_over(rectangle_))
+        take_over(named);
+    finish();
+}
+
+void window_expansion::finish() {
     while (true) {
         if (!pending_.empty()) {
             next_record();
-        } else if (bounded != std::pair(footprints_, facts_.captured_surfaces().size())) {
+        } else if (bounded_ != std::pair(footprints_, facts_.captured_surfaces().size())) {
             const auto bounds = reader_.bounds(read_for_carriers_);
-            bounded.emplace(footprints_, facts_.captured_surfaces().size());
+            bounded_.emplace(footprints_, facts_.captured_surfaces().size());
             for (const auto key : bounds)
                 read_bound(key);
         } else if (!heights_.empty()) {
@@ -151,9 +160,21 @@ void window_expansion::run() {
     }
 }
 
-void window_expansion::take_over(record_ref reference) {
-    if (facts_.has_record(reference) || scheduled_.contains(reference))
+void window_expansion::found(patch_key_view key) {
+    const auto* surface = facts_.surface(key.surface_id);
+    const auto* read = facts_.read_at(key);
+    if (surface && surface->ground.role == static_cast<std::uint8_t>(surface_role::paint_override) && read &&
+        read->patch && !reader_.meets(*read->patch)) {
+        facts_.set_aside(key, true);
         return;
+    }
+    whole(key, 0);
+}
+
+void window_expansion::take_over(record_ref named) {
+    if (facts_.has_record(named) || scheduled_.contains(named))
+        return;
+    const auto reference = facts_.reference(named);
     // A window wider than its scene can lie over a record that the scene knows nothing of.
     if (!window_.holds(reference)) {
         facts_.unavailable(reference.id, reference.anchor, surface_patch_status::unloaded);
@@ -182,7 +203,7 @@ void window_expansion::next_record() {
     }
     if (read->patch && (fresh || read->aside)) {
         if (reader_.meets(*read->patch))
-            whole(reference.anchor, depth);
+            whole(reference.anchor, 0);
         else if (fresh)
             beside(reference.anchor, depth);
     }

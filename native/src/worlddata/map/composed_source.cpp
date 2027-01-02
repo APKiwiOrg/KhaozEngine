@@ -1,5 +1,7 @@
 #include "composed_source.hpp"
+
 #include "lattice_answer.hpp"
+#include "paint_window_search.hpp"
 
 #include "answer_errors.hpp"
 #include "normal_form.hpp"
@@ -90,7 +92,14 @@ class composed_session final : public acquisition_source {
         : data_(std::move(data)), limits_(scope.limits),
           budget_(options.shared_budget ? options.shared_budget
                                         : std::make_shared<surface_page_budget>(limits_.page_reads)),
-          scope_digest_(std::move(digest)) {
+          scope_digest_(std::move(digest)),
+          paint_{paint_world_, data_.get(),
+                 [](const void* context, std::string_view id) noexcept -> std::optional<space_pose> {
+                     const auto& owners = static_cast<const composed_source_data*>(context)->owners;
+                     const auto at = owners.find(id);
+                     return at == owners.end() ? std::nullopt : at->second.pose;
+                 }} {
+        require(scope_rectangle(scope, paint_world_));
         const std::set<std::string_view, ordinal_less> selected =
             options.discovery_surfaces ? std::set<std::string_view, ordinal_less>(options.discovery_surfaces->begin(),
                                                                                   options.discovery_surfaces->end())
@@ -103,8 +112,12 @@ class composed_session final : public acquisition_source {
                 if (!options.discovery_surfaces || selected.contains(floor->ground.id))
                     floors.push_back(floor);
             const auto& ground = *data_->ground;
-            auto result =
-                ground.open(local, {floors, data_->whole, budget_, options.scene_admission, options.payloads});
+            auto result = ground.open(local, {.floors = floors,
+                                              .charge_skipped = data_->whole,
+                                              .shared_budget = budget_,
+                                              .scene_admission = options.scene_admission,
+                                              .payloads = options.payloads,
+                                              .paint = &paint_});
             if (const auto* error = std::get_if<refusal>(&result))
                 reject(*error);
             auto part = std::move(*std::get_if<std::unique_ptr<acquisition_source>>(&result));
@@ -137,6 +150,7 @@ class composed_session final : public acquisition_source {
     lattice_result<std::optional<std::span<const surface_incident_record>>>
     incidents(patch_key_view key) noexcept override;
     lattice_result<std::span<const surface_incident_record>> over(const membership_rect& window) noexcept override;
+    lattice_result<std::span<const record_ref>> stored_over(const membership_rect& window) noexcept override;
     lattice_result<bool> meets(const surface_patch& patch) noexcept override;
 
   private:
@@ -148,10 +162,13 @@ class composed_session final : public acquisition_source {
     space_query_limits limits_;
     std::shared_ptr<surface_page_budget> budget_;
     std::string scope_digest_;
+    membership_rect paint_world_{};
+    /// Where the floors of the window stand in the world, for a search that looks for paint by the painted floor.
+    paint_window_search paint_;
     std::vector<std::unique_ptr<acquisition_source>> native_;
     std::unique_ptr<acquisition_source> generated_;
     acquisition_reservations reserved_;
-    std::vector<surface_incident_record> over_;
+    std::vector<record_ref> stored_over_;
     std::int32_t pages_ = 0;
 };
 
@@ -255,22 +272,17 @@ composed_session::incidents(patch_key_view key) noexcept {
     return std::optional<std::span<const surface_incident_record>>{};
 }
 
-// The window is the one of the world, and the session of each place has metres of its own. So the ground itself
-// answers.
 lattice_result<std::span<const surface_incident_record>>
 composed_session::over(const membership_rect& window) noexcept {
-    using rows = std::span<const surface_incident_record>;
-    return guarded_compose<rows>([&]() -> rows {
-        const auto built = generated_ ? lattice_value(generated_->over(window)) : rows();
-        const auto stored = lattice_value(data_->ground->over(window));
-        if (stored.empty())
-            return built;
-        over_.assign(built.begin(), built.end());
-        over_.reserve(built.size() + stored.size());
-        for (const auto& record : stored)
-            over_.push_back({std::string(record.id),
-                             {std::string(record.anchor.surface_id), record.anchor.slot_x, record.anchor.slot_z}});
-        return over_;
+    return generated_ ? generated_->over(window) : std::span<const surface_incident_record>{};
+}
+
+// The window is the one of the world, and the session of each place has metres of its own. So the ground itself
+// answers.
+lattice_result<std::span<const record_ref>> composed_session::stored_over(const membership_rect& window) noexcept {
+    return guarded_compose<std::span<const record_ref>>([&] {
+        stored_over_ = lattice_value(data_->ground->over(window));
+        return std::span<const record_ref>(stored_over_);
     });
 }
 

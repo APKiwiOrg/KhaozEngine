@@ -187,13 +187,15 @@ TEST_CASE("a window of a map folder takes the same buildings and objects as one 
                      << counts.otherwise[box_cause::floor_without_cells] << " by a floor without cells, "
                      << counts.by_place << " with a patch more because of a moved floor, " << counts.for_lines
                      << " patches that only format 9 reads for the line of a wall, " << counts.read_along
-                     << " that another search of the folder reads, " << counts.over_no_ground
+                     << " that another search of the folder reads, " << counts.met_there
+                     << " that the search around a moved floor meets, " << counts.over_no_ground
                      << " records over no ground, and " << counts.held_text());
     }
     all.require_every_kind();
     CHECK(all.unseen_walls == 0);
     CHECK(all.passed_walls == 0);
     CHECK(all.read_along == 0);
+    CHECK(all.met_there == 0);
     CHECK(all.over_no_ground == 0);
     CHECK(all.otherwise[box_cause::hanging_light] > 0);
     CHECK(all.otherwise[box_cause::far_points] > 0);

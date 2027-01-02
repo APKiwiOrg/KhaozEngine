@@ -569,8 +569,10 @@ The gate removes the cache and CMake's own files itself, because `cmake --fresh`
 with them. Ninja then compiles only what changed.
 
 The gate looks up and captures answers inside SDL's project directory. The key includes the variables and cache
-SDL sees there, its vendor inputs, the selected tools, the SDK, and the probe environment. A variable whose name is
-all lowercase counts only when SDL's own files mention it, so a new list in one of our listings keeps the answers. The gate runs the checks
+SDL sees there, its vendor inputs, the selected tools, the SDK, the build of macOS and `SOURCE_DATE_EPOCH`. A variable whose name is
+all lowercase counts only when SDL's own files mention it, so a new list in one of our listings keeps the answers.
+The configure runs in a language of its own, because agents start with different ones. A tool counts by its path, file
+number, size and times but not by its volume, which macOS numbers anew at each start. The gate runs the checks
 directly for a custom toolchain, user preset, probe search path, visible probe library target, or project-supplied
 SDL hook. Sharing requires `SDL_HIDAPI_LIBUSB=OFF`. The store trusts that no listing replaces CMake's own check
 commands, the gate refuses first-party functions and macros outside the `khaoz_` namespace and the two existing GPU
@@ -704,6 +706,16 @@ source that something moved, renamed or put back since its last build. A CI envi
 
 `--skip gpu,lint` leaves out groups of steps. With `build-slot` on `PATH` the parts run side by side as one job, and a
 run with test suites waits for any other full suite on the machine.
+
+A native build gives its slot back after 150 seconds. It is cold when Ninja then has 400 or more steps left, which took
+ten more minutes or longer in the recorded builds. A cold build goes on to its end in a heavy place as
+`native-build cold`, so it does not queue again for every slice. Every other build is warm. It goes on in ordinary
+slices and never takes a heavy place, unless four of them were not enough. A slice that CMake's configure used up does
+not make a build cold.
+
+While Ninja runs, an edit of a file below `native/` or a new commit ends the build within half a minute, since the run
+could not pass any more. The next run keeps the objects that are done. The build of a local host library goes on after
+a new commit, because it belongs to its files alone.
 
 The non-packable `KhaozEngine.Physics.AotProbe` and `KhaozEngine.Server.AotProbe`
 projects and the native package smoke share a
@@ -849,13 +861,14 @@ index in pre-commit and the working tree with `--tree` in CI. It checks the 16 K
 under `docs/` reachable within two links from the root instructions. Add living references to
 [the docs index](INDEX.md).
 
-Run by hand, the checks of the managed renderer tests and of the Mac tests see tracked files only, so add a new file with
-`git add -N` first. The native gate needs no such step. The dash, prose, file size, scratch and home-path checks judge a tracked
-file by its content in the index, or by its working copy when `git diff` lists it, because opening every file takes
-minutes on a machine that scans each open. They skip an untracked file until it is added.
+Run by hand, the checks of the managed renderer tests, of the required test names and of the Mac tests see tracked files
+only, so add a new file with `git add -N` first. The native gate needs no such step. The dash, prose, file size, scratch,
+home-path and floating point control checks judge a tracked file by its content in the index, or by its working copy when
+it differs, because opening every file or folder takes minutes on a machine that scans each open. They skip an untracked
+file until it is added.
 `scripts/check-doc-versions.sh` reads projects from disk, so an untracked project already needs its documentation. A
-file marked `assume-unchanged` or `skip-worktree` is judged by the index alone, and a file behind a clean filter such
-as Git LFS by the pointer the index holds.
+file marked `assume-unchanged` or `skip-worktree` is judged by the index alone, except in the floating point control
+check, and a file behind a clean filter such as Git LFS by the pointer the index holds.
 Run their tests with `sh scripts/tests/tree-guards.test.sh` and `sh scripts/tests/check-doc-versions.test.sh`. The
 pre-commit hook runs the staged checks and scans the index with gitleaks so a credential can be caught before it
 enters Git history. Install gitleaks on macOS with `brew install gitleaks`. The hook refuses commits

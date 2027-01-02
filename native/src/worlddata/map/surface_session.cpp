@@ -3,7 +3,9 @@
 #include "scene_acquisition_admission.hpp"
 
 #include "answer_errors.hpp"
+#include "paint_window_search.hpp"
 #include "refusal_error.hpp"
+#include "root_surfaces.hpp"
 #include "surface_ranges.hpp"
 #include "surface_scope.hpp"
 
@@ -122,10 +124,14 @@ patch_answer surface_session::payload(const candidate& found) {
 }
 
 void surface_session::find_on(const map_surface& surface, const membership_rect& world, candidates& found,
-                              found_patches& result) {
+                              found_patches& result, const paint_window_search* paint) {
     const auto id = surface.ground.id;
     surface_slot_rect cells{};
-    require(window_cells(world, surface.ground.frame, cells));
+    const auto painted = painted_floor(surface.row);
+    if (const auto* target = painted ? lease().surface(*painted) : nullptr)
+        cells = session_paint_cells(surface.ground, target->ground, world, paint);
+    else
+        require(window_cells(world, surface.ground.frame, cells));
     const auto slots = slots_of(cells);
     free_slots empty(slots, budget());
     const auto missing = [&](surface_slot_rect covers, surface_patch_status status) {
@@ -172,13 +178,14 @@ void surface_session::find_on(const map_surface& surface, const membership_rect&
         result.known_empty.push_back({std::string(id), range});
 }
 
-void surface_session::find_owned(const membership_rect& world, candidates& found, found_patches& result) {
+void surface_session::find_owned(const membership_rect& world, candidates& found, found_patches& result,
+                                 const paint_window_search* paint) {
     const auto& rows = lease().picture().surfaces;
     const auto accept = [&](const map_surface& surface) {
         if (std::ranges::find(roles_, static_cast<surface_role>(surface.ground.role)) == roles_.end())
             return;
         require(budget().before_range());
-        find_on(surface, world, found, result);
+        find_on(surface, world, found, result, paint);
     };
     if (discovery_rows_) {
         std::size_t next = 0;
@@ -197,14 +204,18 @@ void surface_session::find_owned(const membership_rect& world, candidates& found
     }
 }
 
-lattice_result<found_patches> surface_session::find() noexcept {
+lattice_result<found_patches> surface_session::find() noexcept { return find(nullptr); }
+
+lattice_result<found_patches> surface_session::find(const paint_window_search& paint) noexcept { return find(&paint); }
+
+lattice_result<found_patches> surface_session::find(const paint_window_search* paint) noexcept {
     return guarded<found_patches>([&]() -> found_patches {
         found_patches result;
         try {
             membership_rect world;
             require(scope_rectangle(scope_, world));
             candidates found;
-            find_owned(world, found, result);
+            find_owned(world, found, result, paint);
             for (const auto& [key, entry] : found) {
                 reserve(key);
                 auto read = payload(entry);

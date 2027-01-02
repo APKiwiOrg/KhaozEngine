@@ -46,7 +46,8 @@ public sealed class MapRoomRowSceneTests
         int alone = Patches(3, RowLead.None);
         Assert.Equal(levels.Select(rooms => alone + rooms - 3), levels.Select(rooms => Patches(rooms, RowLead.Parents)));
         var deeper = Acquire(10, toTheWest: true, RowLead.Parents, posed: false);
-        Assert.Equal((MapSceneStatus.CapacityExceeded, "MaxRecordDepth", 8L), (deeper.Status, deeper.Capacity!.LimitName, deeper.Capacity.Allowance));
+        Assert.Equal(MapSceneStatus.CapacityExceeded, deeper.Status);
+        Assert.Equal(new MapSceneCapacity("MaxRecordDepth", 9, 8), deeper.Capacity);
 
         static int Patches(int rooms, RowLead lead) => Acquire(rooms, toTheWest: true, lead, posed: false).Scene!.SurfaceView.Witness.Present.Count;
     }

@@ -304,17 +304,20 @@ missing, and no other window does. Neither the index nor the list of a building 
 its patch is read for another record. The format does not say where stairs run that name no owner, so a map does not
 find such a link between its portals. Stairs whose only owner is a ring come like the ring itself when their patch is
 read for another reason. The list of a placed building always finds them. A chain's `SourcePatch` and an opening's
-`Patch` are read for their heights alone. So a window does not grow along a row of connected ground, or of rooms, walls
-and stairs that follow each other. Only parents lead on, one patch for each level of spaces inside each other, up to
-`MaxRecordDepth`.
+`Patch` are read for their heights alone. Reading those heights does not extend the window along connected ground,
+rooms, walls or stairs. Reading an unread record anchor still checks `MaxRecordDepth`. When a record reference
+brings a patch into the window, its records start at depth zero. The queue follows depth order, so starting at zero
+also brings those records forward. Parents outside the window continue at the incoming depth, one patch for each
+level of spaces inside each other.
 
 The payload of a patch that was read for a record is whole. Whoever serves the patch decides what counts toward
 `MaxWindowRecords`: the source of the placed buildings counts all stored records of a patch when it is first read, and
 ground of the map itself counts none, also when it has a pose. The records that the window does not hold are not in
 `Witness.Records`, and `TryRecord` answers `Unloaded` for them. `NativeMapTerrain.Prepare` uses the paint of the patch
 at a common edge and draws none of its ground. The same goes for the neighbours that the window did not read and only
-the scene holds for that fade. `MapTerrainPhysics.Compile` makes no ground there. A wall strip that the window holds is
-drawn and solid, also where the ground beside it is neither.
+the scene holds for that fade. A paint patch found only by the wider paint search gives paint without adding
+its own records or searching for incident records. `MapTerrainPhysics.Compile` makes no ground there. A wall strip
+that the window holds is drawn and solid, also where the ground beside it is neither.
 
 A scene opens more windows than its own: one of two metres to each side around every object and marker that takes its
 height from the ground, and those of its plants. Before it resolves anything it reads whole what any of them finds, on
@@ -323,7 +326,9 @@ can reach (`MapComposedSurfaceSource.Reach`), and tells it by the rule of the se
 patches by their slots alone and may not meet their ground: on each moved support floor that it knows, and on the floor
 and the ceiling of each footprint under it. Where one of these surfaces is moved, or where the footprint belongs to a
 placed building and ends at ground of the map, `MapSceneSlots` asks for the same slots before, and the scene reads the
-patches in them that it does not have yet. A footprint of the map never ends at ground of a building, because such a
+patches in them that it does not have yet. Each slot search seeks the requested ranges for its floor and reads the
+hits in slot Z then slot X order. The bound read uses existing empty coverage when the surface index has already
+covered the slot. A footprint of the map never ends at ground of a building, because such a
 map is refused when it is saved and when it is loaded. A window that finds a patch which the scene did not read whole
 is incomplete with `Unloaded` and takes nothing from that patch. A window over painted buildings asks for cells and
 heights alone, so what lies between two of them names nothing. A scene and its plants are resolved from the records
@@ -584,6 +589,8 @@ Column carving indexes cuts by ancestry, uses the outermost alias for each owner
 reuses the storage for each occupied target's combined cuts. Refusals still occur in the query's visit order.
 
 **Exact representability.** A reduced value that does not fit a `MapExactValue` is not representable.
+The cell under a place and the cells of a window need only their whole numbers to fit, and not the fraction of
+the cell. So a floor whose cell size has many digits opens, also where the place divided by that size is too long.
 Queries and acquisition return `NotRepresentable`. Surface compilation reports `GeometryNotRepresentable`
 with its `Patch`, `SurfaceId` and `Operation` when known. It is never `CapacityExceeded` and never rounded,
 snapped or toleranced. The developer message retains its representability explanation without claiming a
@@ -2064,6 +2071,7 @@ macOS do, Windows has no equivalent primitive and orders metadata through the NT
 their index entries, so the document knows they exist and a later `SaveTiled` back to the SAME directory
 carries them through untouched. Surface reads map the window's world rectangle into each rational lattice,
 expand it by one cell, and load intersecting patches through covering directory and index pages.
+For standalone paint the search covers at least one cell of the painted floor and at least 0.3125 m in world space along its grid. Paint without its own transform is searched at the painted floor's pose.
 `MapTileIndex.IsPartial` is the unified partial flag. It includes unloaded tiles and unloaded surface pages
 and patches. `HasUnloadedTiles` retains the tile-only meaning.
 
@@ -3105,6 +3113,16 @@ whole world. Scope defaults admit 4096 selected resources, 256 patch scopes, 262
 faces and 67,108,864 prepared bytes before work. Point-query limits remain 256 patches, 4096 faces,
 64 intersections, 128 page reads, 64 record reads and depth 8. Explicit `MapQueryLimits` propagate through
 nested native acquisition, dependency closure and retained foliage, water, cluster and membership scopes.
+
+Scene windows use the spatial index to find nearby standalone and generated paint. Capture widens each paint patch's
+world box by the reach of its target floor. A turned search also widens the query for its two enclosing rectangles.
+The wider index envelopes can increase `IndexNodesVisited`, as recorded in the village and yard traces.
+The exact test uses at least one target cell and covers 0.3125 m after scaling. It supplements paint for held floors.
+Selected generated paint uses geometry from the original prefab or instance override. A model support resource can
+supply the target floor. The pass adds paint geometry for the windows that request it, including seats
+for objects, markers and plants. A seat can request paint inside a main window scoped to floors. A contained seat shares
+the main window's ground-slot search. The generated floor catalogue counts against the capture limit while it is
+built. Only entries used by paint remain charged after capture.
 
 The prepared-byte allowance bounds live workspace, unique retained inventory and applicable borrowed inputs.
 It models owned storage, not cumulative allocation, CLR heap or RSS. Temporaries end at their last consumer.

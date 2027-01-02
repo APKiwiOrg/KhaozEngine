@@ -202,6 +202,7 @@
     <None Include="../native/tests/fixtures/map/terrain-window.tsv" Link="Fixtures/map/terrain-window.tsv" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/maps/**/*" Link="Fixtures/map/maps/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/plant-chunk-summary.tsv" Link="Fixtures/map/plant-chunk-summary.tsv" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../native/tests/fixtures/map/paint-search/fine-paint-fade.json;../native/tests/fixtures/map/paint-search/paint-on-moved-floor.json;../native/tests/fixtures/map/paint-search/moved-paint-windows.tsv" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/placement-cell-*.tsv" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/placement-cell-roof-*.json" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/placement-cell-union/**/*" Link="Fixtures/map/placement-cell-union/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

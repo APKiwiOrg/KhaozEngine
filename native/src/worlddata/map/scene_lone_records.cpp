@@ -43,8 +43,8 @@ class listed_window final : public acquisition_window {
 class listed_source final : public acquisition_source {
   public:
     listed_source(std::unique_ptr<acquisition_source> ground, const scene_native_ground& scene,
-                  std::vector<surface_incident_record> records, std::string digest) noexcept
-        : ground_(std::move(ground)), scene_(scene), records_(std::move(records)), scope_digest_(std::move(digest)) {}
+                  std::span<const record_ref> records, std::string digest) noexcept
+        : ground_(std::move(ground)), scene_(scene), records_(records), scope_digest_(std::move(digest)) {}
 
     std::string_view snapshot_id() const noexcept override { return ground_->snapshot_id(); }
     std::string_view root_sha256() const noexcept override { return ground_->root_sha256(); }
@@ -72,8 +72,8 @@ class listed_source final : public acquisition_source {
     incidents(patch_key_view) noexcept override {
         return std::optional(std::span<const surface_incident_record>{});
     }
-    lattice_result<std::span<const surface_incident_record>> over(const membership_rect&) noexcept override {
-        return std::span<const surface_incident_record>(records_);
+    lattice_result<std::span<const record_ref>> stored_over(const membership_rect&) noexcept override {
+        return records_;
     }
     lattice_result<bool> meets(const surface_patch&) noexcept override { return false; }
     const acquisition_reservations& reserved() const noexcept override { return ground_->reserved(); }
@@ -83,7 +83,7 @@ class listed_source final : public acquisition_source {
   private:
     std::unique_ptr<acquisition_source> ground_;
     const scene_native_ground& scene_;
-    std::vector<surface_incident_record> records_;
+    std::span<const record_ref> records_;
     std::string scope_digest_;
 };
 
@@ -102,12 +102,7 @@ std::optional<scoped_acquisition_result> scene_lone_records::next(const holds& h
         if (read_.empty())
             continue;
         if (workspace)
-            workspace->reserve((sizeof(record_ref) + 2 * sizeof(surface_incident_record)) * read_.size());
-        std::vector<surface_incident_record> names;
-        names.reserve(read_.size());
-        for (const auto& record : read_)
-            names.push_back({std::string(record.id),
-                             {std::string(record.anchor.surface_id), record.anchor.slot_x, record.anchor.slot_z}});
+            workspace->reserve(sizeof(record_ref) * read_.size());
         std::ranges::sort(read_, before);
         const auto scope = scope_around(window, limits_);
         auto digest = scope_digest(scope);
@@ -116,8 +111,8 @@ std::optional<scoped_acquisition_result> scene_lone_records::next(const holds& h
         auto opened = ground_->open(scope, {.floors = {}, .scene_admission = shared});
         if (auto* error = std::get_if<refusal>(&opened))
             return std::move(*error);
-        listed_source source(std::get<std::unique_ptr<acquisition_source>>(std::move(opened)), *scene_,
-                             std::move(names), std::get<std::string>(std::move(digest)));
+        listed_source source(std::get<std::unique_ptr<acquisition_source>>(std::move(opened)), *scene_, read_,
+                             std::get<std::string>(std::move(digest)));
         return scoped_acquisition::acquire_window(
             source, {.scope = scope, .scene_workspace = workspace, .pinned_text = ground_}, listed_window(read_));
     }

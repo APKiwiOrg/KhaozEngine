@@ -191,6 +191,9 @@ class passing_session : public acquisition_source {
     lattice_result<std::span<const surface_incident_record>> over(const membership_rect& window) noexcept override {
         return inner_->over(window);
     }
+    lattice_result<std::span<const record_ref>> stored_over(const membership_rect& window) noexcept override {
+        return inner_->stored_over(window);
+    }
     lattice_result<bool> meets(const surface_patch& patch) noexcept override { return inner_->meets(patch); }
     const acquisition_reservations& reserved() const noexcept override { return inner_->reserved(); }
     std::int32_t pages_read() const noexcept override { return inner_->pages_read(); }
@@ -333,6 +336,9 @@ class scene_on_ground : public scene_source {
     std::vector<scene_dependency_key> found_by(const scene_ground_search& window, std::size_t maximum,
                                                std::uint64_t& visits) const override {
         return scene_->found_by(window, maximum, visits);
+    }
+    std::vector<scene_painter> painters_near(const membership_rect& window) const override {
+        return scene_->painters_near(window);
     }
     std::span<const prefab_reference* const> roofs_of(scene_dependency_key key) const override {
         return scene_->roofs_of(key);

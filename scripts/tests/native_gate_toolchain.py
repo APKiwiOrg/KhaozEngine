@@ -69,6 +69,8 @@ def cmake():
 def configure(native, folder):
     if "KE_NATIVE_COCOA_WARP_TESTS" in os.environ:
         fail("this configure would register a test that takes the focus of the desktop")
+    if "NINJA_STATUS" in os.environ:
+        fail("the gate could not read what Ninja has left")
     cache = folder / "CMakeCache.txt"
     folder.mkdir(parents=True, exist_ok=True)
     if "--fresh" in ARGUMENTS:

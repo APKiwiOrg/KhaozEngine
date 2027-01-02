@@ -6,6 +6,7 @@
 #include "scene_capture_checks.hpp"
 #include "scene_dependency_store.hpp"
 #include "scene_effective_input.hpp"
+#include "scene_paint.hpp"
 #include "scene_preparation_inventory.hpp"
 #include "scene_surface_admission.hpp"
 
@@ -247,13 +248,17 @@ class acquisition {
         }
         auto merged = scene_value(merge_scene_owners(generation_, demand.owners));
         auto native = acquire_native(demand, request.has_value(), work_of(input_work));
-        const auto input_payload_bytes = native.retained_payload_bytes;
         scene_surface_admission admission(result_.work.patch_scopes, limits_.patch_scopes, limits_.paint_targets,
                                           shared_);
         check_paint_targets(native, admission);
+        auto paint = find_scene_paint(generation_, demand, scope_, native, admission, work_of(input_work));
+        if (paint.opened_native)
+            ++result_.work.native_queries;
+        const auto has_paint = !paint.empty();
+        const auto input_payload_bytes = native.retained_payload_bytes + paint.retained_payload_bytes;
         auto input = make_scene_effective_input(generation_, std::move(merged), std::move(native),
-                                                demand.native_surfaces, !request);
-        const auto reusable = dependencies_ && !request && demand.foliage_selection.empty();
+                                                demand.native_surfaces, !request, std::move(paint));
+        const auto reusable = dependencies_ && !request && demand.foliage_selection.empty() && !has_paint;
         if (dependencies_ && !reusable)
             dependencies_->break_resolution_run();
         const auto same = reusable && dependencies_->same_resolution(demand.owners, demand.native_surfaces,

@@ -305,6 +305,7 @@ internal static class MapSceneMetadataReader
 
 internal sealed class MapSceneScan(MapSceneLimits limits)
 {
+    long _workingBytes;
     internal MapSceneLimits Limits => limits;
     internal long TileReads, MetadataRows, Memberships, ScannedBytes, RetainedBytes, RoofNameBytes;
     internal void Scan(long bytes)
@@ -314,8 +315,15 @@ internal sealed class MapSceneScan(MapSceneLimits limits)
     }
     internal void Scratch(long bytes)
     {
-        if (DemandDiagnostics.Check(this, "MapSceneMetadataReader.MaxMetadataBytes.4", "MaxMetadataBytes", RetainedBytes, bytes, limits.MaxMetadataBytes, bytes < 0 || bytes > limits.MaxMetadataBytes - RetainedBytes, CapacityDemandLifetime.Transient, allowanceSource: limits)) throw new MapSceneCapacityException(nameof(MapSceneLimits.MaxMetadataBytes), (decimal)RetainedBytes + bytes, limits.MaxMetadataBytes);
+        long current = checked(RetainedBytes + _workingBytes);
+        if (DemandDiagnostics.Check(this, "MapSceneMetadataReader.MaxMetadataBytes.4", "MaxMetadataBytes", current, bytes, limits.MaxMetadataBytes, bytes < 0 || bytes > limits.MaxMetadataBytes - current, CapacityDemandLifetime.Transient, allowanceSource: limits)) throw new MapSceneCapacityException(nameof(MapSceneLimits.MaxMetadataBytes), (decimal)current + bytes, limits.MaxMetadataBytes);
     }
+    internal void ReserveWorkingBytes(long bytes)
+    {
+        Scratch(bytes);
+        _workingBytes = checked(_workingBytes + bytes);
+    }
+    internal void ReleaseWorkingBytes(long bytes) => _workingBytes -= bytes;
     internal void RetainBytes(long bytes)
     {
         Scratch(bytes);

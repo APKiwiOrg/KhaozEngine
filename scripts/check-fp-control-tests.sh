@@ -25,7 +25,8 @@
 # is not honoured, which only widens. The literal part of a path is compared as written: a percent escape, a
 # recursive wildcard that spans no folder and a different letter case are not resolved, so a link that reaches a file
 # only through one of those can pass. Markdown files are not read, as MSBuild never imports documentation. Machine
-# code a test writes and runs itself is not recognised.
+# code a test writes and runs itself is not recognised. --tree judges what git add -u would store, so it does not read a
+# submodule, a file behind a folder that became a link, or the text from before an attribute or a filter changed it.
 # Exit 0 clean, 1 on a violation, 2 on bad usage or a git error.
 set -eu
 
@@ -39,7 +40,8 @@ top=$(git rev-parse --show-toplevel 2>/dev/null) || {
   exit 2
 }
 cd "$top"
-g() { git -c core.quotePath=false "$@"; }
+# The user's settings must not let Git take a changed file for an unchanged one.
+g() { git -c core.quotePath=false -c core.fsmonitor=false -c core.trustctime=true -c core.checkStat=default "$@"; }
 
 # The native calls that write a rounding, flush or trap control. Left out because they only reset to the default or
 # only touch status flags: _fpreset, feclearexcept, fesetexceptflag, feraiseexcept, fesetexcept, fpsetsticky.
@@ -61,34 +63,74 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 fail=0
 violation() { echo "check-fp-control-tests: $1" >&2; fail=1; }
+fatal() { echo "check-fp-control-tests: $1" >&2; exit 2; }
+tab=$(printf '\t')
+# Everything is read from Git's own store, because opening every file takes a minute on a machine that scans each open.
+# For --tree a private index takes up what the work tree changed.
 if [ "$mode" = --tree ]; then
-  grep_() { g grep "$@"; }
-  read_() { if [ -f "$1" ]; then cat "$1"; fi; }
-else
-  grep_() { g grep --cached "$@"; }
-  read_() { g show ":$1" 2>/dev/null || true; }
+  objects=$(git rev-parse --path-format=absolute --git-path objects)
+  # Git compares the time of the index with that of each file to find an edit made in the second of git add.
+  cp -p "$(git rev-parse --git-path index)" "$TMP/index" || fatal 'could not copy the index'
+  mkdir "$TMP/objects"
+  GIT_INDEX_FILE=$TMP/index
+  GIT_OBJECT_DIRECTORY=$TMP/objects
+  GIT_ALTERNATE_OBJECT_DIRECTORIES=$objects${GIT_ALTERNATE_OBJECT_DIRECTORIES:+:$GIT_ALTERNATE_OBJECT_DIRECTORIES}
+  export GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+  # Exits 1 when a file has changed, and takes the assume-unchanged mark off such a file.
+  g update-index -q --really-refresh > "$TMP/refreshed" || [ $? -eq 1 ] || fatal 'git could not refresh the index'
+  g add -u --sparse || fatal 'git could not read the work tree'
 fi
+# git grep on the index. It exits 1 on no match, and only prints an error for a file that it could not read.
+search() {
+  status=0
+  LC_ALL=C git -c core.quotePath=false grep --cached --no-recurse-submodules --no-color --no-line-number --no-column \
+    "$@" 2> "$TMP/errors" || status=$?
+  errors=$(cat "$TMP/errors") || fatal 'cat failed'
+  case "$errors" in *error:*) status=2 ;; esac
+  if [ "$status" -gt 1 ]; then printf '%s\n' "$errors" >&2; fatal 'git could not search the index'; fi
+}
+# Writes each file of the list $1 to $2 as one line: its path, a tab, a semicolon and its text.
+join_() {
+  list=$1 joined=$2
+  : > "$joined"
+  set --
+  while IFS= read -r file; do set -- "$@" ":(literal)$file"; done < "$list"
+  if [ $# -eq 0 ]; then return 0; fi
+  search -a -z -e '' -- "$@" > "$TMP/lines"
+  LC_ALL=C tr '\0\r' '\t ' < "$TMP/lines" > "$TMP/text" || fatal 'tr failed'
+  LC_ALL=C awk -v asked=$# '
+    { at = index($0, "\t"); path = substr($0, 1, at - 1) }
+    path != last { if (files++) print ""; printf "%s\t;", path; last = path }
+    { printf "%s ", substr($0, at + 1) }
+    END { if (files) print ""; exit files != asked }' "$TMP/text" > "$joined" || fatal 'git did not return every file'
+}
 
 # Declarations, matched on each candidate file's text with its lines joined. A setter is a quoted entry or export
 # name, or an extern or partial method named for it. A half is a partial class of the fixture's name.
 setter_pattern="\"($SETTERS)\"|(extern|partial)[^;=]*[^A-Za-z0-9_]($SETTERS)[[:space:]]*\\("
 half_pattern='partial[[:space:]]+class[[:space:]]+WaterFloatingPointEnvironment([^A-Za-z0-9_]|$)'
-grep_ -lE "($SETTERS|WaterFloatingPointEnvironment)" -- '*.cs' > "$TMP/candidates" || true
-: > "$TMP/setters"
-: > "$TMP/halves"
-while IFS= read -r file; do
-  read_ "$file" | tr '\n\r' '  ' > "$TMP/joined"
-  if grep -qE "$setter_pattern" "$TMP/joined"; then printf '%s\n' "$file" >> "$TMP/setters"; fi
-  if grep -qE "$half_pattern" "$TMP/joined"; then printf '%s\n' "$file" >> "$TMP/halves"; fi
-done < "$TMP/candidates"
+# Plain words, because the regular expressions of Git on macOS take twenty times as long.
+words=$(printf '%s\n' "$SETTERS|WaterFloatingPointEnvironment" | tr '|' '\n')
+search -lF -e "$words" -- '*.cs' > "$TMP/candidates"
+join_ "$TMP/candidates" "$TMP/joined"
+# Writes the path of each joined file that matches $1 to $2. Neither pattern crosses the semicolon, so none begins in a path.
+# The second search works on bytes, because the first stops at one that is no character in the locale of the caller.
+declaring() {
+  grep -aE "$1" "$TMP/joined" > "$TMP/matches" || [ $? -eq 1 ] || fatal 'grep failed'
+  LC_ALL=C grep -aE "$1" "$TMP/joined" >> "$TMP/matches" || [ $? -eq 1 ] || fatal 'grep failed'
+  LC_ALL=C cut -f1 "$TMP/matches" > "$TMP/paths" || fatal 'cut failed'
+  LC_ALL=C sort -u "$TMP/paths" > "$2" || fatal 'sort failed'
+}
+declaring "$setter_pattern" "$TMP/setters"
+declaring "$half_pattern" "$TMP/halves"
 g ls-files -- '*.csproj' > "$TMP/csprojs"
-grep_ -l '<AssemblyName>' -- '*.csproj' > "$TMP/renamed" || true
-grep_ -l '<Compile' -- . ':(exclude)*.cs' ':(exclude)*.md' ":(exclude)$SELF_TEST" > "$TMP/compiling" || true
-dir_of() { case "$1" in */*) printf '%s\n' "${1%/*}" ;; *) printf '.\n' ;; esac; }
+search -l '<AssemblyName>' -- '*.csproj' > "$TMP/renamed"
+search -l '<Compile' -- . ':(exclude)*.cs' ':(exclude)*.md' ":(exclude)$SELF_TEST" > "$TMP/compiling"
+# Sets dir, without a subshell.
+dir_of() { case "$1" in */*) dir=${1%/*} ;; *) dir=. ;; esac; }
 
 # Floating point test project directories, named by assembly name: the AssemblyName property, else the file name.
 renamed=$(cat "$TMP/renamed")
-: > "$TMP/fpdirs"
 : > "$TMP/fpprojects"
 while IFS= read -r project; do
   case "
@@ -98,14 +140,15 @@ $project
 "*) continue ;; esac
   case "$project" in */*.FloatingPoint.Tests.csproj) printf '%s\n' "$project" >> "$TMP/fpprojects" ;; esac
 done < "$TMP/csprojs"
-while IFS= read -r project; do
-  name=$(read_ "$project" | tr '\n' ' ' | sed -n 's/.*<AssemblyName>[[:space:]]*\([^<[:space:]]*\)[[:space:]]*<\/AssemblyName>.*/\1/p')
+join_ "$TMP/renamed" "$TMP/named"
+LC_ALL=C sed -n "s/^\([^$tab]*\)$tab;.*<AssemblyName>[[:space:]]*\([^<[:space:]]*\)[[:space:]]*<\/AssemblyName>.*/\1$tab\2/p" "$TMP/named" > "$TMP/names" || fatal 'sed failed'
+while IFS=$tab read -r project name; do
   case "$name" in *.FloatingPoint.Tests) printf '%s\n' "$project" >> "$TMP/fpprojects" ;; esac
-done < "$TMP/renamed"
-while IFS= read -r project; do dir_of "$project" >> "$TMP/fpdirs"; done < "$TMP/fpprojects"
+done < "$TMP/names"
+while IFS= read -r project; do dir_of "$project"; printf '%s\n' "$dir"; done < "$TMP/fpprojects" > "$TMP/fpdirs"
 in_fp_project() {
-  while IFS= read -r dir; do
-    case "$1" in "$dir"/*) return 0 ;; esac
+  while IFS= read -r fpdir; do
+    case "$1" in "$fpdir"/*) return 0 ;; esac
   done < "$TMP/fpdirs"
   return 1
 }
@@ -118,11 +161,11 @@ while IFS='|' read -r path scope reason; do
 done <<EOF
 $ALLOW
 EOF
+printf '%s\n' "$ALLOW" | cut -d'|' -f1 > "$TMP/allowed"
+grep -vxF -f "$TMP/allowed" "$TMP/setters" > "$TMP/strangers" || [ $? -eq 1 ] || fatal 'grep failed'
 while IFS= read -r file; do
-  if ! printf '%s\n' "$ALLOW" | cut -d'|' -f1 | grep -qxF "$file"; then
-    violation "$file: declares a native floating point control setter outside the allow-list"
-  fi
-done < "$TMP/setters"
+  violation "$file: declares a native floating point control setter outside the allow-list"
+done < "$TMP/strangers"
 while IFS='|' read -r path scope reason; do
   if [ "$scope" = fp ] && ! in_fp_project "$path"; then
     violation "$path: sets a non-default control, so it belongs in a floating point test project"
@@ -144,9 +187,9 @@ done < "$TMP/halves"
 # A path with any other property is matched by the part after its last ). That part is matched from a path boundary
 # when a separator follows the property, and from anywhere when the property ends inside a path segment.
 compiles() { violation "$1: compiles $2, which can set a non-default floating point control"; }
-# Writes the pattern of every Compile item in $1 to $TMP/items.
-items_of() {
-  read_ "$1" | tr '\n\r' '  ' | grep -oE '<Compile[^>]*>' | awk -v dir="$(dir_of "$1")" -v q="'" '
+# Every Compile item of every file that has one: the file, a tab and the pattern of the item.
+join_ "$TMP/compiling" "$TMP/imports"
+LC_ALL=C awk -v q="'" '
     function fold(path,    n, m, i, part, kept, out) {
       n = split(path, part, "/"); m = 0; climbed = 0
       for (i = 1; i <= n; i++) {
@@ -159,9 +202,9 @@ items_of() {
       for (i = 1; i <= m; i++) out = out (i > 1 ? "/" : "") kept[i]
       return out
     }
-    {
-      if (!match($0, "Include[ \t]*=[ \t]*(\"[^\"]*\"|" q "[^" q "]*" q ")")) next
-      value = substr($0, RSTART, RLENGTH)
+    function items_of(tag,    value, count, items, k, item, rest, at, edge) {
+      if (!match(tag, "Include[ \t]*=[ \t]*(\"[^\"]*\"|" q "[^" q "]*" q ")")) return
+      value = substr(tag, RSTART, RLENGTH)
       sub("^Include[ \t]*=[ \t]*", "", value)
       value = substr(value, 2, length(value) - 2)
       count = split(value, items, ";")
@@ -176,44 +219,56 @@ items_of() {
           edge = (rest ~ /^(\.)?\//)
           rest = fold(rest)
           if (climbed) edge = 1
-          if (rest == "") { print "*"; continue }
-          if (edge) { print rest; print "*/" rest } else print "*" rest
+          if (rest == "") { print file "*"; continue }
+          if (edge) { print file rest; print file "*/" rest } else print file "*" rest
           continue
         }
-        print fold(dir "/" item)
+        print file fold(dir "/" item)
       }
-    }' > "$TMP/items" || true
-}
+    }
+    {
+      at = index($0, "\t")
+      dir = substr($0, 1, at - 1); file = dir "\t"; text = substr($0, at + 2)
+      if (!sub(/\/[^\/]*$/, "", dir)) dir = "."
+      while (match(text, /<Compile[^>]*>/)) {
+        tag = substr(text, RSTART, RLENGTH); text = substr(text, RSTART + RLENGTH)
+        items_of(tag)
+      }
+    }' "$TMP/imports" > "$TMP/items" || fatal 'awk failed'
 matched() {
-  while IFS= read -r pattern; do
+  while IFS=$tab read -r owner pattern; do
+    if [ "$owner" != "$1" ]; then continue; fi
     # shellcheck disable=SC2254 # the item is a pattern on purpose
-    case "$1" in $pattern) return 0 ;; esac
+    case "$2" in $pattern) return 0 ;; esac
   done < "$TMP/items"
   return 1
 }
 while IFS= read -r project; do
   if in_fp_project "$project"; then continue; fi
-  dir=$(dir_of "$project")
+  dir_of "$project"
   while IFS= read -r source; do
     case "$source" in "$dir"/*) compiles "$project" "$source" ;; esac
   done < "$TMP/fponly"
 done < "$TMP/csprojs"
-while IFS= read -r project; do
-  if in_fp_project "$project"; then case "$project" in *.csproj) continue ;; esac; fi
-  items_of "$project"
+while IFS=$tab read -r project pattern; do
   while IFS= read -r source; do
-    if matched "$source"; then compiles "$project" "$source"; fi
+    # shellcheck disable=SC2254 # the item is a pattern on purpose
+    case "$source" in $pattern) printf '%s\t%s\n' "$project" "$source" ;; esac
   done < "$TMP/fponly"
-done < "$TMP/compiling"
+done < "$TMP/items" > "$TMP/links"
+LC_ALL=C sort -u "$TMP/links" > "$TMP/linked" || fatal 'sort failed'
+while IFS=$tab read -r project source; do
+  if in_fp_project "$project"; then case "$project" in *.csproj) continue ;; esac; fi
+  compiles "$project" "$source"
+done < "$TMP/linked"
 
 # Rule 4.
 printf '%s\n' "$GUARD" > "$TMP/guard"
 while IFS= read -r project; do
-  items_of "$project"
-  dir=$(dir_of "$project")
+  dir_of "$project"
   while IFS= read -r source; do
     case "$source" in "$dir"/*) continue ;; esac
-    if ! matched "$source"; then violation "$project: a floating point test project that does not compile $source"; fi
+    if ! matched "$project" "$source"; then violation "$project: a floating point test project that does not compile $source"; fi
   done < "$TMP/guard"
 done < "$TMP/fpprojects"
 

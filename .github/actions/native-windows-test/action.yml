@@ -23,11 +23,6 @@ runs:
         recipe=$(python -B native/scripts/native_build_recipe.py shipping)
         jq -ce '.include[] | select(.rid == "win-x64")' <<< "$recipe" > "$RUNNER_TEMP/native-windows-recipe.json"
         echo "preset=$(jq -r '.preset' "$RUNNER_TEMP/native-windows-recipe.json")" >> "$GITHUB_OUTPUT"
-    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      if: inputs.cmake == ''
-      with:
-        path: ${{ runner.temp }}/native-build-tool-archives
-        key: native-build-tool-archives-win-x64-${{ hashFiles('native/ci/build-recipe.json') }}
     - name: Install and verify recipe build tools
       id: tools
       if: inputs.cmake == ''

@@ -10,10 +10,10 @@ namespace KhaozEngine.MapDoc.Scene;
 
 /// <summary>The patches that the views of a scene ask for by their slots, where something is moved or where <paramref name="built"/>, the footprints of buildings, end at ground of the map.
 /// Their ground may lie beside each window, so no search finds them.</summary>
-internal sealed class MapSceneSlots(MapSceneData data, MapSceneWindows windows, IEnumerable<string> declared, IEnumerable<MapSpaceFootprint> built)
+internal sealed class MapSceneSlots(MapSceneData data, MapSceneWindows windows, IEnumerable<string> declared, IEnumerable<MapSceneBuiltFootprint> built)
 {
     readonly Queue<string> _floors = new(declared.Order(StringComparer.Ordinal));
-    readonly Queue<MapSpaceFootprint> _built = new(built.OrderBy(f => f.Id, StringComparer.Ordinal));
+    readonly Queue<MapSceneBuiltFootprint> _built = new(built.OrderBy(f => f.Value.Id, StringComparer.Ordinal));
     readonly Queue<MapSurfacePatch> _patches = new();
     readonly Queue<MapPatchKey> _asked = new();
 
@@ -28,7 +28,7 @@ internal sealed class MapSceneSlots(MapSceneData data, MapSceneWindows windows, 
             while (_asked.TryDequeue(out MapPatchKey key))
                 if (!read(key)) return key;
             if (_floors.TryDequeue(out string? floor)) Ask(Under(floor));
-            else if (_built.TryDequeue(out MapSpaceFootprint? footprint)) Ask(Bounds(footprint, Lattice(footprint.Lattice.SurfaceId), OfTheMap));
+            else if (_built.TryDequeue(out MapSceneBuiltFootprint? footprint)) Ask(Bounds(footprint.Value, (footprint.Frame, footprint.Pose), data.NativeRefs.ContainsKey));
             else if (_patches.TryDequeue(out MapSurfacePatch? patch)) Ask(patch.Records.OfType<MapSpaceFootprint>().SelectMany(Bounds));
             else return null;
         }
@@ -43,7 +43,7 @@ internal sealed class MapSceneSlots(MapSceneData data, MapSceneWindows windows, 
 
     IEnumerable<MapPatchKey> Bounds(MapSpaceFootprint footprint)
     {
-        var lattice = OnTheMap(footprint.Lattice.SurfaceId);
+        var lattice = (Frame: windows.Frame(footprint.Lattice.SurfaceId), Pose: windows.Kernel(MapPrefabChildKind.Surface, footprint.Lattice.SurfaceId));
         // The search for the patch of a footprint has read its floor and its ceiling where nothing is moved.
         return Bounds(footprint, lattice, id => lattice.Pose is not null || Moved(id));
     }
@@ -56,18 +56,6 @@ internal sealed class MapSceneSlots(MapSceneData data, MapSceneWindows windows, 
         return asked.SelectMany(id => In(id, places));
 
         IReadOnlyList<MapExactXz> Cell(int cell) => MapEffectiveGeometry.CellPolygon(lattice.Frame, lattice.Pose, footprint.Lattice, cell);
-    }
-
-    bool OfTheMap(string surface) => data.NativeRefs.ContainsKey(surface);
-
-    (MapLatticeFrame Frame, MapResourceTransform? Pose) OnTheMap(string surface) => (windows.Frame(surface), windows.Kernel(MapPrefabChildKind.Surface, surface));
-
-    (MapLatticeFrame Frame, MapResourceTransform? Pose) Lattice(string surface)
-    {
-        if (OfTheMap(surface)) return OnTheMap(surface);
-        var building = MapEffectiveResolutionKernel.Enumerate(data.Owners[data.Producing[new("Surface", surface)]].Input, data.Assets, metadataOnly: true);
-        return (building.Children.OfType<MapPrefabSurfaceChild>().Single(s => s.Surface.Id == surface).Surface.Frame,
-            new(building.Transforms[MapEffectiveContext.Key(MapPrefabChildKind.Surface, surface)]));
     }
 
     /// <summary>The corners of the smallest box around the cells. A corner of the slot itself can lie where no exact value does.</summary>
@@ -84,6 +72,41 @@ internal sealed class MapSceneSlots(MapSceneData data, MapSceneWindows windows, 
     {
         var (frame, pose) = (windows.Frame(surface), windows.Kernel(MapPrefabChildKind.Surface, surface));
         MapSlotRect[] slots = [.. places.Select(p => MapSurfaceRanges.Slots(MapEffectiveGeometry.CellRange(frame, pose, new(p.MinX, p.MinZ), new(p.MaxX, p.MaxZ)))).Distinct()];
-        return data.NativeBySurface.GetValueOrDefault(surface, []).Select(p => p.Key).Where(key => Array.Exists(slots, s => s.Contains(key.SlotX, key.SlotZ)));
+        var rows = data.NativeBySurface.GetValueOrDefault(surface, []);
+        return slots.Length == 1 ? InSlotRange(rows, slots[0]) :
+            slots.SelectMany(range => InSlotRange(rows, range)).Distinct().Order();
+    }
+
+    static IEnumerable<MapPatchKey> InSlotRange(IReadOnlyList<MapSurfaceIndexEntry> rows, MapSlotRect range)
+    {
+        int at = LowerBound(0, range.MinZ);
+        while (at < rows.Count)
+        {
+            var key = rows[at].Key;
+            if (key.SlotZ >= range.MaxZExclusive) yield break;
+            if (range.Contains(key.SlotX, key.SlotZ))
+            {
+                yield return key;
+                at++;
+            }
+            else
+            {
+                long z = key.SlotX >= range.MaxXExclusive ? key.SlotZ + 1 : key.SlotZ;
+                at = LowerBound(at + 1, z);
+            }
+        }
+
+        int LowerBound(int first, long z)
+        {
+            int last = rows.Count;
+            while (first < last)
+            {
+                int middle = first + (last - first) / 2;
+                var key = rows[middle].Key;
+                if (key.SlotZ < z || key.SlotZ == z && key.SlotX < range.MinX) first = middle + 1;
+                else last = middle;
+            }
+            return first;
+        }
     }
 }

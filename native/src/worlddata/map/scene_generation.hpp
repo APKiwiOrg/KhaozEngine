@@ -4,6 +4,7 @@
 #include "scene_foliage_metadata.hpp"
 #include "scene_metadata.hpp"
 #include "scene_observer.hpp"
+#include "scene_paint.hpp"
 #include "scene_source.hpp"
 
 #include <memory>
@@ -34,6 +35,9 @@ struct scene_capture_failure {
 };
 
 struct scene_native_rows {
+    [[nodiscard]] std::vector<patch_key_view> patches_in(std::string_view surface,
+                                                         std::span<const surface_slot_rect> slots) const;
+
     std::map<std::string, const surface_index_entry*, ordinal_less> patches;
     std::map<std::string_view, patch_key_view, ordinal_less> records;
     std::map<std::string_view, std::vector<const surface_index_entry*>, ordinal_less> by_surface;
@@ -79,6 +83,9 @@ class scene_generation final : public scene_source {
     [[nodiscard]] bool is_global(scene_dependency_key key) const override;
     [[nodiscard]] std::vector<scene_dependency_key> found_by(const scene_ground_search& window, std::size_t maximum,
                                                              std::uint64_t& visits) const override;
+    [[nodiscard]] std::vector<scene_painter> painters_near(const membership_rect& window) const override {
+        return paint_.near(*this, window);
+    }
     [[nodiscard]] std::vector<scene_dependency_key> touching(scene_box box, scene_channels channels,
                                                              scene_row_filter filter, std::size_t maximum,
                                                              std::uint64_t& visits) const override;
@@ -93,6 +100,7 @@ class scene_generation final : public scene_source {
     [[nodiscard]] const map_lease& lease() const noexcept { return *lease_; }
     [[nodiscard]] const scene_spatial_index& spatial() const noexcept { return spatial_; }
     [[nodiscard]] const scene_owners& contents() const noexcept { return contents_; }
+    [[nodiscard]] const scene_paint_catalog& paint() const noexcept { return paint_; }
     [[nodiscard]] const scene_native_rows& native() const noexcept { return native_; }
     [[nodiscard]] std::span<const scene_resource* const> metadata() const noexcept { return ordered_; }
     [[nodiscard]] scene_scan_work work() const noexcept { return work_; }
@@ -118,6 +126,7 @@ class scene_generation final : public scene_source {
     std::vector<const scene_resource*> ordered_;
     std::string root_digest_;
     std::string digest_;
+    scene_paint_catalog paint_;
 };
 
 [[nodiscard]] std::string scene_patch_id(patch_key_view key);

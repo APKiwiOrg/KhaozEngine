@@ -107,6 +107,7 @@ public sealed class MapSceneSource
                 foreach (string record in entry.RecordIds)
                     foliageMetadata.AddNative(new(MapPrefabChildKind.Record, record),
                         transformsByKey[(MapPrefabChildKind.Record, record)].FirstOrDefault()?.Transform ?? new(0, 0, 0, 0, 1), scan);
+            var paint = new MapScenePaint();
             var poses = new Dictionary<string, MapEffectiveTransform>(StringComparer.Ordinal);
             var requiredAssets = new HashSet<string>(StringComparer.Ordinal);
             var dependencyEdges = new Dictionary<MapSceneResourceKey, HashSet<MapSceneResourceKey>>();
@@ -126,6 +127,7 @@ public sealed class MapSceneSource
                     (input.BuildingIntent?.RoofLinks.Count ?? 0) + (input.BuildingIntent?.RoofGroups.Count ?? 0) + (prepaidWater ? 0 : input.Water?.Bodies.Count ?? 0);
                 if (DemandDiagnostics.Check(scan, "MapSceneSource.OwnerRows", "MaxMetadataRows", scan.MetadataRows, prospective, scan.Limits.MaxMetadataRows, prospective > scan.Limits.MaxMetadataRows - scan.MetadataRows, CapacityDemandLifetime.Inventory, allowanceSource: scan.Limits)) throw new MapSceneCapacityException(nameof(MapSceneLimits.MaxMetadataRows), scan.MetadataRows + prospective, scan.Limits.MaxMetadataRows);
                 var expanded = MapEffectiveResolutionKernel.Enumerate(input, assets, metadataOnly: true);
+                MapScenePaintOrigin? paintOrigin = null;
                 var ownerRows = new List<MapSceneResourceKey>();
                 MapBox3? groupBounds = null;
                 foreach (var child in expanded.Children)
@@ -140,6 +142,12 @@ public sealed class MapSceneSource
                     var key = Key(child.Key);
                     var pose = expanded.Transforms.GetValueOrDefault(MapEffectiveContext.Key(child.Key.Kind, child.Key.Key), new(0, 0, 0, 0, 1));
                     poses.TryAdd(MapEffectiveContext.Key(child.Key.Kind, child.Key.Key), pose);
+                    if (child is MapPrefabSurfaceChild surfaceChild)
+                    {
+                        var original = surfaceChild.Surface.Role == MapSurfaceRole.PaintOverride
+                            ? (paintOrigin ??= new(input, assets)).Patches(surfaceChild) : null;
+                        paint.Add(id, surfaceChild, pose, original, scan);
+                    }
                     var bounds = MapSceneResourceBounds.Child(child, pose, assets, shapes);
                     if (bounds is { } b) groupBounds = groupBounds?.Union(b) ?? b;
                     AddRow(key, bounds, child, pose);
@@ -281,11 +289,12 @@ public sealed class MapSceneSource
             });
             foliageMetadata.Finish();
             scan.RetainBytes(checked(40L * (root.Foliage?.Layers.Sum(l => (long)l.Chunks.Count) ?? 0)));
+            paint.Finish(nativeRefs, nativeEntries, transformsByKey, scan);
             var data = new MapSceneData(generation, manifestDigest, source.SceneDirectory, assets, scan.Limits, native, source.Tiles.TileSize,
                 root.Bounds.MinX, root.Bounds.MinZ, root.Bounds.MaxX, root.Bounds.MaxZ, rootDigest, owners, producing,
-                dependenciesByOwner, metadata, new(metadata), Array.AsReadOnly(requiredAssets.Order(StringComparer.Ordinal).ToArray()),
+                dependenciesByOwner, metadata, new(metadata, paint.Envelope), Array.AsReadOnly(requiredAssets.Order(StringComparer.Ordinal).ToArray()),
                 foliage, foliageStorage, root.Foliage, scan.Work(true), root.BuildingIntent?.Roofs ?? [], roofs, root.BuildingIntent?.Storeys ?? [],
-                nativeEntries, Array.AsReadOnly(nativeTransforms), dependencyEdges, foliageMetadata);
+                nativeEntries, Array.AsReadOnly(nativeTransforms), dependencyEdges, foliageMetadata, paint);
             return new(MapSceneSourceStatus.Ready, new(data), scan.Work(true));
         }
         catch (Exception error) when (Classify(error) is not null)
@@ -367,7 +376,7 @@ internal sealed record MapSceneData(string Generation, string? ManifestDigest, s
     IReadOnlyDictionary<string, HashSet<string>> Dependencies, IReadOnlyList<MapSceneResourceMetadata> Metadata, MapSceneSpatialIndex Index,
     IReadOnlyList<string> RequiredAssets, MapFoliageSet? Foliage, MapFoliageStorageIndex? FoliageStorage, MapFoliageSet? ResidentFoliage, MapSceneWork CaptureWork,
     IReadOnlyList<MapPrefabReference> Roofs, MapSceneRoofs MapRoofs, IReadOnlyList<KhaozEngine.MapDoc.Interiors.MapStoreyDoc> Storeys, IReadOnlyList<MapSurfaceIndexEntry> NativeEntries,
-    IReadOnlyList<MapStandaloneResourceTransform> NativeTransforms, IReadOnlyDictionary<MapSceneResourceKey, HashSet<MapSceneResourceKey>> ResourceDependencies, MapFoliageWindowMetadata FoliageMetadata)
+    IReadOnlyList<MapStandaloneResourceTransform> NativeTransforms, IReadOnlyDictionary<MapSceneResourceKey, HashSet<MapSceneResourceKey>> ResourceDependencies, MapFoliageWindowMetadata FoliageMetadata, MapScenePaint Paint)
 {
     internal IReadOnlyDictionary<(MapPrefabChildKind Kind, string Id), MapStandaloneResourceTransform> NativePoseByKey { get; } = NativeTransforms.ToDictionary(t => (t.Kind, t.OwnerId));
     internal IReadOnlyDictionary<MapSceneResourceKey, MapSceneResourceMetadata> MetadataByKey { get; } = Metadata.ToDictionary(r => r.Key);

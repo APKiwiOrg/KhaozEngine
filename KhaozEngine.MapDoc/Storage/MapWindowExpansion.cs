@@ -47,7 +47,16 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
     MapExactRect Window => _window ??= scope.WorldRectangle();
 
     /// <summary>Takes in a patch that the search has found, or an empty slot that it has covered.</summary>
-    internal void Found(MapPatchKey key) => Whole(key, 0);
+    internal void Found(MapPatchKey key)
+    {
+        if (facts.TrySurface(key.SurfaceId, out var surface) && surface is { Role: MapSurfaceRole.PaintOverride } &&
+            facts.OwnedPatch(key) is { } patch && !reader.Meets(patch))
+        {
+            facts.SetAside(key, true);
+            return;
+        }
+        Whole(key, 0);
+    }
 
     internal void Run()
     {
@@ -140,7 +149,7 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
         }
         if ((fresh || facts.IsAside(reference.Anchor)) && facts.OwnedPatch(reference.Anchor) is { } patch)
         {
-            if (reader.Meets(patch)) Whole(reference.Anchor, need.Depth);
+            if (reader.Meets(patch)) Whole(reference.Anchor, 0);
             else if (fresh) Beside(reference.Anchor, need.Depth);
         }
         if (facts.HasRecord(reference) || Withheld(reference.Anchor)) return;

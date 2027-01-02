@@ -548,7 +548,8 @@ described below.
   When it stands for three more seconds at the same place, it latches `Blocked` with the ends that `Stall` has, without
   any option. Time passes only while the body does not come nearer, from one tick to the next and in the plane, or by
   less than a hundredth of its own step, as while it slides along a wall. So one that was pushed back loses none on its
-  way, and one that paces back and forth ends later than one that stands. The time starts again when the body is a
+  way, and one that paces back and forth ends later than one that stands. A very slow body that slides along a wall which
+  the map does not know can end there, although it would have come around it. The time starts again when the body is a
   centimetre nearer than the best distance that counted last, and when it passes a waypoint at least a centimetre from
   where the time began. A change elsewhere on the map does not do that. A new plan only measures the distance anew.
   When it begins with another waypoint, as it can each time while the target circles, the time goes on, unless the body

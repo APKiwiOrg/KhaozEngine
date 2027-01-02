@@ -205,6 +205,8 @@ can absorb another contributor's staged files. Never use the shared stash for wo
 - Each concurrently running movement test class owns its `GroundMoveContext`, including flat-world
   fixtures. The context is single threaded and retains mutable step state and cached bindings, so
   separate test classes must not share a static context.
+- `KHAOZ_GROUND_PIECES=<file>` cuts every map of a movement test run into pieces and appends the counts there. Filter
+  with `WholeMapOnly!=NativeMap&WholeMapOnly!=Refused&WholeMapOnly!=NoTimeLimit`, because those tests need a whole map.
 - A GPU test class that captures more than a few images shares one lazily created `Scene3D` through a
   class fixture. It also carries a parity test that ages the shared scene through several
   configurations and compares it with a fresh snapshot scene. `OceanFocusScene` is the reference.
@@ -386,8 +388,9 @@ fallback full scope, a newer failed attempt, a retained-stage miss or any lookup
 in full. The rules are in
 [Merge groups reuse an exact-tree PR run](design/CI-SELECTIVE-TESTS.md#merge-groups-reuse-an-exact-tree-pr-run).
 
-`Nightly Mac` runs the complete Metal and headless renderer tooling suites at 21:10 UTC. `Nightly Windows` runs the
-complete Windows Vulkan suite at 21:25 UTC. Each runs its tests when main has changed since its last green result.
+`Nightly Mac` runs the complete Metal and headless renderer tooling suites at 21:10 UTC, and then the strict header
+check. `Nightly Windows` runs the complete Windows Vulkan suite at 21:25 UTC. Each runs its tests when main has changed
+since its last green result.
 Red, cancelled or missing nights are recorded in that platform's issue. See [Nightly results](CROSS-PLATFORM.md#nightly-results).
 
 Product CI runs the managed native tests in `Test: native-managed-<rid>` against the shipping stage
@@ -517,12 +520,13 @@ leaves out whole areas only. After a change of nothing but prose it runs the con
 alone. Without a change under `native/`, `build/`, the tool lists or the gate it leaves out the native tests, the native
 checks and lint.
 
-**Include check.** The precompiled headers of the dev preset make the build faster and leave the machine code the same.
-One check is lost: a source compiles although it misses an include, because the header brings it along. A final run with
-that preset therefore asks GitHub once, at its end, for `Build: native-osx-arm64` of Product CI, which compiles without
-the headers. It reads the runs of exactly the commit it checked, the newest first, and the newest attempt of each. A job
-that was left out, was cancelled or took the library over from another run says nothing about the code, so the next older
-run answers. A red step fails the run whatever the answer is.
+**Include check.** The precompiled headers of the dev preset make the build faster and leave every calculation the same,
+which the nightly Mac run [checks](../native/README.md#strict-header-check). One check is lost: a source compiles although
+it misses an include, because the header brings it along. A final run with that preset therefore asks GitHub once, at its
+end, for `Build: native-osx-arm64` of Product CI, which compiles without the headers. It reads the runs of exactly the
+commit it checked, the newest first, and the newest attempt of each. A job that was left out, was cancelled or took the
+library over from another run says nothing about the code, so the next older run answers. A red step fails the run
+whatever the answer is.
 
 | Include check | When | Exit code |
 |---|---|---|
@@ -567,8 +571,10 @@ The gate removes the cache and CMake's own files itself, because `cmake --fresh`
 with them. Ninja then compiles only what changed.
 
 The gate looks up and captures answers inside SDL's project directory. The key includes the variables and cache
-SDL sees there, its vendor inputs, the selected tools, the SDK, and the probe environment. A variable whose name is
-all lowercase counts only when SDL's own files mention it, so a new list in one of our listings keeps the answers. The gate runs the checks
+SDL sees there, its vendor inputs, the selected tools, the SDK, the build of macOS and `SOURCE_DATE_EPOCH`. A variable whose name is
+all lowercase counts only when SDL's own files mention it, so a new list in one of our listings keeps the answers.
+The configure runs in a language of its own, because agents start with different ones. A tool counts by its path, file
+number, size and times but not by its volume, which macOS numbers anew at each start. The gate runs the checks
 directly for a custom toolchain, user preset, probe search path, visible probe library target, or project-supplied
 SDL hook. Sharing requires `SDL_HIDAPI_LIBUSB=OFF`. The store trusts that no listing replaces CMake's own check
 commands, the gate refuses first-party functions and macros outside the `khaoz_` namespace and the two existing GPU
@@ -702,6 +708,16 @@ source that something moved, renamed or put back since its last build. A CI envi
 
 `--skip gpu,lint` leaves out groups of steps. With `build-slot` on `PATH` the parts run side by side as one job, and a
 run with test suites waits for any other full suite on the machine.
+
+A native build gives its slot back after 150 seconds. It is cold when Ninja then has 400 or more steps left, which took
+ten more minutes or longer in the recorded builds. A cold build goes on to its end in a heavy place as
+`native-build cold`, so it does not queue again for every slice. Every other build is warm. It goes on in ordinary
+slices and never takes a heavy place, unless four of them were not enough. A slice that CMake's configure used up does
+not make a build cold.
+
+While Ninja runs, an edit of a file below `native/` or a new commit ends the build within half a minute, since the run
+could not pass any more. The next run keeps the objects that are done. The build of a local host library goes on after
+a new commit, because it belongs to its files alone.
 
 The non-packable `KhaozEngine.Physics.AotProbe` and `KhaozEngine.Server.AotProbe`
 projects and the native package smoke share a
@@ -847,13 +863,14 @@ index in pre-commit and the working tree with `--tree` in CI. It checks the 16 K
 under `docs/` reachable within two links from the root instructions. Add living references to
 [the docs index](INDEX.md).
 
-Run by hand, the checks of the managed renderer tests and of the Mac tests see tracked files only, so add a new file with
-`git add -N` first. The native gate needs no such step. The dash, prose, file size, scratch and home-path checks judge a tracked
-file by its content in the index, or by its working copy when `git diff` lists it, because opening every file takes
-minutes on a machine that scans each open. They skip an untracked file until it is added.
+Run by hand, the checks of the managed renderer tests, of the required test names and of the Mac tests see tracked files
+only, so add a new file with `git add -N` first. The native gate needs no such step. The dash, prose, file size, scratch,
+home-path and floating point control checks judge a tracked file by its content in the index, or by its working copy when
+it differs, because opening every file or folder takes minutes on a machine that scans each open. They skip an untracked
+file until it is added.
 `scripts/check-doc-versions.sh` reads projects from disk, so an untracked project already needs its documentation. A
-file marked `assume-unchanged` or `skip-worktree` is judged by the index alone, and a file behind a clean filter such
-as Git LFS by the pointer the index holds.
+file marked `assume-unchanged` or `skip-worktree` is judged by the index alone, except in the floating point control
+check, and a file behind a clean filter such as Git LFS by the pointer the index holds.
 Run their tests with `sh scripts/tests/tree-guards.test.sh` and `sh scripts/tests/check-doc-versions.test.sh`. The
 pre-commit hook runs the staged checks and scans the index with gitleaks so a credential can be caught before it
 enters Git history. Install gitleaks on macOS with `brew install gitleaks`. The hook refuses commits

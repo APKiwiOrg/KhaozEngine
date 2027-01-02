@@ -10770,8 +10770,11 @@ introduced. Ordinary `AllowsSegment` still refuses a fall.
 
 Supported alignment, roots and the supported launch prefix remain cancelable. Current range membership arrives
 there, and due goal drift refreshes through the follower's single query site before departure, even during cooldown.
-A replacement without that Drop releases preparation without a landing acknowledgement. A refreshed Drop keeps its
-ordinary cooldown. The first command that leaves support commits the flight. Its endpoints remain fixed through
+With fixed-quota planning the mover asks as soon as the route does not lead to the goal any more, and the body stands
+still until the answer is there. A goal that walks on below the edge costs no question.
+A replacement without that Drop releases preparation without a landing acknowledgement. A body that runs for the edge
+goes on when the same Drop comes first on the new route. Otherwise it goes back to the nearest stand first. A refreshed
+Drop keeps its ordinary cooldown. The first command that leaves support commits the flight. Its endpoints remain fixed through
 airborne ticks until actual supported completion, with no airborne query.
 
 Use the same `PlayerPathInput` for the tick and command submission. It preserves the actual camera-relative
@@ -10863,8 +10866,10 @@ and a terrain profile with zero allowance is invalid. Adopt the released engine 
 an older file. Creature profiles remain disabled unless explicitly granted their own positive allowance and flag.
 
 Evidence capture selects KENB format 4. When any captured analytic triangle has audited drift, header flag 1
-selects evidence encoding 5. This keeps installed addresses, audited drift and authored geometry alongside the
-represented evidence. Exact analytic terrain keeps the original encoding and bytes. See the
+selects evidence encoding 6. This keeps installed addresses, audited drift and authored geometry alongside the
+represented evidence. A drifted bake with encoding 5 is refused and has to be baked again. Navigation squares
+cut from it can still be read but lack some slopes, so cut them again from the new bake. Exact analytic
+terrain keeps the original encoding and bytes. See the
 [bake format](../KhaozEngine.Movement/README.md#baked-profile-sets).
 
 Terrain opt-in tries the sharp proof first on every sharp-topology candidate. If it refuses, the candidate can
@@ -10913,8 +10918,9 @@ player commands. Supported preparation remains reversible. Certified descent, in
 route through the lower fringe until the actual body reaches the named raw landing within 1 mm and survives its
 ordinary supported Hold. No fringe node becomes ordinary walkable ground. `Blocked` with
 `RangeSteering.DropRefusal == ContactDropRuntimeRefusal.DependencyMissing` ends an attempt whose retained evidence
-is incomplete, without sharp fallback or an exception to the host. Certificates reconstruct under a shared lock,
-while each preview and follower owns its mutable corridor and policy state.
+is incomplete, without sharp fallback or an exception to the host. `ShapesChanged` there means that the live shapes are
+not the ones that the map was baked from: bake the map again with the engine that runs it. Certificates reconstruct
+under a shared lock, while each preview and follower owns its mutable corridor and policy state.
 
 Load needs no new movement proof. The identity covers the engine version, every capture option including
 `SampleWater`, the labelled digests, and each profile's name, area filter, `Aquatic` flag and every `MoveTuning` field except
@@ -10947,7 +10953,8 @@ Turned walk surfaces and collision boxes use the engine's portable trigonometry 
 Rebake when any input, option, probed tuning field or the engine pin
 changes, and keep a game test that loads the shipped bake and expects `Loaded`. Load also compares the normalized
 `KhaozEngine.Movement` assembly version. Any engine version change, a patch included, therefore requires
-regeneration and returns `EngineChanged`, even when the format and payload algorithm are unchanged. A backend fix
+regeneration and returns `EngineChanged`, even when the format and payload algorithm are unchanged. Bake the map again
+with the new engine then. A backend fix
 within the same engine version does not add another invalidation when the bake identity and payload remain unchanged.
 
 On the dev Mac a 36,864-column flat world wrote 664,689 bytes and loaded in about 20 to 23 ms, allocating
@@ -14669,7 +14676,9 @@ with the endpoint or measured count. Vertical-link findings retain forbidden geo
 and type, or `SpaceLinkMembershipMismatch` with either endpoint and its actual and expected count.
 Prism versions use `SchemaPayloadVersionUnsupported`, a missing Room uses `ReferenceMissing`, a
 non-Room uses `ReferenceKindMismatch`, and parent disagreement uses `SpacePrismParentMismatch` with
-`RelatedRecordId`. Room prism counts use `SpaceRoomOccupancyInvalid` with actual and expected counts,
+`RelatedRecordId`. A Room without a prism in its own patch, or a prism whose Room is stored in another
+patch, uses `SpacePrismPatchMismatch` with `SpaceId`, `Patch` and for the prism `RecordId` and `ExpectedPatch`.
+Several prisms of a Room use `SpaceRoomOccupancyInvalid` with actual and expected counts,
 and ancestry cycles use `SpaceParentCycle` with `SpaceId`. The source-copy and finding projection preserve
 `RelatedRecordId`. Space listings retain their owner, referenced portal or link, and the actual portal
 endpoint when resolved. Alias peer failures use `SpaceAliasPeerInvalid` and the first incompatible

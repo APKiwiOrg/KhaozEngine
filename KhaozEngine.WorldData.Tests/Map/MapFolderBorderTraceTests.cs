@@ -73,8 +73,8 @@ public sealed class MapFolderBorderTraceTests
             new(minX, -128, minZ, maxX, 128, maxZ), MapSceneChannels.All);
         var result = scene.Acquire(scope);
         Assert.True(result.Witness.CompleteForScope, string.Join('\n', result.Findings));
-        var names = result.Witness.Required.Where(key => scene.Data.MetadataByKey.TryGetValue(key, out var row) &&
-                row.Bounds.MinX <= maxX && row.Bounds.MaxX >= minX && row.Bounds.MinZ <= maxZ && row.Bounds.MaxZ >= minZ)
+        var names = result.Witness.Required.Where(key => scene.Data.MetadataByKey.TryGetValue(key, out var row) && row.Bounds is { } box &&
+                box.MinX <= maxX && box.MaxX >= minX && box.MinZ <= maxZ && box.MaxZ >= minZ)
             .Select(key => scene.Data.Producing.TryGetValue(key, out string? owner) ? owner
                 : scene.Data.NativePatches.TryGetValue(key, out var patch) ? "Patch:" + Name(patch.Key) : null);
         foreach (string name in names.OfType<string>().Distinct().Order(StringComparer.Ordinal)) Row(trace, "window", x, z, name);

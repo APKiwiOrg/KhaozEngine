@@ -36,11 +36,11 @@ internal static class MapEffectiveSupport
     }
 
     internal static MapSurfaceSet Install(MapAssetClosure assets, IReadOnlyList<MapPrefabChild> children,
-        IReadOnlyDictionary<string, MapEffectiveTransform> transforms)
+        IReadOnlyDictionary<string, MapEffectiveTransform> transforms, MapPatchMemory? memory = null)
     {
         ArgumentNullException.ThrowIfNull(assets);
         ArgumentNullException.ThrowIfNull(transforms);
-        var result = new MapSurfaceSet();
+        var result = new MapSurfaceSet { Memory = memory };
         foreach (var surface in children.OfType<MapPrefabSurfaceChild>())
         {
             if (result.Refs.Any(s => s.Id == surface.Surface.Id)) throw new MapDocumentException(MapDocumentRefusal.IdentityDuplicate, "Duplicate effective support surface.")
@@ -62,7 +62,7 @@ internal static class MapEffectiveSupport
             result.Refs[i] = surface with
             {
                 SemanticSha256 = MapSurfaceSemantics.SurfaceDigest(surface, result.Patches
-                .Where(p => p.Key.SurfaceId == surface.Id).Select(p => new KeyValuePair<MapPatchKey, string>(p.Key, MapSurfaceSemantics.PatchDigest(p.Value))))
+                .Where(p => p.Key.SurfaceId == surface.Id).Select(p => new KeyValuePair<MapPatchKey, string>(p.Key, result.PatchDigest(p.Value))))
             };
         }
         return result;

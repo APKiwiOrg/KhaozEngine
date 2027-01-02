@@ -476,7 +476,7 @@ template <class Ground> void basic_search<Ground>::reverse() {
 template <class Ground> void basic_search<Ground>::begin_decode() {
     const auto& chain = workspace_.chain_;
     waypoint_ = 0;
-    if (chain.size() > 1) {
+    if (chain.size() > 1 && !request_.keeps_start) {
         const auto first_edge = chain[1];
         if (workspace_.patches_[first_edge.patch].edges[first_edge.offset] == incoming_edge::walk)
             waypoint_ = 1;

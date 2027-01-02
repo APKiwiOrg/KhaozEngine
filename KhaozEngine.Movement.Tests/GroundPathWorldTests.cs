@@ -134,7 +134,7 @@ public sealed class GroundPathWorldTests
             Assert.Equal((byte)khaoz_nav_status.KHAOZ_NAV_STATUS_COMPLETE, answer.answer.status);
             Assert.NotNull(route);
             Assert.True(route.RouteIsCurrent());
-            using (NavNativeHandle drop = route.HoldDrop([missing]))
+            using (NavNativeHandle? drop = route.HoldDrop([missing]))
             {
                 Assert.Equal(0u, world.Change([], [missing]).present);
                 Assert.False(route.RouteIsCurrent());

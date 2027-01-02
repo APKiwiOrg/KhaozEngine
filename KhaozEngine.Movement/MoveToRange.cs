@@ -16,6 +16,7 @@ public sealed partial class MoveToRange
     private readonly IStraighteningPlanner? _straightener;
     private readonly Func<Vector3, Vector3, bool> _allowsSegment;
     private readonly StepAdmission _admits;
+    private readonly Func<bool> _leadsToGoal;
     private readonly RouteApproachOptions _options;
 
     /// <summary>Uses the navigation profile's guarded planner and segment admission with default approach options.</summary>
@@ -77,9 +78,11 @@ public sealed partial class MoveToRange
         _straightener = options.StraightenRoutes ? planner as IStraighteningPlanner : null;
         // The follower validates the planning pairing. Nothing sized by the options is allocated before it accepts.
         _follower = new PathFollower(planner,
-            StrictConfig(follow ?? PathFollowConfig.Default, options.CarryThroughStraightRuns), map);
+            StrictConfig(follow ?? PathFollowConfig.Default, options.CarryThroughStraightRuns), map) { Walks = _allowsSegment };
         if (options.Stall is { } stall) _stallRing = new RangeProgressRing(stall.WindowTicks);
+        if (navigation is { Map.CanWait: true }) _progress = new WaypointProgress();
         _admits = AllowsStep;
+        _leadsToGoal = () => _follower.LeadsTo(_goal!);
     }
 
     /// <summary>Returns bounded requested input without writing the supplied state or stepping the world.
@@ -143,19 +146,24 @@ public sealed partial class MoveToRange
         if (_stalled) return Hold(RangeMoveStatus.Blocked);
         Vector3 feet = Feet(body, tuning);
         PathFollowOutput route = preparingDrop
-            ? _follower.TickDropPreparation<TPlanning>(feet, goal, tuning.CapsuleRadius)
+            ? PrepareDrop<TPlanning>(feet, goal, tuning.CapsuleRadius)
             : _follower.TickRegion<TPlanning>(feet, goal, tuning.CapsuleRadius, followerDt);
-        if (route.State == PathFollowState.Dropping)
+        // A body that may not leave for its goal asks once, and a tick can bring the answer as well.
+        for (bool asked = false; route.State == PathFollowState.Dropping; asked = true)
         {
             if (_navigation is null || _navigation.MaxDropMetres == 0 || route.DropTraversal is not { } traversal)
                 return Hold(RangeMoveStatus.UnsupportedTransition);
-            if (_drop is null || _drop.Traversal != traversal) _drop = new ContactDropFollower(_navigation, traversal);
+            NavWorldDrop? pieces = _follower.WorldDrop;
+            if (_drop is { Runs: true } && _drop.Traversal == traversal) _drop.GoOnOver(pieces);
+            else if (_drop is null || _drop.Traversal != traversal || _drop.Pieces != pieces)
+                _drop = new(_navigation, traversal, pieces) { LeadsToGoal = _leadsToGoal };
             if (TickDrop<TPlanning>(body, tuning, run, dt, context, playerInput, out dropping)) return dropping;
-            return Counted(body, Hold(RangeMoveStatus.Following));
+            if (asked || _drop is not { MustAsk: true }) return Counted(body, Hold(RangeMoveStatus.Following));
+            preparingDrop = true;
+            route = PrepareDrop<TPlanning>(feet, goal, tuning.CapsuleRadius);
         }
         if (preparingDrop)
         {
-            _drop = null;
             if (typeof(TPlanning) != typeof(PathFollower.IncrementalPlanning) || !PlanningPending) ClearStall();
             if (within) return Hold(RangeMoveStatus.InRange);
         }
@@ -172,25 +180,28 @@ public sealed partial class MoveToRange
         if (bound == 0f) return Hold(RangeMoveStatus.Following);
         if (_follower.ActivePath?.Status == NavPathStatus.Complete &&
             TryApproach(body, tuning, target, range, run, dt, context, bound, out Vector2 approach))
-            return Counted(body, new RangeSteering(approach, RangeMoveStatus.Following));
+            return Steered<TPlanning>(body, dt, bound, new RangeSteering(approach, RangeMoveStatus.Following));
 
         if (!TryCarry(body, tuning, run, dt, context, route.ActiveWaypoint, bound, out Vector2 command))
         {
             Vector2 offset = route.ActiveWaypoint - new Vector2(body.Position.X, body.Position.Z);
             command = BoundedDirection(offset, bound);
-            if (command == Vector2.Zero) return Counted(body, Hold(RangeMoveStatus.Following));
+            if (command == Vector2.Zero) return StandsStill<TPlanning>(body, tuning, context, feet, dt, bound, refused: false);
         }
         MoveState predicted = context.Step(body, command, run, dt, tuning);
         if (!AllowsStep(body, predicted, tuning, context))
         {
             if (WaitsForGround(body, predicted, tuning)) return Hold(RangeMoveStatus.WaitingForPath);
-            // The refusal can be the answer of a map that the route was not found on, so the next tick decides.
-            if (_follower.ActivePath is { IsOnTheSameMap: false }) return Hold(RangeMoveStatus.Following);
-            FallBackToRawRoute<TPlanning>();
-            return Counted(body, Hold(RangeMoveStatus.Following));
+            // The refusal can be the answer of a map that the route was not found on, so the next tick decides. Where the
+            // body itself cannot go, no map makes a difference.
+            if (_follower.ActivePath is { IsOnTheSameMap: false } && CanStand(predicted) && CanLand(predicted, tuning, context))
+                return Hold(RangeMoveStatus.Following);
+            return StandsStill<TPlanning>(body, tuning, context, feet, dt, bound, refused: true);
         }
+        if (LeadsNowhere(feet, Feet(predicted, tuning), route.ActiveWaypoint, bound * command.Length()))
+            return StandsStill<TPlanning>(body, tuning, context, feet, dt, bound, refused: true);
         command = StopAtRange(body, tuning, target, range, run, dt, context, command, predicted, _admits);
-        return Counted(body, new RangeSteering(command, RangeMoveStatus.Following));
+        return Steered<TPlanning>(body, dt, bound, new RangeSteering(command, RangeMoveStatus.Following));
     }
 
     /// <summary>Clears the route, shape snapshot, replan cooldown, stall window and latched block, and cancels a
@@ -208,6 +219,7 @@ public sealed partial class MoveToRange
     {
         _drop = null;
         _goal = null;
+        _wayBack = null;
         ClearStall();
     }
 

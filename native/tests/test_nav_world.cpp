@@ -1054,10 +1054,7 @@ TEST_SUITE("nav_world") {
         const loaded_world newer(flat);
         const block_place place{1, 0};
         const auto& facts = *older.pieces.blocks.at(place);
-        const auto& source = facts.source();
-        const auto bytes = facts.storage_bytes() + sizeof(source) +
-                           source.relied.capacity() * sizeof(nav::relied_block) +
-                           source.bodies.capacity() * sizeof(nav::body_identity);
+        const auto bytes = facts.storage_bytes() + facts.source().storage_bytes();
         const auto budget = std::make_shared<nav::world_budget>(bytes);
         const auto first = std::make_shared<nav::path_world_store>(budget, older.world);
         const auto second = std::make_shared<nav::path_world_store>(budget, newer.world);
@@ -1095,7 +1092,7 @@ TEST_SUITE("nav_world") {
             const auto store = std::make_shared<nav::path_world_store>(budget, loaded.world);
             auto path_hold = std::make_unique<nav::route_hold>(
                 store->keep_route(*store->select(0, 0, std::make_shared<nav::route_query>()).pin, start, path));
-            auto drop = path_hold->drop(remove);
+            auto drop = path_hold->drop(remove).value_or(nullptr);
             REQUIRE(drop.get());
             auto search = std::make_shared<nav::route_query>();
             search->begin(store->select(0, 0, search), {loaded.question({0, 60, 2}, {0, 70, 2}), {}, true});

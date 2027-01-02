@@ -3,6 +3,7 @@
 #include "lattice_address.hpp"
 #include "refusal.hpp"
 
+#include <array>
 #include <optional>
 #include <span>
 #include <variant>
@@ -78,6 +79,11 @@ struct vertical_link {
     std::span<const record_ref> portals;
     std::span<const record_ref> geometry_owners;
 };
+
+/// The records that give a link its place, because it has none of its own.
+[[nodiscard]] inline std::array<std::span<const record_ref>, 3> carriers_of(const vertical_link& link) noexcept {
+    return {link.geometry_owners, link.openings, link.portals};
+}
 
 enum class space_kind : std::uint8_t { cave, exterior, room };
 enum class boundary_side : std::uint8_t { front, back };
@@ -158,5 +164,25 @@ struct topology_record {
     std::string_view id;
     record_payload value;
 };
+
+/// Visits the records that give a wall or a link its place, because neither has one of its own.
+template <typename Visit> void visit_carriers(const topology_record& record, const Visit& visit) {
+    if (const auto* wall = std::get_if<wall_strip>(&record.value)) {
+        visit(wall->lower_chain);
+        visit(wall->upper_chain);
+    } else if (const auto* link = std::get_if<vertical_link>(&record.value)) {
+        for (const auto carriers : carriers_of(*link))
+            for (const auto& carrier : carriers)
+                visit(carrier);
+    }
+}
+
+/// True when a record that is stored in the patch covers cells of that patch alone.
+[[nodiscard]] inline bool covers_cells_of(patch_key_view patch, const topology_record& record) noexcept {
+    if (const auto* footprint = std::get_if<space_footprint>(&record.value))
+        return footprint->lattice == patch;
+    const auto* opening = std::get_if<horizontal_opening>(&record.value);
+    return opening && opening->patch == patch;
+}
 
 } // namespace khaoz::worlddata::map

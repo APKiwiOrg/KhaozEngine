@@ -33,9 +33,6 @@ public sealed partial class GroundNavigation
         GroundProfileOptions options)
         : this(tuning, areas, options.Aquatic, options.MaxDropMetres, options.AllowTerrainDescents)
     {
-        // Nothing over pieces answers for a fall yet, so the walk of such a body would end at the edge.
-        if (MaxDropMetres > 0)
-            throw new NotSupportedException("A profile with drops needs a whole map, a path world cannot take it yet.");
         Map = new GroundPathMap(world, body, 0, tuning.CapsuleRadius);
     }
 
@@ -46,6 +43,7 @@ public sealed partial class GroundNavigation
         _swim = new SwimFractions(tuning.SwimEnterDepthFraction, tuning.SwimExitDepthFraction,
             tuning.SwimSurfaceSubmersionFraction);
         Aquatic = aquatic;
+        Areas = areas;
         MaxDropMetres = maxDropMetres == 0 ? 0 : maxDropMetres;
         AllowTerrainDescents = allowTerrainDescents;
         Identity = new(new NavBakeProfile("", tuning, areas)
@@ -85,6 +83,9 @@ public sealed partial class GroundNavigation
     internal NavTraversalGraph Graph => _graph ?? throw NoWholeMap();
 
     internal double StepHeight => _tuning.Step;
+
+    /// <summary>The areas that the profile needs and refuses, without what a view excludes.</summary>
+    internal NavAreaFilter Areas { get; }
 
     internal NavProfileIdentity Identity { get; }
 

@@ -60,6 +60,41 @@ public sealed class LatticeAddressTests
     }
 
     [Fact]
+    public void ExactValue_RoundsAQuotientToAWholeCellAlthoughItsFractionIsTooLong()
+    {
+        (MapExactValue Edge, MapExactValue Unit)[] plain =
+        [
+            (new(7, 2), new(1, 3)), (new(-7, 2), new(1, 3)), (new(5, 2), new(1, 4)), (new(-5, 2), new(1, 4)), (new(7, 2), new(-1, 3)),
+            (default, new(1, 3)), (new(long.MaxValue, 3), new(1, 3)), (new(long.MinValue, 1), new(1, 1)),
+        ];
+        foreach (var (edge, unit) in plain)
+            Assert.Equal((edge.Divide(unit).Floor(), edge.Divide(unit).Ceiling()), (edge.FloorOfQuotient(unit), edge.CeilingOfQuotient(unit)));
+        (MapExactValue Edge, MapExactValue Unit, long? Floor, long? Ceiling)[] tooLong =
+        [
+            (new(1125899895583625, 8796093022208), new(33333333, 100000000), 384, 385),
+            (new(70368745585039, 549755813888), new(50000001, 100000000), 256, 257),
+            (new(123145289996381, 137438953472), new(3333333, 10000000), 2687, 2688),
+            (new(-164926760659075, 8589934592), new(10000001, 10000000), -19201, -19200),
+            (new(1688849861671311, 4398046511104), new(1, 200000000), 76800000064, 76800000065),
+            (new(1537210933678958120, 19257), new(3, 346630), long.MaxValue - 1, long.MaxValue),
+            (new(922323419147753059, 6691), new(1, 66911), long.MaxValue, null),
+            (new(-789257777549471, 8), new(2907, 271772729), long.MinValue, long.MinValue + 1),
+            (new(-288226322198804771, 6348), new(7, 1421972), null, long.MinValue),
+        ];
+        foreach (var (edge, unit, floor, ceiling) in tooLong)
+        {
+            Assert.Throws<MapExactOverflowException>(() => edge.Divide(unit));
+            Assert.Equal((floor, ceiling), (Whole(edge.FloorOfQuotient), Whole(edge.CeilingOfQuotient)));
+
+            long? Whole(Func<MapExactValue, long> round)
+            {
+                try { return round(unit); }
+                catch (MapExactOverflowException) { return null; }
+            }
+        }
+    }
+
+    [Fact]
     public void ExactValue_RoundsBinary32MidpointsWithoutDoubleRounding()
     {
         const long denominator = 1L << 60;

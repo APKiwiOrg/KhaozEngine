@@ -7,7 +7,7 @@ import re
 import subprocess
 
 INCLUDE_LINE = "^[[:space:]]*#[[:space:]]*(include|include_next|import)[[:space:]]*[<\"]"
-INCLUDE = re.compile(r'#\s*(?:include|include_next|import)\s*([<"])([^>"]+)[>"]')
+INCLUDE = re.compile(r'^[ \t]*#[ \t]*(?:include|include_next|import)[ \t]*([<"])([^>"\n]+)[>"]', re.M)
 FILE_NAME = re.compile(r"[\w+.-]+\.\w+")
 COMMENT = re.compile(r"#.*")
 BUILD_FILES = (".cmake", "CMakeLists.txt")
@@ -17,27 +17,33 @@ class FileReaders:
     """Paths are strings relative to the root in here, because a run asks for tens of thousands of them."""
 
     def __init__(self, root, places, changed, loaded):
-        """Read the includes and the CMake files in these places.
-
-        A CMake file that the build has loaded is only asked about files that are gone.
-        """
+        """Read the includes and CMake files in these places, and of untracked files only those among the changed."""
         self.root = root
-        listed = self.git("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *places)
-        self.known = set(listed.split("\0")) - {""}
-        self.known |= {str(path.relative_to(root)) for path in changed}
+        tracked = self.names("ls-files", *places)
+        self.known = tracked | {str(path.relative_to(root)) for path in changed}
         self.named = defaultdict(set)
         for path in self.known:
             self.named[path.rpartition("/")[2]].add(path)
         self.readers = defaultdict(set)
-        found = self.git("grep", "--untracked", "-I", "-z", "-E", INCLUDE_LINE, "--", *places,
+        # Git searches a commit in its packs, and a search of the working tree opens every file.
+        found = self.git("grep", "--no-line-number", "--no-column", "-I", "-z", "-E", INCLUDE_LINE, "HEAD", "--", *places,
                          accept=(0, 1))
-        for reader, _, text in (line.partition("\0") for line in found.split("\n")):
-            if match := INCLUDE.search(text):
-                for path in self.targets(reader, *match.groups()):
-                    self.readers[path].add(reader)
+        edited = self.names("diff", "--name-only", "--no-renames", "HEAD", "--", *places) | self.known - tracked
+        for reader, _, line in (line.removeprefix("HEAD:").partition("\0") for line in found.split("\n")):
+            if reader not in edited:
+                self.read_includes(reader, line)
+        for reader in edited:
+            if (root / reader).is_file():
+                self.read_includes(reader, (root / reader).read_text(encoding="utf-8", errors="replace"))
+        # A CMake file that the build has loaded is only asked about files that are gone.
         for reader in self.known:
             if reader.endswith(BUILD_FILES) and (root / reader).is_file():
                 self.read_build_file(reader, root / reader in loaded)
+
+    def read_includes(self, reader, text):
+        for match in INCLUDE.finditer(text):
+            for path in self.targets(reader, *match.groups()):
+                self.readers[path].add(reader)
 
     def read_build_file(self, reader, is_loaded):
         text = COMMENT.sub("", (self.root / reader).read_text(encoding="utf-8", errors="replace"))
@@ -45,6 +51,9 @@ class FileReaders:
             for path in self.named.get(name, ()):
                 if not is_loaded or not (self.root / path).exists():
                     self.readers[path].add(reader)
+
+    def names(self, command, *arguments):
+        return set(self.git(command, "-z", *arguments).split("\0")) - {""}
 
     def git(self, *arguments, accept=(0,)):
         result = subprocess.run(["git", "-C", str(self.root), *arguments], capture_output=True, text=True,

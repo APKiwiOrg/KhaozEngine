@@ -62,12 +62,16 @@ public sealed class GroundPursuitRouteTests
 
         internal override NavRouteAnswer OnLevel(NavPath path, int index, Vector2 begin, Vector3 feet) => level(index);
 
-        internal override NavRouteAnswer FindRest(NavPath path, Span<Vector3> feet)
+        internal override NavRouteAnswer FindRest(NavPath path, Span<Vector3> feet, int first = 0)
         {
             for (int i = 0; i < feet.Length; i++) feet[i] = new(path.Waypoints[i].Position.X, 0f, path.Waypoints[i].Position.Y);
             return Yes;
         }
 
-        internal override NavDropTraversal? Drop(NavPath path, int index) => null;
+        internal override NavRouteAnswer Drop(NavPath path, int index, out NavRouteDrop drop)
+        {
+            drop = default;
+            return No;
+        }
     }
 }

@@ -14,11 +14,11 @@ internal sealed class NavSpaceRouteMap(NavSpace space) : NavRouteMap
     internal override NavRouteAnswer OnLevel(NavPath path, int index, Vector2 begin, Vector3 feet)
         => _space.LayerAt(feet) == path.Waypoints[index].Layer ? NavRouteAnswer.Yes : NavRouteAnswer.No;
 
-    internal override NavRouteAnswer FindRest(NavPath path, Span<Vector3> feet)
+    internal override NavRouteAnswer FindRest(NavPath path, Span<Vector3> feet, int first = 0)
     {
         for (int i = 0; i < feet.Length; i++)
         {
-            NavWaypoint waypoint = path.Waypoints[i];
+            NavWaypoint waypoint = path.Waypoints[first + i];
             if ((uint)waypoint.Layer >= (uint)_space.Layers.Count ||
                 !float.IsFinite(waypoint.Position.X) || !float.IsFinite(waypoint.Position.Y)) return NavRouteAnswer.No;
             NavGrid grid = _space.Layers[waypoint.Layer];
@@ -29,7 +29,7 @@ internal sealed class NavSpaceRouteMap(NavSpace space) : NavRouteMap
         return NavRouteAnswer.Yes;
     }
 
-    internal override NavDropTraversal? Drop(NavPath path, int index)
+    internal override NavRouteAnswer Drop(NavPath path, int index, out NavRouteDrop drop)
     {
         if (index == 0) throw new InvalidOperationException("A Drop requires a mandatory source waypoint.");
         NavWaypoint source = path.Waypoints[index - 1], landing = path.Waypoints[index];
@@ -40,6 +40,7 @@ internal sealed class NavSpaceRouteMap(NavSpace space) : NavRouteMap
         float ty = to.RestingHeightAt(tx, tz) ?? throw new InvalidOperationException("Drop landing has no physical height.");
         Vector2 start = from.CellCenter(sx, sz), end = to.CellCenter(tx, tz);
         var link = new NavLink(source.Layer, sx, sz, landing.Layer, tx, tz) { Kind = NavLinkKind.Drop };
-        return new(link, new(start.X, sy, start.Y), new(end.X, ty, end.Y));
+        drop = new(new(link, new(start.X, sy, start.Y), new(end.X, ty, end.Y)), World: null);
+        return NavRouteAnswer.Yes;
     }
 }

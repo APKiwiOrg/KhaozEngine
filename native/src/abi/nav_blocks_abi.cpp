@@ -2,6 +2,7 @@
 #include "common/fp_scope.hpp"
 #include "nav_piece_input.hpp"
 #include "worlddata/nav/block_walk.hpp"
+#include "worlddata/nav/descent_cut.hpp"
 #include "worlddata/nav/map_cut.hpp"
 #include "worlddata/nav/map_handles.hpp"
 #include "worlddata/nav/world_handles.hpp"
@@ -20,10 +21,20 @@ bool valid_square(int32_t x, int32_t z) noexcept {
 }
 
 // What a call reads must not lie where it writes, and is not touched before that is known.
+bool readable(const khaoz_nav_descents& rows, std::span<const output_range> outputs) noexcept {
+    return apart(rows.drops, rows.drop_count, outputs) && apart(rows.faces, rows.face_count, outputs) &&
+           apart(rows.points, rows.point_count, outputs) && apart(rows.owners, rows.owner_count, outputs) &&
+           apart(rows.names, rows.name_bytes, outputs) && apart(rows.fringe, rows.fringe_bytes, outputs) &&
+           given_descents::valid(rows);
+}
+
 bool readable(const khaoz_nav_square_desc& desc, std::span<const output_range> outputs) noexcept {
     return apart(desc.maps, desc.body_count, outputs) && apart(desc.bodies, desc.body_count, outputs) &&
-           apart(desc.water, desc.water_count, outputs) &&
-           std::ranges::all_of(outputs, [&](const auto& output) { return valid_columns(desc.ground, output); });
+           apart(desc.trials, desc.body_count, outputs) && apart(desc.water, desc.water_count, outputs) &&
+           std::ranges::all_of(outputs, [&](const auto& output) { return valid_columns(desc.ground, output); }) &&
+           (!desc.descents || (apart(desc.descents, desc.body_count, outputs) &&
+                               std::ranges::all_of(std::span(desc.descents, desc.body_count),
+                                                   [&](const auto& rows) { return readable(rows, outputs); })));
 }
 
 khaoz_status cut_of(const khaoz_nav_square_desc& desc, std::optional<map_cut>& cut) {
@@ -38,7 +49,10 @@ khaoz_status cut_of(const khaoz_nav_square_desc& desc, std::optional<map_cut>& c
             refuse_piece(KHAOZ_NAV_PIECE_REASON_BODY, {KHAOZ_NAV_PIECE_MAP, i});
         if (low_piece_body(held->owner->body))
             refuse_piece(KHAOZ_NAV_PIECE_REASON_LOW_BODY, {KHAOZ_NAV_PIECE_MAP, i});
-        bodies.push_back({held->owner, source_of(desc.bodies[i])});
+        if (!valid_trial(desc.trials[i]))
+            refuse_piece(KHAOZ_NAV_PIECE_REASON_VALUE, {KHAOZ_NAV_PIECE_MAP, i});
+        bodies.push_back({held->owner, source_of(desc.bodies[i]), desc.trials[i],
+                          desc.descents ? desc.descents[i] : khaoz_nav_descents{}});
     }
     ground_columns ground{desc.ground};
     if (!ground.rows.starts) {

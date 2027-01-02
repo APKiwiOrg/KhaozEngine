@@ -48,7 +48,7 @@ public sealed class MapWaterNativeDependencyTraceTests
                 Assert.Equal(nameof(MapSceneLimits.MaxPatchScopes), unshared.Capacity?.LimitName);
             else
             {
-                Assert.Equal(2, MapWaterDependencyReuseTests.NativeReads(diagnostics));
+                Assert.Equal(3, MapWaterDependencyReuseTests.NativeReads(diagnostics));
                 Assert.Equal(4, resolved);
             }
 

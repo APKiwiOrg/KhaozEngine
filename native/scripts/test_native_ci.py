@@ -570,15 +570,6 @@ class NativeCiTests(unittest.TestCase):
                 ET.SubElement(next(case for case in report if case.get("name") == timestamp), fault, message="Failed")
                 CHECK_RESULTS(report, "ctest", "gpu", rid="osx-arm64")
 
-    def test_every_registered_render_case_is_required(self):
-        native = SCRIPTS.parent
-        render = native / "src/render"
-        registration = "".join(path.read_text(encoding="utf-8")
-                               for path in (render / "CMakeLists.txt", *sorted(render.rglob("*.cmake"))))
-        registered = set(re.findall(r"khaoz_add_doctest\((render\.[\w.]+)", registration))
-        abi, driver = REQUIRED_TEST_GATE["ctest_groups"]("render", native)
-        self.assertEqual(registered, abi | driver | REQUIRED_TEST_GATE["METAL_RENDER_TESTS"])
-
     def test_hosted_save_stop_suite_requires_an_explicit_opt_out(self):
         name = "worlddata.TilesSaveKills"
         verifier = REQUIRED_TEST_GATE["ctest_passed"]
@@ -650,27 +641,56 @@ class NativeCiTests(unittest.TestCase):
                         self.assertEqual(run.returncode == 0, ran, run.stderr)
 
     @staticmethod
-    def registered_gpu_cases(text):
-        def expanded(loop):
-            variable, cases, body = loop.groups()
-            return "\n".join(body.replace(f"${{{variable}}}", case) for case in cases.split())
+    def registered_cases(text):
+        """The cases that a listing registers on any system. A loop this cannot read leaves a name that is in no list."""
+        text = re.sub(r"\b(set|list|function|endfunction|foreach|endforeach|add_test)\s*\(\s*", lambda call: f"{call[1].lower()}(", text, flags=re.IGNORECASE)
+        lists = {}
+        for name, values in re.findall(r"\b(?:set\(|list\((?:APPEND|PREPEND|INSERT)\s+)(\w+)\s+([^)]*)\)", text):
+            lists.setdefault(name, []).extend(values.split())
 
-        text = re.sub(r"function\(add_gpu_suite .*?endfunction\(\)", "", text, flags=re.DOTALL)
-        text = re.sub(r"foreach\((\w+)\s+(?:IN ITEMS\s+)?([^)]*)\)(.*?)endforeach\(\)", expanded, text, flags=re.DOTALL)
-        # A form this does not expand keeps its ${} and so matches no list.
-        names = set(re.findall(r'(?:khaoz_add_doctest\(|add_gpu_case\(|add_test\(\s*NAME\s)\s*"?(gpu\.[^\s")]+)', text))
-        for group, cases in re.findall(r"add_gpu_suite\((\w+)\s+([^)]*)\)", text):
+        def expanded(loop):
+            variable, source, values, body = loop.groups()
+            whole = f"${{{variable}}}"
+            cases = [case for name in values.split() for case in lists.get(name) or [whole]] if source == "LISTS" else values.split()
+            return "\n".join(body.replace(whole, case) for case in cases)
+
+        text = re.sub(r"\bfunction\(add_gpu_(?:case|suite) .*?\bendfunction\(\)", "", text, flags=re.DOTALL)
+        text = re.sub(r"\bforeach\((\w+)\s+(?:IN\s+(ITEMS|LISTS)\s+)?([^)]*)\)(.*?)\bendforeach\([^)]*\)", expanded, text, flags=re.DOTALL)
+        names = set(re.findall(r'\b(?:khaoz_add_doctest|add_gpu_case|add_test)\s*\(\s*(?:NAME\s+)?"?([^\s")]+)', text, re.IGNORECASE))
+        for group, cases in re.findall(r"\badd_gpu_suite\((\w+)\s+([^)]*)\)", text):
             names.update(f"gpu.{group}.{case}" for case in cases.split())
         return names
 
-    def test_every_registered_gpu_case_is_required(self):
+    def test_every_registered_case_is_required(self):
         native = SCRIPTS.parent
-        registered = set().union(*(self.registered_gpu_cases((native / path).read_text(encoding="utf-8"))
-                                   for path in ("src/gpu/CMakeLists.txt", "src/platform/tests/CMakeLists.txt")))
-        abi, driver = REQUIRED_TEST_GATE["ctest_groups"]("gpu", native)
-        metal = REQUIRED_TEST_GATE["domain_ctest_names"]("gpu-metal", native)
-        cocoa = {name for name in REQUIRED_TEST_GATE["COCOA_TESTS"] if name.startswith("gpu.")}
-        self.assertEqual(registered, abi | driver | metal | cocoa)
+        # The native gate runs this test for the files that it finds named here, by two parts of a folder and an ending.
+        listings = {path for path in (native.parent / "native/src").rglob("*") if path.name == "CMakeLists.txt" or path.suffix == ".cmake"}
+        beside = {native / "tests/CMakeLists.txt", native / "tests/audio/CMakeLists.txt"}
+        self.assertEqual(beside, set((native / "tests").rglob("CMakeLists.txt")))
+        registered = set().union(*(self.registered_cases(path.read_text(encoding="utf-8")) for path in listings | beside))
+        rosters = {path.stem: REQUIRED_TEST_GATE["domain_ctest_names"](path.stem, native)
+                   for path in (native / "ci/required-ctest").glob("*.txt")}
+        decoder = {"audio_decoder", "audio_decoder_no_vorbis_lpc_to_lsp"}
+        self.assertEqual({(domain, name) for domain, names in rosters.items() for name in names - decoder
+                          if not name.startswith(domain.partition("-")[0] + ".")}, set())
+        required = set().union(*rosters.values(), CTEST_NAMES, *(REQUIRED_TEST_GATE[name] for name in (
+            "COCOA_TESTS", "METAL_RENDER_TESTS", "LINUX_X64_TESTS", "UNIX_PHYSICS_TESTS", "MAC_PHYSICS_TESTS")))
+        # A step of Product CI runs the first one alone. The other passes by failing, which its own property requires.
+        required |= {"platform.CocoaDeferredWarp", "doctest.RefusesEmptySelection"}
+        self.assertEqual(registered, required)
+
+    def test_cases_of_one_system_are_required_there(self):
+        cases = {"deferred-cancel": ("linux-x64", "linux-arm64", "osx-arm64"), "first-touch": ("osx-arm64",)}
+        names = {f"physics.AllocationFailure.{case}": systems for case, systems in cases.items()}
+        shared = [*CTEST_NAMES, *REQUIRED_TEST_GATE["domain_ctest_names"]("physics", SCRIPTS.parent)]
+        for rid in ("linux-x64", "linux-arm64", "osx-arm64", "win-x64"):
+            here = [name for name, systems in names.items() if rid in systems]
+            extra = sorted(REQUIRED_TEST_GATE["LINUX_X64_TESTS"]) if rid == "linux-x64" else []
+            CHECK_RESULTS(results("ctest", [*shared, *extra, *here]), "ctest", "physics", rid=rid)
+            for left_out in here:
+                with self.subTest(rid=rid, left_out=left_out), self.assertRaisesRegex(ValueError, re.escape(left_out)):
+                    ran = [*shared, *extra, *(name for name in here if name != left_out)]
+                    CHECK_RESULTS(results("ctest", ran), "ctest", "physics", rid=rid)
 
     def test_ctest_gives_metal_and_the_window_server_to_one_case_at_a_time(self):
         # The Vulkan driver of a Mac compiles its shaders with Metal.

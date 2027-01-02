@@ -90,9 +90,8 @@ internal sealed class MapBoundarySources(MapScopedSurfaces view)
     IEnumerable<(MapPatchKey Anchor, MapTopologyRecord Record)> PatchRecords()
     {
         foreach (var (key, _) in view.Witness.Present)
-            if (view.TryAcquiredPatch(key, out var patch, out _) && patch is not null)
-                foreach (var record in patch.Records)
-                    yield return (key, record);
+            foreach (var record in view.BorrowRecordsIn(key))
+                yield return (key, record);
     }
 
     void Count(MapPatchKey? patch, bool add)

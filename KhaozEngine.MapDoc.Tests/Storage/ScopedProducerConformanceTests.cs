@@ -345,25 +345,42 @@ public sealed class ScopedProducerConformanceTests
         }
     }
 
+    /// <summary>The long cell over the window reaches past it, and the floor there is read for its bound alone. What the records of that floor name is nothing to the window.</summary>
     [Fact]
-    public void Acquire_BoundReadsDoNotStartAnotherRecordExpansion()
+    public void Acquire_ABoundBesideTheWindow_BringsNothingThatItsRecordsName()
+    {
+        var source = new R2AcquisitionProbeSource(AcquisitionBoundFixtures.LongCell(), new[] { new MapPatchKey("top", 0, 0) });
+        MapScopedSurfaces view = ScopeFixtures.Acquire(source, ScopeFixtures.Around(WorldFrame.Origin, 121, 0.5f, 0.25f) with { Roles = new[] { MapSurfaceRole.Ceiling } });
+        Assert.Equal(MapAcquireStatus.Complete, view.Status);
+        Assert.Equal(new MapPatchKey[] { new("low", 1, 0), new("low", 2, 0) }, source.Session.ExplicitReads);
+        Assert.Equal(new[] { "hall", "hall-cells" }, view.Witness.Records.Select(r => r.Id).Order());
+    }
+
+    /// <summary>The window asks for ceilings alone and gets the floor below it through a footprint. What the records of that floor name comes too, within the limits of the window.</summary>
+    [Fact]
+    public void Acquire_ABoundUnderTheWindow_BringsWhatItsRecordsName()
     {
         MapDocument doc = AcquisitionBoundFixtures.AcquiredBounds();
         var low = new MapPatchKey("low", 0, 0);
         var third = new MapPatchKey("low", 10, 0);
-        doc.Surfaces.Patches[low].Records.Add(AcquisitionBoundFixtures.Space("bound-only") with { Parent = new("third-room", third) });
+        doc.Surfaces.Patches[low].Records.Add(AcquisitionBoundFixtures.Space("of-the-bound") with { Parent = new("third-room", third) });
         MapSurfacePatch remote = AcquisitionBoundFixtures.Patch(third, 0);
         remote.Records.Add(AcquisitionBoundFixtures.Space("third-room"));
         AcquisitionBoundFixtures.Add(doc, remote);
-        var probe = new R2AcquisitionProbeSource(doc, new[] { new MapPatchKey("top", 0, 0) });
-        MapScopedSurfaces view = ScopeFixtures.Acquire(probe, AcquisitionBoundFixtures.AcquiredScope with { Roles = new[] { MapSurfaceRole.Ceiling } });
+        var (probe, view) = Ceilings(patches: 3);
         Assert.Equal(MapAcquireStatus.Complete, view.Status);
-        Assert.Equal(new[] { low }, probe.Session.ExplicitReads);
-        Assert.DoesNotContain(third, probe.Session.ExplicitReads);
+        Assert.Equal(new[] { low, third }, probe.Session.ExplicitReads);
         Assert.Contains("low", probe.Session.SurfaceLookups);
-        Assert.Equal(0, view.RecordReads);
-        Assert.Equal(MapPatchStatus.Present, view.Patch(low).Status);
-        Assert.Equal(MapPatchStatus.Unloaded, view.Patch(third).Status);
+        Assert.Equal(1, view.RecordReads);
+        Assert.All(new[] { low, third }, key => Assert.Equal(MapPatchStatus.Present, view.Patch(key).Status));
+        Assert.Subset(view.Witness.Records.Select(r => r.Id).ToHashSet(), new HashSet<string> { "of-the-bound", "third-room" });
+        Assert.Equal(MapAcquireStatus.CapacityExceeded, Ceilings(patches: 2).View.Status);
+
+        (R2AcquisitionProbeSource Probe, MapScopedSurfaces View) Ceilings(int patches)
+        {
+            var source = new R2AcquisitionProbeSource(doc, new[] { new MapPatchKey("top", 0, 0) });
+            return (source, ScopeFixtures.Acquire(source, AcquisitionBoundFixtures.AcquiredScope with { Roles = new[] { MapSurfaceRole.Ceiling }, Limits = new(MaxCandidatePatches: patches) }));
+        }
     }
 
     [Fact]

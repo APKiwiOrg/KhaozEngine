@@ -23,6 +23,8 @@ struct level_map {
     float cell{0.25F};
     double step{0.4};
     double radius{0.2};
+    double reach{0.5}; ///< How far a surface may lie above or below the feet, more where the body climbs steep slopes.
+    double climb{0.0}; ///< How far a walk to the next cell leads up or down on a steep slope, where more than a step.
     double body_height{1.8};
     float lift{};                          ///< How far a body rests above each surface, as a capsule does on a slope.
     std::vector<std::vector<float>> lifts; ///< The same for each cell of each level, in place of the one for all.
@@ -75,6 +77,8 @@ struct level_map {
         part.cell = cell;
         part.step = step;
         part.radius = radius;
+        part.reach = reach;
+        part.climb = climb;
         part.body_height = body_height;
         part.lift = lift;
         part.first = {first.x + from.x, first.z + from.z};
@@ -155,7 +159,7 @@ struct level_map {
             if (x < 0 || z < 0 || x >= width || z >= height)
                 continue;
             if (const float there = at({from.level, x, z});
-                !std::isnan(there) && std::abs(there - here) <= static_cast<float>(step))
+                !std::isnan(there) && std::abs(there - here) <= static_cast<float>(std::max(step, climb)))
                 bits |= 1U << to;
         }
         return static_cast<uint8_t>(bits);
@@ -210,7 +214,7 @@ struct level_map {
         input.layers = layers.data();
         input.links = renamed.data();
         input.columns = rows.columns;
-        input.body = {radius, body_height, 0.5, step, 0, 0, 0, {}};
+        input.body = {radius, body_height, reach, step, 0, 0, 0, {}};
         input.layer_count = static_cast<uint32_t>(layers.size());
         input.link_count = static_cast<uint32_t>(renamed.size());
         khaoz_worldstore_token map = 0;

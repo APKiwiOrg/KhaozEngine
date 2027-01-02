@@ -4,12 +4,14 @@
 import json
 from pathlib import Path
 import runpy
+import subprocess
 import sys
 import tempfile
 import unittest
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
+from csharp_test_source import tracked
 from native_test_skips import system_skips
 from required_test_lists import (Entry, METAL, ORACLE, REQUIRED, RUNNER, TILES, VULKAN, WORLD_DATA, WORLD_PROJECT, metal_entries,
                                  required_entries, vulkan_entries)
@@ -185,6 +187,23 @@ class RequiredNamesTests(unittest.TestCase):
                 Entry(f"{ORACLE} [companions.managed].restored", WORLD_DATA + "CacheTests.Reads", WORLD_PROJECT),
             ], [next(entries) for _ in range(4)])
 
+
+    def test_sources_come_from_the_index_or_from_the_working_copy_that_differs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            git = lambda *args: subprocess.run(["git", "-C", temp, *args], check=True, capture_output=True)
+            git("init", "-q")
+            for name in ("Same.cs", "Changed.cs", "Deleted.cs"):
+                (root / name).write_text("indexed", encoding="utf-8")
+            git("add", ".")
+            (root / "Changed.cs").write_text("on disk", encoding="utf-8")
+            (root / "Deleted.cs").unlink()
+            for name in ("Announced.cs", "Untracked.cs"):
+                (root / name).write_text("new", encoding="utf-8")
+            git("add", "-N", "Announced.cs")
+            self.assertEqual({"Same.cs": "indexed", "Changed.cs": "on disk", "Announced.cs": "new"},
+                             dict(tracked(root, "*.cs", working=True)))
+            self.assertEqual({"Same.cs", "Changed.cs", "Deleted.cs", "Announced.cs"}, set(dict(tracked(root, "*.cs"))))
 
     def test_a_native_test_does_not_skip_by_operating_system_alone(self):
         attribute = """

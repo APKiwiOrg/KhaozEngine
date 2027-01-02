@@ -57,9 +57,13 @@ internal static partial class NativeSceneFixtures
         }
         bindings.Add(new(new(MapPrefabChildKind.Marker, "pin"), "pin", null, false));
         var patch = fixture.Document.Surfaces.Patches[new("ground", 0, 0)];
-        foreach (string id in new[] { "room-a", "room-b" })
-            patch.Records.Add(new MapSpaceDoc(id, MapSpaceKind.Room, null, null, Array.Empty<string>(),
-                Array.Empty<MapBoundaryRef>(), Array.Empty<MapBoundaryRef>(), Array.Empty<MapRecordRef>()));
+        var outside = new MapRecordRef("outside", patch.Key);
+        patch.Records.AddRange([new MapSpaceDoc(outside.Id, MapSpaceKind.Exterior, null, null, [], [], [], []), new MapSpaceFootprint("outside-cells", outside, patch.Key, [0],
+            new(MapBoundKind.SupportFloor, "ground", null), new(MapBoundKind.OpenTop, null, null))]);
+        // The rooms lie high above everything that is placed here.
+        foreach (var (id, floor) in new[] { ("room-a", 50), ("room-b", 60) })
+            patch.Records.AddRange([new MapSpaceDoc(id, MapSpaceKind.Room, outside, null, [], [], [], []), new MapPrismDomain(id + "-ring", 1, new(id, patch.Key), outside, "", "level",
+                new(MapLatticeFrame.ImportedMetreCentimetre, [new(0, 0, 1, 1)], []), floor, floor + 3)]);
         var surface = fixture.Document.Surfaces.Refs[0];
         fixture.Document.Surfaces.Refs[0] = surface with
         {
@@ -71,7 +75,8 @@ internal static partial class NativeSceneFixtures
         {
             new MapRoofLinkDoc("roof-a-room", World(MapPrefabChildKind.Placement, "roof-a"), new[] { World(MapPrefabChildKind.Record, "room-a") }, Array.Empty<MapPrefabReference>(), 3),
             new MapRoofLinkDoc("roof-b-room", World(MapPrefabChildKind.Placement, "roof-b"), new[] { World(MapPrefabChildKind.Record, "room-b") }, Array.Empty<MapPrefabReference>(), 3)
-        }, Array.Empty<MapRoofGroupDoc>(), Array.Empty<MapLocalLightDoc>(), Array.Empty<MapLocalMarkerDoc>());
+        }, Array.Empty<MapRoofGroupDoc>(), Array.Empty<MapLocalLightDoc>(), Array.Empty<MapLocalMarkerDoc>())
+        { Storeys = [new(1, "level", "Level", null)] };
         fixture.Document.NumericIdHighWaterMark = 105;
         fixture.Document.Prefabs = new(1, 1, new[]
         {

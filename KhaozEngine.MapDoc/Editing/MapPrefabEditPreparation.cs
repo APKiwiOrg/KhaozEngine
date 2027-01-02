@@ -46,7 +46,7 @@ internal static class MapPrefabEditPreparation
             after.Surfaces.Refs[i] = surface with
             {
                 SemanticSha256 = MapSurfaceSemantics.SurfaceDigest(surface, after.Surfaces.Patches
-                    .Where(p => p.Key.SurfaceId == surface.Id).Select(p => new KeyValuePair<MapPatchKey, string>(p.Key, MapSurfaceSemantics.PatchDigest(p.Value)))),
+                    .Where(p => p.Key.SurfaceId == surface.Id).Select(p => new KeyValuePair<MapPatchKey, string>(p.Key, after.Surfaces.PatchDigest(p.Value)))),
             };
         }
         MapPrefabAttachmentDescriptors.Refresh(after);

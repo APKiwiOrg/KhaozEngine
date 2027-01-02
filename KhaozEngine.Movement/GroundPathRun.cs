@@ -1,4 +1,6 @@
+using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Numerics;
 using KhaozEngine.Navigation;
 
 namespace KhaozEngine.Movement;
@@ -11,7 +13,7 @@ internal sealed class GroundPathRun(GroundPathMap map, GroundQuestion question, 
     private const int MostStarts = 4;
 
     private bool _goesOn;
-    private long _revision;
+    private long _revision, _edits;
     private NavBlockPlace? _lacking;
 
     internal GroundPathMap Map => map;
@@ -22,19 +24,36 @@ internal sealed class GroundPathRun(GroundPathMap map, GroundQuestion question, 
     [MemberNotNullWhen(true, nameof(_lacking))]
     internal bool Waits => _lacking is not null;
 
-    /// <summary>Whether the map changed since the question began to wait. If not, it asks for its block again, because
-    /// the loader only hears what movers still want.</summary>
-    internal bool CanGoOn()
+    /// <summary>Whether its search stopped at a limit of work and goes on from there.</summary>
+    internal bool GoesOn => _goesOn && !Waits;
+
+    /// <summary>Whether it can go on. One that waits for a block needs a change, or only one that helps it.</summary>
+    internal bool CanGoOn(bool onlyWithItsBlockOrAnEdit = false)
     {
         map.World.RequireLive();
         if (!Waits) return true;
-        if (map.World.Revision.Now == _revision)
+        long now = map.World.Revision.Now;
+        if (now == _revision || (onlyWithItsBlockOrAnEdit && map.World.Edits == _edits && IsAbsent(_lacking.Value)))
         {
+            _revision = now;
+            // The loader only hears what movers still want.
             map.World.Want(_lacking.Value);
             return false;
         }
         _lacking = null;
         return true;
+    }
+
+    private bool IsAbsent(NavBlockPlace place)
+    {
+        NavWorldFrame frame = map.World.Frame;
+        Vector3 middle = frame.MiddleOf(place, question.Start.Y);
+        // The middle of a block at the edge can lie beyond it, where no block is missing.
+        float inside = frame.CellSize / 2;
+        middle.X = Math.Clamp(middle.X, frame.Edge.min_x + inside, frame.Edge.max_x - inside);
+        middle.Z = Math.Clamp(middle.Z, frame.Edge.min_z + inside, frame.Edge.max_z - inside);
+        map.View.StartsRoute(middle, out NavBlockPlace? missing);
+        return missing == place;
     }
 
     /// <summary>Forgets what the search did, which another question now uses.</summary>
@@ -46,6 +65,7 @@ internal sealed class GroundPathRun(GroundPathMap map, GroundQuestion question, 
         for (int start = 0; start < MostStarts; start++)
         {
             // Read first, so a change during the call makes the question look again.
+            _edits = map.World.Edits;
             _revision = map.World.Revision.Now;
             NavWorldAnswer answer;
             if (_goesOn)

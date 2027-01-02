@@ -1019,6 +1019,15 @@ removed instance inventories and retired transfers without recreating live stand
 Detached publication snapshots clone mutable roots structurally and share immutable payload members.
 They accept complete tiled worlds beyond the monolithic surface embedding envelope.
 
+An edit encodes no authored ground that it leaves alone, with the exceptions at the end. The surface set of an
+edited document keeps the digests of its patches, each with a copy of the content that it was computed from, and
+every copy of the set shares them. An answer is given only after that copy was compared, so a patch that was changed
+in place or replaced is encoded again. Opening or binding a document encodes each patch once. A patch that is not in
+the map, such as a removed one or one of a refused import, is forgotten a few edits later. Refused edits count too.
+A document that is not edited keeps none of this. Three things are still encoded by every command that reads them:
+ground with a pose of its own, the surfaces of prefabs, and the ground under the plants that a command works out
+again.
+
 `PrefabAssetEditCommand(edit, beforeAssets, afterAssets)` switches an immutable prefab version using
 `MapUpdatePrefabAsset`. Its first preparation receives both captured closures. Accepted undo and redo
 restore their matching roots and closures without looking up ambient files.
@@ -1417,6 +1426,26 @@ verified `MapNativeRenderContext`, binding source, closure, extent proofs, rende
 It must return the source's exact closure instance. Missing native host/observer input refuses explicitly.
 `ViewportWorld` uses `NativeMapView` and `MapScene3DSink`. Accepted state remains visible while a
 replacement is pending. A refused replacement retains the accepted witness and draws.
+
+`MapEditorOptions.SessionLimits` says what the view may read and prepare. The view has higher limits than a game, because
+an author looks at any place of the map, also at one that is not finished yet. The limits of the game stay as they are, so
+a place that opens here can still refuse in the game. The defaults leave about half free on full ground, 64 by 64 cells of
+1 m in every patch. A window needs there:
+
+| Limit | On a corner, 4 patches | In the middle of a patch, 9 patches | In the middle, with a second floor in every patch | Default of the session |
+| --- | --- | --- | --- | --- |
+| `Query.MaxPageReads` | 34 | 36 | 78 | 224 |
+| `Query.MaxRecordReads` | 16 | 17 | 38 | 128 |
+| `Render.MaxPlanBytes`, also for `MaxPreparedBytes` | 44 MB | 85 MB | 94 MB | 201 MB |
+| `MaxPreparedFaces` | 65,536 | 147,456 | 153,600 | 320,000 |
+| `Render.MaxResidentCpuBytes` | 130 MB | 232 MB | 242 MB | 537 MB |
+
+With the buildings of a small village on that ground and its second floor, a window needs 104 page reads and 50 record
+reads.
+
+Soft paint costs far more than plain ground, about 0.28 MB for each cell with a soft edge.
+When a limit stops a window, the notice over the status strip names the place, the limit, the need and the allowance
+(`mapeditor.view.refused.limit`).
 
 `DriveEnvironment` controls application of host lighting. Native capture requests use the same policy,
 view and snapshot contract documented by [MapDoc.Render3D](../KhaozEngine.MapDoc.Render3D/README.md).

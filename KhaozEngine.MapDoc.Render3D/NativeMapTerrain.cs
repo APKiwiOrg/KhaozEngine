@@ -10,6 +10,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using KhaozEngine.MapDoc.Editing;
 using KhaozEngine.MapDoc.Scene;
+using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.Render3D;
 
@@ -40,10 +41,16 @@ public static class NativeMapTerrain
         {
             admission.ReserveBytes(512);
             var sources = new MapBoundarySources(scene.SurfaceView);
-            var canonical = Capture(scene, admission, sources);
+            bool everything = MapTerrainFeatherIndex.Work.Current?.WholeNeighboursForTests == true;
+            var read = Capture(scene, admission, sources, everything);
             var regionLookup = scene.PaintRegions.Values.SelectMany(p => p.Regions).ToLookup(r => r.Face);
             using var partitionScratch = admission.Workspace();
-            var partitions = canonical.SelectMany(f => MapTerrainPaint.Partition(f, regionLookup[f.Face.Key], admission, partitionScratch)).ToArray();
+            var painted = read.SelectMany(f => MapTerrainPaint.Partition(f, regionLookup[f.Face.Key], admission, partitionScratch)).ToArray();
+            // A scene holds one more ring of ground for the fade at a common edge. That ground has no faces here.
+            // The window that lies over it draws it, with all its strips and neighbours.
+            bool Drawn(MapFaceKey face) => face.Patch is not { } patch || scene.SurfaceView.Meets(patch);
+            var canonical = read.TrueForAll(f => Drawn(f.Face.Key)) ? read : read.FindAll(f => Drawn(f.Face.Key));
+            var partitions = ReferenceEquals(canonical, read) ? painted : Array.FindAll(painted, p => Drawn(p.Face));
             var palettes = Palettes(canonical, partitions, maxMaterials, admission);
             var required = palettes.Sets.SelectMany(s => s).Distinct().Order().ToArray();
             var layers = new Dictionary<ushort, MapTerrainLayer>();
@@ -60,7 +67,7 @@ public static class NativeMapTerrain
             var materials = palettes.Sets.Select(ids => new MapTerrainMaterialSet(ids.Order().Select(id => layers[id]))).ToArray();
             var byKey = canonical.ToDictionary(f => f.Face.Key);
             MapTerrainMesh.Admit(partitions, byKey, admission);
-            var boundaries = MapTerrainPaint.Boundaries(partitions, scene.SurfaceView, admission, sources);
+            var boundaries = MapTerrainPaint.Boundaries(painted, scene.SurfaceView, admission, sources, everything ? null : p => Drawn(p.Face));
             sources.Clear();
             var parts = new List<MapTerrainPart>();
             using (var outlines = new MapTerrainFeatherIndex.Cache(admission, boundaries))
@@ -93,24 +100,26 @@ public static class NativeMapTerrain
     }
 
     internal static List<MapTerrainCanonicalFace> Capture(MapScopedScene scene, MapSceneAdmission admission) =>
-        Capture(scene, admission, new MapBoundarySources(scene.SurfaceView));
+        Capture(scene, admission, new MapBoundarySources(scene.SurfaceView), everything: true);
 
-    static List<MapTerrainCanonicalFace> Capture(MapScopedScene scene, MapSceneAdmission admission, MapBoundarySources sources)
+    static List<MapTerrainCanonicalFace> Capture(MapScopedScene scene, MapSceneAdmission admission, MapBoundarySources sources, bool everything)
     {
         using var preparation = admission.BeginPreparation();
         var result = new List<MapTerrainCanonicalFace>();
         if (!scene.Scope.Channels.HasFlag(MapSceneChannels.Terrain)) return result;
         var view = scene.SurfaceView;
         var surfaces = scene.Surfaces;
+        var neighbours = everything ? null : new MapTerrainNeighbours(scene, surfaces);
         foreach (var surface in surfaces.Refs.Where(s => s.Role != MapSurfaceRole.PaintOverride).OrderBy(s => s.Id, StringComparer.Ordinal))
         {
             var paint = view.Surfaces.Where(s => s.Role == MapSurfaceRole.PaintOverride && s.PaintTargetSurfaceId == surface.Id &&
                 view.EffectiveContext?.IsPartialPaint(s) != true).OrderBy(s => s.PaintPriority).ThenByDescending(s => s.Id, StringComparer.Ordinal).ToArray();
             foreach (var patch in surfaces.Patches.Values.Where(p => p.Key.SurfaceId == surface.Id))
             {
+                if ((neighbours is null ? MapSlotCellMask.All : neighbours.Cells(patch)) is not { } cells) continue;
                 using var patchPreparation = admission.BeginPreparation();
                 int start = result.Count;
-                var compiled = MapSurfaceCompiler.Compile(surface, patch);
+                var compiled = MapSurfaceCompiler.Compile(surface, patch, cells, MapSurfaceCompiler.MaxFacesPerPatch);
                 foreach (var source in paint)
                     foreach (var key in view.Witness.Present.Select(p => p.Key).Where(k => k.SurfaceId == source.Id).Order())
                         if (view.TryAcquiredPatch(key, out var overridePatch, out _) && overridePatch is not null)
@@ -127,7 +136,7 @@ public static class NativeMapTerrain
         }
         sources.Plan<MapWallStrip>();
         sources.Plan<MapSurfaceSeam>();
-        foreach (var strip in surfaces.AllRecords().OfType<MapWallStrip>().OrderBy(s => s.Id, StringComparer.Ordinal))
+        foreach (var strip in MapSpaceGeometry.Records(view).OfType<MapWallStrip>().OrderBy(s => s.Id, StringComparer.Ordinal))
         {
             if (!surfaces.TryGetRecord(strip.LowerChain, out var lower) || lower is not MapBoundaryChain low ||
                 !surfaces.TryGetRecord(strip.UpperChain, out var upper) || upper is not MapBoundaryChain high)

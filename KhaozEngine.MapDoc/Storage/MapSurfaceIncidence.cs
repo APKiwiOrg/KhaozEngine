@@ -97,7 +97,7 @@ internal sealed class MapSurfaceIncidence
                 }
                 break;
             case MapVerticalLink link:
-                foreach (MapRecordRef reference in link.GeometryOwners.Concat(link.Openings).Concat(link.Portals))
+                foreach (MapRecordRef reference in MapSurfaceReferences.Carriers(link))
                     if (set.TryGetRecord(reference, out MapTopologyRecord? target))
                         foreach (Shape shape in Geometry(set, frames, target!, visiting)) yield return shape;
                 break;
@@ -108,14 +108,8 @@ internal sealed class MapSurfaceIncidence
     {
         for (int i = 1; i < points.Length; i++) yield return Shape.Line(points[i - 1], points[i]);
     }
-    static IEnumerable<Shape> Cells(Dictionary<string, MapLatticeFrame> frames, MapPatchKey key, IReadOnlyList<int> slots)
-    {
-        foreach (int cell in slots)
-        {
-            long x = checked(key.SlotX * 64 + cell % 64), z = checked(key.SlotZ * 64 + cell / 64);
-            yield return Shape.Rectangle(MapSurfaceRanges.World(new(x, z, checked(x + 1), checked(z + 1)), frames[key.SurfaceId]));
-        }
-    }
+    static IEnumerable<Shape> Cells(Dictionary<string, MapLatticeFrame> frames, MapPatchKey key, IReadOnlyList<int> slots) =>
+        MapSurfaceRanges.Blocks(key, slots).Select(block => Shape.Rectangle(MapSurfaceRanges.World(block, frames[key.SurfaceId])));
     sealed record Shape(MapExactRect Bounds, MapExactXz? A, MapExactXz? B, MapExactXz? C)
     {
         internal static Shape Rectangle(MapExactRect bounds) => new(bounds, null, null, null);

@@ -19,7 +19,7 @@ class Final(GateCase):
         cls.fixture.commit("native")
         cls.fixture.product_ci(hosted_run(cls.fixture.git("rev-parse", "HEAD"), [hosted_job()]))
         cls.working = cls.fixture.gate("--base", "HEAD~1", *without("checks"))
-        cls.first = cls.fixture.gate(*FINAL, KE_NATIVE_COCOA_WARP_TESTS="1")
+        cls.first = cls.fixture.gate(*FINAL, KE_NATIVE_COCOA_WARP_TESTS="1", NINJA_STATUS="%p ")
 
     def test_takes_what_hosted_ci_cannot_show_of_a_native_change(self):
         self.assertEqual(self.first.code, 0, self.first.output)

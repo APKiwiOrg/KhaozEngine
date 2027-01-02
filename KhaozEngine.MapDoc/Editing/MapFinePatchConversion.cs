@@ -10,11 +10,14 @@ namespace KhaozEngine.MapDoc.Editing;
 /// <summary>Creates an isolated candidate with exact refinement or an explicit authored replacement.</summary>
 public static class MapFinePatchConversion
 {
-    public static MapConversionResult Convert(MapSurfaceSet surfaces, MapFinePatchRequest request)
+    public static MapConversionResult Convert(MapSurfaceSet surfaces, MapFinePatchRequest request) => Convert(surfaces, request, step: false);
+
+    /// <summary>A step of an edit may find a room and its ring in two patches, because only the end of the edit counts.</summary>
+    internal static MapConversionResult Convert(MapSurfaceSet surfaces, MapFinePatchRequest request, bool step)
     {
         ArgumentNullException.ThrowIfNull(surfaces);
         ArgumentNullException.ThrowIfNull(request);
-        try { return ConvertCore(surfaces, request); }
+        try { return ConvertCore(surfaces, request, step); }
         catch (Exception error) when (error is MapExactOverflowException or OverflowException)
         {
             throw new MapDocumentException(MapDocumentRefusal.GeometryNotRepresentable, "fine-patch conversion is not representable", error)
@@ -22,7 +25,7 @@ public static class MapFinePatchConversion
         }
     }
 
-    static MapConversionResult ConvertCore(MapSurfaceSet surfaces, MapFinePatchRequest request)
+    static MapConversionResult ConvertCore(MapSurfaceSet surfaces, MapFinePatchRequest request, bool step)
     {
         if (request.Subdivision is < 2 or > 64) throw new MapDocumentException(MapDocumentRefusal.ValueOutsideRange, "subdivision must be 2 to 64")
         { FieldPath = "Subdivision", ActualInteger = request.Subdivision, MinimumInteger = 2, MaximumInteger = 64 };
@@ -54,8 +57,8 @@ public static class MapFinePatchConversion
                 { FieldPath = "Regions", Index = i, OtherIndex = j };
         }
         MapSurfaceSet candidate = surfaces.Clone();
-        RequireReferences(candidate);
-        MapScopedSurfaces originalView = MapScopedSurfaces.CompleteView(candidate);
+        RequireReferences(candidate, step);
+        MapScopedSurfaces originalView = step ? MapScopedSurfaces.ViewOfAStep(candidate) : MapScopedSurfaces.CompleteView(candidate);
         foreach (var findings in MapSeamValidator.ValidateSources(originalView, [],
             candidate.Patches.Values.Where(p => p.CornerDependencies.Count != 0)))
             RequireValid(findings);
@@ -148,8 +151,8 @@ public static class MapFinePatchConversion
             spaces.Add(plan.Original.Space.Id);
             writes.Add(anchor.Key);
         }
-        RequireReferences(candidate);
-        MapScopedSurfaces view = MapScopedSurfaces.CompleteView(candidate);
+        RequireReferences(candidate, step);
+        MapScopedSurfaces view = step ? MapScopedSurfaces.ViewOfAStep(candidate) : MapScopedSurfaces.CompleteView(candidate);
         foreach (var findings in MapSeamValidator.ValidateSources(view,
             candidate.AllRecords().OfType<MapSurfaceSeam>().Where(s => records.Contains(s.Id)),
             candidate.Patches.Values.Where(p => p.CornerDependencies.Count != 0)))
@@ -203,8 +206,11 @@ public static class MapFinePatchConversion
         return true;
     }
 
-    static void RequireReferences(MapSurfaceSet surfaces) =>
-        RequireValid(MapTopologyReferenceValidator.ValidateFindings(surfaces.Refs, surfaces.Patches.Values));
+    static void RequireReferences(MapSurfaceSet surfaces, bool step)
+    {
+        var findings = MapTopologyReferenceValidator.ValidateFindings(surfaces.Refs, surfaces.Patches.Values);
+        RequireValid(step ? [.. findings.Where(f => f.Reason != MapDocumentRefusal.SpacePrismPatchMismatch)] : findings);
+    }
 
     static void RequireValid(IReadOnlyList<MapDocumentFinding> findings)
     {

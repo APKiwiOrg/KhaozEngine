@@ -95,7 +95,7 @@ public sealed class NativeRoofSharedMembershipAdmissionTests
         var plan = Assert.Single(residency.AcceptedPlans);
         long reachable = 1024 + plan.Inventory.Terrain.RetainedBytes + plan.Inventory.Placements.RetainedBytes +
             plan.Inventory.Water.RetainedBytes + plan.Inventory.Foliage.RetainedBytes + plan.PresentationGeometry.RetainedBytes +
-            plan.RoofEvaluation.RetainedBytes + 128 * 2 + 128L * plan.Resources.Count;
+            plan.RoofEvaluation!.RetainedBytes + 128 * 2 + 128L * plan.Resources.Count;
         // Residency supplies its separately retained foliage context. This fixture has no lights or water cells.
         Assert.Equal(reachable - 2 * (MembershipAdmissionFixtures.Footprint() + 512), plan.PreparationBytes);
         Assert.NotEmpty(ResidencyFixture.Draw(residency).Draws);

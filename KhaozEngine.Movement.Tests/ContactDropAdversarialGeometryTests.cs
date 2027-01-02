@@ -87,7 +87,7 @@ public class ContactDropAdversarialGeometryTests(ITestOutputHelper output)
         Vector3 from = ContactDropProof.Feet(space.Layers[fromLayer], 2, 1), to = ContactDropProof.Feet(space.Layers[toLayer], 3, 1);
         Assert.True(footprint.Accepts(from));
         Assert.True(footprint.Accepts(to));
-        Assert.True(new NavDropFootprint(footprint, ContactDropFixture.Tuning, from, to, 6).Certify());
+        Assert.True(new NavDropFootprint(ContactDropFixture.Tuning, from, to, 6).Certify(footprint));
         int candidates = 0, steps = 0;
         bool flew = false, steep = false;
         using var hooks = ContactNavigationBuildHooks.Install(new()

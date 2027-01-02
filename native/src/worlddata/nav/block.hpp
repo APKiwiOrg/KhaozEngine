@@ -85,6 +85,8 @@ struct block_link {
     int16_t dx, dz;
     uint8_t rank, kind;
     bool terrain;
+
+    [[nodiscard]] bool descends() const noexcept { return kind == KHAOZ_NAV_LINK_DROP && terrain; }
 };
 
 /// A stand in another block that a connected area of this one leads to, in columns from this block's first one.
@@ -156,6 +158,9 @@ class block_body {
     [[nodiscard]] bool refuses(uint32_t areas) const noexcept;
     [[nodiscard]] refused_bits refused(uint32_t surface, uint32_t areas) const noexcept;
     [[nodiscard]] bool refuses_link(const block_link& link, uint32_t areas) const noexcept;
+    /// The records of the drops down a slope, and which of them belongs to a link that is such a drop.
+    [[nodiscard]] const descent_facts& descents() const noexcept { return *descents_; }
+    [[nodiscard]] const descent_way& way_of(const block_link& link) const noexcept;
 
     [[nodiscard]] uint32_t component_count() const noexcept { return areas_.count; }
     [[nodiscard]] uint8_t component(uint32_t surface) const noexcept {
@@ -192,6 +197,7 @@ class block_body {
     std::vector<block_link> links_;
     std::vector<refusal_plane> refusals_;
     connected_areas areas_;
+    std::unique_ptr<const descent_facts> descents_;
 };
 
 /// The stand in a column of a block that is nearest to a height, and the lower one of two at the same distance.
@@ -208,7 +214,11 @@ struct block_source {
     column_frame frame{};
     uint32_t rules{};
     std::vector<body_identity> bodies;
+    std::vector<khaoz_nav_drop_trial> trials;
+    std::vector<descent_names> names;
     std::vector<relied_block> relied;
+
+    [[nodiscard]] std::size_t storage_bytes() const noexcept;
 };
 
 /// The unit of the path map in memory, whole and unchanging.

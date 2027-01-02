@@ -13,7 +13,7 @@ matches the RID. The Windows build uses an x64 MSVC developer shell. Qualified b
 native inputs from the current commit. In the example, `native_build` is an absolute path
 to a new directory. The shipping build matrix and toolchains come from
 [`ci/build-recipe.json`](ci/build-recipe.json). Product CI installs the recipe's exact build tools from
-SHA-256-pinned release archives on every shipping RID. CI caches the archives by RID and recipe hash, verifies restored archives before extraction and downloads replacements for any
+SHA-256-pinned release archives on every shipping RID. CI caches the Linux and macOS archives by RID and recipe hash, verifies restored archives before extraction and downloads replacements for any
 that fail verification. Failed downloads retry with increasing delays. Qualified staging compares
 the recorded tool versions, compiler and build image with the recipe. The macOS and Windows image
 rules allow the hosted image to roll, and so does the AppleClang rule. Windows builds select MSVC
@@ -87,7 +87,8 @@ The `gpu-driver` tests also run in this build. They need `KHAOZ_NATIVE_VULKAN_LO
 | `linux-x64-asan` | The sanitizer job and the lint jobs |
 
 A precompiled header gives a source file includes that it does not name, so the file builds here and fails in a shipping
-build. The machine code is the same, so a final gate builds with this preset and takes the missing check from
+build. Every calculation is the same (see [Strict header check](#strict-header-check)), so a final gate builds with this
+preset and takes the missing check from
 `Build: native-osx-arm64` of Product CI, which compiles that commit without the headers, in a pull request as its merge
 into main. See [Include check](../docs/CONTRIBUTOR-RULES.md#native-gate). Only the preset sets
 `KHAOZ_NATIVE_PRECOMPILED_HEADERS`, and no other build reads the headers in `cmake/precompiled`. Shipping, hosted and
@@ -101,13 +102,14 @@ The local working and final gates can [reuse SDL compiler and SDK probe answers]
 between Mac worktrees. For a fresh probe from an existing folder, configure it directly with `--fresh`. CMake then deletes
 the objects of the top folder as well, so the next build compiles them again.
 
-[`PrecompiledHeaders.cmake`](cmake/PrecompiledHeaders.cmake) gives a precompiled header to each first-party target with
-more than seven C++ sources that share their compile options. Targets that link the GPU dependencies also get Vulkan,
-volk and VMA. Below that size the header costs more to build than it saves. C and Objective-C++ sources build without
-one.
+[`PrecompiledHeaders.cmake`](cmake/PrecompiledHeaders.cmake) gives a precompiled header to each group of more than seven
+C++ sources that share their compile options in a first-party target. Targets that link the GPU dependencies also get
+Vulkan, volk and VMA. Below that size the header costs more to build than it saves. C and Objective-C++ sources build
+without one, and so does a C++ source with the property `SKIP_PRECOMPILE_HEADERS`. CMake makes one header for each
+target, so a second group takes the header of a helper target, `<target>_header_1`, which compiles nothing else.
 
-The header is parsed with the options, flags and definitions its users share, and a source with others builds
-without it. Clang marks a function for strict floating point when it parses it. With a header parsed without
+A header is parsed with the options, flags and definitions its users share. Clang marks a function for strict floating
+point when it parses it. With a header parsed without
 `-frounding-math`, `std::isnan` compiles to other instructions in the world data sources and fewer library calls are
 inlined. Contraction options are read at each use, so a source that only adds `-ffp-contract=off` keeps the header.
 [`check-native-fp-scope.py`](scripts/check-native-fp-scope.py) refuses that option on the generated header, so give it
@@ -188,6 +190,34 @@ never runs.
 
 `cmake --build` does not need `--clean-first`. Warnings are errors in every first-party target, so a file with a
 warning has no object, and the next build compiles it again.
+
+#### Strict header check
+
+Most sources with `-frounding-math` share a header that is parsed with that option. It saves each of them about half a
+second of processor time. The time that a source waits for its compile fell by between 1 and 11 seconds, measured over 32
+sources on a busy Mac, because it opens far fewer files.
+
+With a header Clang drops the strict mark of some library functions that hold no floating point value, and then optimizes
+them differently, mostly by inlining. So these sources calculate the same as in a shipping build, but their machine code
+is not the same byte for byte. Use `macos-arm64` for a comparison of bytes and for times that stand for the shipped
+library.
+
+[`check-native-strict-header.py`](scripts/check-native-strict-header.py) holds that to such functions. It compiles every
+such source with and without its header and compares what Clang hands to its optimizer. Every function, constant, type
+and attribute has to be the same. Their order counts only among those that name a section or hold a directive of inline
+assembly, because code can read a section by position. Only a function that holds no floating point value may have
+another strict mark. The check takes the sources from the compile commands of the build, so a source that gets the
+option later is compared too, and it lists those that have the option and no header. It runs for every domain in the
+[nightly Mac run](../docs/CROSS-PLATFORM.md#nightly-mac-run). By hand it takes a configured dev build. All sources take
+several minutes there, so name those that you changed:
+
+```sh
+python3 -B scripts/check-native-strict-header.py src/worlddata/map/scene_foliage_capture.cpp
+```
+
+When it names a function and a source, take that source out of the header with
+`set_source_files_properties(<source> PROPERTIES SKIP_PRECOMPILE_HEADERS ON)` in its `CMakeLists.txt`, and never ignore
+the finding, because the local tests could then calculate something other than the library that ships.
 
 ### Deliberate faults
 
@@ -3415,8 +3445,8 @@ Two checks hold that nothing is left out:
 - [`check-checkpoint-reads.py`](scripts/check-checkpoint-reads.py) checks the primary sources from the compile database
   and the headers Ninja records. It requires the dependency from `checkpoint.cpp` to the identity header and refuses
   headers from `/usr/local/include` and generated inputs other than that header and the CMake precompiled-header files
-  for the three targets. Every
-  qualified physics build runs it, as does the native gate.
+  for the three targets, those of a helper target `<target>_header_N` included. Every qualified physics build runs it,
+  as does the native gate.
 - The test program `khaoz_native_physics_allocation` links these objects and no others. A call from them into another
   source of ours does not link. Add the target of that source to the rules, the program and the check.
 
@@ -3530,7 +3560,8 @@ classes. An operation that needs a block which is not loaded ends the search.
 
 `khaoz_nav_find_paths` runs a batch of route questions in order, each on a search that the caller made
 with `khaoz_nav_search_create`. A question admits the start, and the goal of a point question, by the
-body's footprint and resting layer. A refusal there answers unreachable. It then searches and, when
+body's footprint and resting layer. A refused goal answers unreachable, and so does a refused start from which
+the body cannot [go back from an edge](#back-from-an-edge). It then searches and, when
 asked, straightens: a waypoint goes only where the walk rule admits the centre line and both side
 lines, 0.499 cells to each side. Side lines along an axis stay inside their cells, oblique ones also
 judge the neighbour rows. The last waypoint and both ends of a hop, a drop or a layer change always
@@ -3550,6 +3581,33 @@ the rest of the batch alone. A warmed search allocates nothing for an equal batc
 whether the body may stand there. A plain map reads the radius and the snap radius of the question for it. A caller uses it to decide whether a finished route still serves a
 body that has moved.
 
+#### Back from an edge
+
+A live body can hang over an edge where no stand admits its footprint. [`way_back.cpp`](src/worlddata/nav/way_back.cpp)
+finds the nearest stand to which it can go back in a straight line, for both kinds of ground. The route of such a start
+is that stand and then, bit for bit, the route from there. `khaoz_nav_find_starts` answers `KHAOZ_NAV_VERDICT_BACK`
+with the cell of the stand, and the rule `KHAOZ_NAV_SEGMENT_BACK` allows the steps to it. A start that is admitted
+costs nothing more.
+
+- It is asked only for a refused start near an edge: where a column within the radius and one column more is a hole or a
+  floor more than a step below the ground that carries the body, or where the ground under the middle lies that far below
+  the feet. The first stands lie that far behind an edge.
+  A body that is off the hole and not there yet can still be refused, because the middle of its cell is over the hole
+  or too near to a wall. The README of
+  [KhaozEngine.Movement](../KhaozEngine.Movement/README.md#back-from-an-edge) says what counts as a hole and as a way.
+- The stands less than a step from the height of that ground are tried first, in the order of their distance, then by Z
+  and X, and after them the others in the same order. A block is waited for as soon as the search reads a column in it.
+  That can be one with floor only, which tells a slope from an edge or which ground carries the body. A question that
+  waited goes on in the stage that it waited in, and each column that it reads is paid for.
+- Two floors are one ground when the columns between them, along one axis and then the other, join them, each by at most
+  a step of height. A gap between floors of the same level joins them too. Where a slope rises more than a step for each
+  column its heights look like an edge. It is none when the bake walks nearly as high a step between two stands beside
+  it or farther along.
+- A step ends no farther from the stand, no more than a step of height below its start and at most a quarter of the
+  radius beside the straight line there. From its end the stand has to be the answer still, or an ordinary walk away
+  where the body may stand. Another stand can be the answer there too, when it lies at least a centimetre nearer than the
+  first one did from the start of the step. So the distance falls with each change, and two stands never take turns.
+
 ### Squares and blocks of a path map
 
 `khaoz_nav_square_write` cuts a square of 256 by 256 columns out of baked maps and gives it as bytes. The maps are
@@ -3558,8 +3616,8 @@ those of the whole path world or of a window of it.
 unit in memory. `khaoz_nav_blocks_facts` reads a block back, and a [path world](#path-worlds) answers questions
 over loaded blocks.
 
-**The version of the file is open.** It stays 1 while the format changes, until the sections for the inputs of
-a bake and for descents are filled. Do not keep files of today.
+**The version of the file is open.** It stays 1 while the format changes, until the section for the inputs of a bake is
+filled. Do not keep files of today.
 
 A block never names a layer, because layer numbers belong to a whole map:
 
@@ -3579,7 +3637,7 @@ A block never names a layer, because layer numbers belong to a whole map:
 | Ground | The captured columns with height, headroom and areas of each surface, and the water |
 | Body | Its numbers and the caller's digest of what shaped it, then where it stands, raw steps, notes, heights at rest, links and refusals |
 | Own columns | Only the columns in which the body does not have the captured ones |
-| Descents | Empty |
+| Descents | How the body tries a drop out before it leaves the edge, in 12 bytes: the seconds of a slice, the most slices, and the most faces that one look at the live shapes takes. Then the record of each drop down a slope, and nothing when the square has none |
 
 The last three repeat for each body. A height is the difference of its bits to a height before it, with the
 sign in the lowest bit, and the four byte positions of a number lie apart, so that Brotli finds what repeats.
@@ -3587,10 +3645,43 @@ The caller packs the file.
 
 **Digest of a block.** It covers the columns, where the bodies stand and rest, and the notes, steps and links
 that lead into another square. A block without anything has a zero digest, whether its square exists or not. The
-relied blocks are those around the square and every one on the way of a link that leaves it, because the
-refusals of a step or a link are read from the columns beside it. They are in no digest, so a change does not
-run on through the world. The reader works out both, the digests and which blocks the list has to name. Whether a
-rank in another square is there, and whether a relied digest still holds, only the other file can tell.
+relied blocks are those around the square and every one on the way of a link that leaves it, because the refusals of a
+step or a link are read from the columns beside it. Around a drop they reach twice the radius of the body that takes
+it, also where it stays in the square, because the bake proves its whole way over that width. They are in no digest,
+so a change does not run on through the world. The reader works out both, the digests and which blocks the list has to
+name. Whether a rank in another square is there, and whether a relied digest still holds, only the other file can
+tell.
+
+**Records of slopes.** A drop over an edge needs its link, the ground and the 12 bytes. A drop down a slope is proven
+over the shapes themselves, so a body compares the live shapes with what the bake saw. `khaoz_nav_square_desc` takes
+the records of each map as `khaoz_nav_descents`, in any order and with a face again for each drop that passes it. The
+file has them once for each block of the source, in the order of the links, so a record needs no name of its own:
+
+- **Names.** The owners of the faces, each as the bytes of two names in UTF-8, and whether the shapes drift, which means that
+  they can hold a corner off its authored place.
+- **Points.** Each corner once. One that floats hold exactly takes 12 bytes, every other one 24.
+- **Faces.** Each face once for each block. Ground comes first and goes by its address and part at its source and by
+  its owner. The name of the source is not in the file, because it ends in a digest over the ground of a whole world.
+  Every other face goes by the number of its solid in the block. With drift a face also says where the shapes hold it,
+  how far that is off, and for ground its three authored corners.
+- **Drops.** The rectangle of columns around both ends and twice the radius, a bit for each of them that says whether a
+  steep face is within the radius, and the faces with one byte each of what they are to this drop: on the way, above,
+  steep, landing, source and target. A face with none of them is the side of a solid that has another side on the way.
+
+The reader refuses a drop down a slope without a record and a record without such a drop as
+`KHAOZ_NAV_PIECE_REASON_DESCENT`. It also refuses a face, point or owner that nothing uses, two faces of one name, a
+set of a drop that is empty or does not fit its others, a rectangle without both ends, and a name that is no UTF-8 or
+holds nothing but what .NET counts as white space, which no owner there can have. Of every solid that a record
+has, a face lies on the way, and of one with flat sides it has all that the block has. Of a mesh of loose triangles it
+has those over its way alone. A block holds at most 4,096
+faces for a body, and a drop 1,024. The writer checks the same and refuses two faces of one name that differ. The
+records are in no digest, because no other square reads them. So an edit of the shapes that leaves every column as it is
+shows in no digest either. Until the file says what a bake read, whoever bakes has to write such a square again.
+
+All lists of a square come from one bake: the ground, the maps, the water and the records. The writer finds a record by
+the two ends of its drop, so it cannot tell one of another bake, just as it cannot tell heights and links of two bakes
+apart. What protects a body is the look at the live shapes. A record that fits them is right wherever it comes from, and
+a shape that no record knows stops a body on its way as it does on a whole map.
 
 **Windows and the edge.** A footprint may not pass the edge of the path world, and the stored refusals say so. The
 edge is a bound of its own, because the last column can be cut. A window ends where the bake cannot look further, so
@@ -3619,8 +3710,8 @@ of each body. A stair leads to a neighbour column, and a hop or drop at most 1,0
 less than its distance, so the search over blocks can keep a price bound of one.
 
 The writer refuses what would pass these limits. It also refuses maps of different frames, a window that is too
-small, an open cell that is not accepted, two stands of one height in a column, and an origin from which a cell
-centre rounds to another place than in the path world.
+small, an open cell that is not accepted, two stands of one height in a column, numbers with which no drop can be tried
+out, and an origin from which a cell centre rounds to another place than in the path world.
 
 Path world creation, writing and reading refuse a body whose height is less than its step, even with headroom
 checks disabled. `KHAOZ_NAV_PIECE_REASON_LOW_BODY` names the body by its zero-based index. The sections are
@@ -3641,7 +3732,8 @@ the associated budget. An update drains the queue outside the publication locks,
 | `khaoz_nav_world_view` | A view of the live world for a body and its excluded areas |
 | `khaoz_nav_world_path` | Starts or resumes a path world question, optionally retaining the route's blocks |
 | `khaoz_nav_route_step` | Checks the retained route before each step. A route that changed or that the budget called in releases its blocks |
-| `khaoz_nav_drop_hold` | Holds one or two blocks of a route independently until its body lands |
+| `khaoz_nav_world_read_drop` | What a body needs before it drops from one stand of its route to the next: both ends at rest, an edge or a slope, how to try it out, the columns under both feet, and the record of a slope |
+| `khaoz_nav_drop_hold` | Holds one or two blocks of a route independently until its body lands. Zero when the route has let go |
 | `khaoz_nav_world_check_levels` | Whether each body is on the level of the leg that it follows |
 | `khaoz_nav_world_stands_under` | The stand under each body |
 | `khaoz_nav_world_budget_counts` | Old bytes, distinct old blocks, holds by kind, changes that waited and bytes queued for disposal, for the default budget when passed zero |
@@ -3650,7 +3742,9 @@ the associated budget. An update drains the queue outside the publication locks,
 A retained route covers the blocks within the body's radius and half a cell along its walking legs and at airborne
 endpoints. The half cell on each axis is there because the height at which a body rests between the middle of a column
 and its border depends on the next column too. Those are the same blocks that a question asks for before it delivers the
-route, unless it closed missing blocks. Ask `khaoz_nav_route_step` before each step all the same, also before the first:
+route, unless it closed missing blocks. A route whose start [goes back from an edge](#back-from-an-edge) also covers every
+block within three radii and four columns of its start along each axis, because any of them can decide which
+stand it goes back to. Ask `khaoz_nav_route_step` before each step all the same, also before the first:
 a change in between can have replaced a block, and one that the budget refused can have asked old searches and routes to
 let go. Then the search answers `CHANGED` and the route zero, although the published list is still the same.
 
@@ -3688,7 +3782,8 @@ square counts as read from the start, because the caller read the cells there. A
 again and ask a new question. A search that answered `CHANGED` holds no block.
 
 A search does not ask for a block that a step only touches. Before a route is delivered, each block within the body's
-radius and half a cell of its legs has to be there, and the question stops at the first one that is not. When it has
+radius and half a cell of its legs has to be there, and around a start near an edge those that a retained route covers.
+The question stops at the first one that is not. When it has
 come, the same route is delivered. A list notes for each block in which directions an existing block is missing, so a
 question asks only beside those. A goal with an extent needs the columns whose centres lie in its square, and not the
 blocks around them.
@@ -5131,8 +5226,31 @@ the files with `KE_MAP_SESSION_OUTPUT`.
 
 [Scoped acquisition](src/worlddata/map/scoped_acquisition.hpp) asks a pinned session to discover a
 window, then follows record references by depth, anchor and ordinal ID. Only an unread anchor
-charges the record depth and read allowances. It captures the surfaces used by geometry and follows
-paint targets iteratively. Footprint bounds preflight every fresh slot before any of their patches are
+charges the record depth and read allowances. [`window_expansion`](src/worlddata/map/window_expansion.hpp)
+chooses the records: a patch that the window meets gives all of them and asks what touches it, and any
+other patch gives only what the window needs. Such a patch is `space_patch_read::aside`. Its payload is
+whole, `map_effective_view::holds` tells which of its records count, and the terrain mesh takes its paint
+for the fade and none of its faces. A scene keeps the same list for each patch that no window held whole
+(`scene_native_patch::held`), and its views give only the records in it. All stored records keep their pose.
+
+Before a scene reads anything, [`scene_ground_search`](src/worlddata/map/scene_ground_search.hpp) asks the index of the
+scene for every patch that one of its windows will find, by the rule of the search that finds it: the main window, the
+two metres around each seat on the ground, and the windows of plants. `search_reach` says for one floor how far beside
+a window its search can find a patch, and the scene asks as far as its widest floor needs. So each patch that a view
+meets is whole. A view also asks for patches by their slots alone, on each moved support floor and on the floor and the
+ceiling of each footprint under it (`effective_bound_slots`). Their ground may lie beside the window, so
+[`scene_slots`](src/worlddata/map/scene_slots.hpp) asks for the same slots, also for the footprints of placed buildings
+that end at ground of the map (`scene_built_footprint`), and the scene reads the patches in them that it does not have
+yet. The opened map keeps the cells of these footprints. `footprint_bytes` counts them, and no limit refuses them,
+because the opened map of C# keeps none and opens as well. So from about 227 cells on C++ holds more for such a room
+than C# counts for it. A patch with a list is read again, as a whole, when any of its records lies over the scene
+(`scene_reach`). A view that meets a patch which its scene did not read whole is incomplete with
+`unloaded` (`acquisition_window::holds_whole`) and takes nothing from it. `window_expansion::whole` is the only way by
+which a patch becomes one that the window meets. The window over painted buildings asks for cells and heights alone
+(`acquisition_request::ground_alone`). A list of names is charged before it is made and stays charged in the inventory
+of the product that keeps it (`held_bytes`).
+
+The acquisition captures the surfaces used by geometry and follows paint targets iteratively. Footprint bounds preflight every fresh slot before any of their patches are
 read. Bound slots are visited by footprint ID, cell, lower then upper bound, and slot Z then X.
 An unposed footprint skips cells outside the exact touching range when every corner of its slot is
 representable. The remaining cells still pass the exact interior overlap test.
@@ -5151,11 +5269,14 @@ windows across six maps in both forms, including 108 membership queries through 
 **Effective windows**
 
 An [effective context](src/worlddata/map/effective_source_input.hpp) supplies authored surfaces,
-borrowed local patches, digests, record poses and storey owners. The generated source pins that
-context, indexes transformed patch and incident bounds, and refuses a present cell that collapses
-after freezing its turned corners. A generated payload consumes its authored record count only on
-its first read in a session. Incident lookup charges the same metadata inspections as a full
-traversal before querying the index.
+borrowed local patches, digests, record poses and storey owners. The generated source pins that context,
+indexes transformed patch and incident bounds, and refuses a present cell that collapses after freezing
+its turned corners. A generated payload consumes its authored record count only on its first read in a
+session. Incident lookup charges the same metadata inspections as a full traversal before querying the
+index. The index holds a wall by the box around both of its chains, and a link by the box around its
+owners, openings and portals. Without one of them the record is not in the index and comes only when its
+patch is read for another record. A wall that still has one chain stands where that one lies, and only a
+window there says what is missing.
 
 A composed source groups native descriptors by pose in encounter order and visits the generated
 source last. Each posed group uses an inverse-turned discovery rectangle with a freeze-quantum
@@ -5266,6 +5387,9 @@ verified collision or selection resource. The traversal checks counts against re
 uses a fixed 16-level compound stack and retains no vertices. Opaque resources give zero reach.
 Dependency visitation preserves declared order and repetitions. A light, marker or water body with an entry in
 `nativeResourceTransforms`, as an unpacked building leaves it, is found at its transformed place.
+A roof link is found at its roof. A roof group has no bounds as soon as a link or a building of one of
+its rooms can bring it in, and `scene_resource::bounds` is empty. Any other group is found at the patches
+of its rooms, or everywhere when it has none.
 
 The scene scan accounts for rows, total and per-resource memberships, scanned bytes and metadata
 bytes in the managed order. Surface metadata reads only directory and index pages. Stored pages
@@ -6005,7 +6129,8 @@ lowest cell first, which gives the first face in key order. Each batch computes 
 use the coordinate directly, including a shift and mask for a power-of-two denominator. The first-face, cell, and
 parent queries share one evaluator. It uses the same integer areas for containment and height when dyadic coordinates and a common height scale pass
 the 126-bit bound before multiplication. Otherwise it uses the interval predicate and wide height arithmetic.
-A height is exact and only its reduced value has to fit 64-bit parts. Affine sides and exact values also use
+A height is exact and only its reduced value has to fit 64-bit parts. The cell under a place and the cells of a window need
+only their whole numbers to fit, and not the fraction that gives them. Affine sides and exact values also use
 bounded arithmetic for inline coefficients when their operand lengths prove the sums fit.
 Split-parent faces whose centres have non-dyadic horizontal coordinates use the wide evaluator. `map/ground_legacy.hpp` keeps the float recipes of the old tile ground and
 of the foliage support grid. Turned and scaled surfaces are not covered.
@@ -8927,8 +9052,10 @@ The Linux jobs `Build: native-linux-<arch>` and `Test: native-worlddata-linux-<a
 or merge group restore the objects that the last build on `main` saved and compile with `--objects`.
 The key is `native-objects-v1-<build or worlddata>-<rid>-<hash>-<run id>`, restored by prefix. The hash
 covers the build recipe, the manylinux Dockerfile, its package lists and their install script. A failed
-restore compiles everything without the cache. Every other event compiles everything, and no pull request
-or merge group saves.
+restore compiles everything. Every other event compiles everything, and no pull request or merge group saves.
+A build that compiles everything still runs GCC through ccache, with `--compile-all`. ccache adds
+`-fdiagnostics-urls=always` to each GCC command, and GCC writes its options into the debug file, so a build without
+ccache has another build ID.
 
 An explicit qualified Mac build can use the recipe ccache with `--objects`. It runs the launcher for
 C, C++, Objective-C and Objective-C++, with direct mode disabled. The compiler check hashes the
@@ -8936,7 +9063,9 @@ actual Apple Clang drivers and macOS SDK identity. A cached build verifies that 
 or their Xcode stubs. Mac builds remove `CCC_OVERRIDE_OPTIONS`. The preprocessor wrapper hashes flags and the
 raw bytes of dependency files, including SDK headers. Qualified Mac builds record the toolchain in their
 build receipt. A clean library run builds the Mac without ccache. Apple Clang builds of Jolt
-omit timestamps in its precompiled header, including builds without ccache. The engine's own
+omit timestamps in its precompiled header, including builds without ccache. GCC builds of Jolt use
+`-fno-var-tracking`, because GCC 14.2 can write other variable locations for the same source, which gives an equal
+library another build ID. A debugger shows fewer local variables inside Jolt there. The engine's own
 precompiled headers remain disabled in qualified builds. Before each Mac cache lookup, ccache runs the preprocessor
 for the translation unit, so `Build: native-osx-arm64` still catches missing includes with warm objects.
 A same-repository PR or merge group restores the newest main archive matching the Xcode and SDK digest
@@ -9016,6 +9145,11 @@ oldest one after the last mark. A rerun counts only while no newer one is done. 
 
 Maintenance keeps the newest archive on `main` for each Linux object job and platform, the Mac build,
 each shader runner OS and architecture, and the sanitizer objects. It trims even when no library is due.
+Of the downloads that `DOWNLOAD_CACHE_PREFIXES` names, the Windows NuGet packages and the build tool archives of Linux
+and macOS, an older copy goes only after a job has restored a newer one. A branch that still needs the older copy goes
+on without it. On Windows that took about 15 seconds more for NuGet, which starts from the newest copy. Windows keeps no
+copy of its build tools, because its jobs needed 12 to 16 seconds to restore and install them and 5 to 10 to install
+them straight from their releases.
 An incomplete or failed cache listing
 leaves the archives alone. If the pages disagree, maintenance logs the deferral and exits successfully unless a
 difference purge is due. A failed list request leaves the job red. An archive already removed counts as deleted.
@@ -9027,14 +9161,16 @@ those of the landing and a run of the landing reused objects, since any other sa
 reports a difference once, also after the issue was closed. A library run that failed for any other reason reports
 no difference. When GitHub lets the job down it leaves no mark, and the next one tries again.
 
-The repository budgets 8.5 GB for lasting caches and 10 GB during fills. The budget uses the measured Linux
-archives before higher compression, around 2.50 GB for one generation of the four jobs. Sanitizer objects use
-around 0.45 GB for their newest generation, shader stages use 0.12 GB, Windows NuGet uses 1.29 GB and the other
-caches use 0.84 GB. One Mac object archive is budgeted at 0.65 GB and brings the projected lasting total
-to 5.86 GB. With one replacement each for the native, sanitizer and shader archives, simultaneous fills
-are projected at 9.58 GB using the measured Linux sizes before level 9 compression. Trimming waits for the
-end of the next Product CI or Shader stage cache run. A second library run can save archives before then
-and take usage over 10 GB. [GitHub evicts archives in order of oldest access](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#usage-limits-and-eviction-policy)
+The repository budgets 8.5 GB for lasting caches and 10 GB during fills. One entry of each kind came to 5.9 GB on 2
+January 2027. The four Linux object jobs held 2.14 GB of it, the Mac objects 0.54 GB, the sanitizer objects 0.47 GB,
+Windows NuGet 1.55 GB, the build tool archives 0.21 GB, shader stages 0.12 GB and the other caches 0.85 GB. NuGet grows
+with every save, because a new copy starts from the one before. One replacement each for the native, sanitizer and
+shader archives brings the total to 9.2 GB. A landing that also changes the build recipe and a project file reaches 10.9
+GB, which is over GitHub's limit of 10 GB. The next trimming, at the end of the next Product CI or Shader stage cache
+run, removes the older objects. The older downloads go at the first trimming after a job has restored the new ones, and
+until then up to 7.6 GB stay.
+A second library run can save more archives before then.
+[GitHub evicts archives in order of oldest access](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#usage-limits-and-eviction-policy)
 when the cache exceeds its quota. An evicted archive can cost a rebuild. The same object checks still apply to any
 cache hit.
 Make room before adding a cache family and check both budgets. Windows caching waits until its budget is settled.
@@ -9057,10 +9193,17 @@ Three things turn reuse off, and `Scope` reads them in each pull request and mer
 A run that cannot read one of them compiles everything. The way back is a green library run and, for an open issue,
 its closing. After a real difference, every library run for the same native inputs stays red while the artifact of
 the landing exists, whatever other pull requests build. Reuse then stays off until a later native landing has a
-green comparison. The pull request run of that landing compiled everything, since reuse was off, so it is an
-honest partner. Once the artifact of the landing has expired, after seven days, the wrong library can no longer be
-compared. A Linux comparison can then take another run or find no partner and allow Linux reuse again.
-The Mac requires a successful clean comparison with a partner. The issue also holds reuse off until someone closes it.
+green comparison. The pull request run of that landing compiled everything, since reuse was off, and ran the same
+compiler commands, so it is an honest partner. Once the artifact of the landing has expired, after seven days, the
+wrong library can no longer be compared. A Linux comparison can then take another run or find no partner and allow
+Linux reuse again. The Mac requires a successful clean comparison with a partner. The issue also holds reuse off until
+someone closes it.
+
+Let the pull request that repairs the cause close the switch issue (`Closes #<number>`). Reuse then comes back by itself
+with the first green library run after the landing, and every day that the issue stays open longer costs each pull
+request the full build. If the difference needs no repair, close it by hand with the reason. No job closes it, because a
+green comparison does not show that the cause is gone. With reuse off both sides were compiled from nothing, so they are
+equal even while the cache would still serve a wrong object.
 
 The first and the last need no write right and do not wait for the job of `native-library.yml`. The switch issue is a
 record and a message. Only the trimming and that message depend on that job, so they come with the next Product CI
@@ -9178,7 +9321,8 @@ The required GPU roster is independent of CTest registration. Both ABI and drive
 must contain cases, and their filters are case-sensitive. Driver-free jobs require the `gpu.Abi.` cases,
 and the staged Vulkan job requires the `gpu.Device.` and `gpu.Wait.` cases. The macOS native suite also
 requires every case in `gpu-metal.txt`, and with a window server the Cocoa cases named in
-`check-required-tests.py`. A tooling test fails when CMake registers a GPU case that these lists lack.
+`check-required-tests.py`. That script also names the physics cases of Linux and macOS alone. A tooling test fails when
+CMake registers a case of any domain that no list names, or a list names one that CMake does not register.
 When `render` is selected, driver-free jobs require every `render.Abi.` and `render.Cpu.` case in
 `render.txt`, and the staged and sanitized Vulkan driver jobs require every `render.Device.` case. A
 tooling test fails when CMake registers a render case that the list lacks. The managed GPU candidate job

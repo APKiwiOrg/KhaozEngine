@@ -24,15 +24,8 @@ public sealed partial class PathFollower
 
     PathWorkBudget Quota => _config.Planning?.Quota ?? WholeQuestion;
 
-    /// <summary>
-    /// True while the owner is waiting for a workspace, still planning, or holding a completed route that a
-    /// later tick has yet to adopt or drop. Reset and cancellation clear the flag. Pool disposal cancels leased and
-    /// queued work immediately, and completed results remain available for adoption. The flag describes the
-    /// request and not the tick's output: an owner can report another status while it is set, such as a
-    /// suspended mover that makes no planning call on that tick.
-    /// </summary>
-    /// <remarks>Read on the same serialized sequence as the owner's ticks and resets.</remarks>
-    public bool PlanningPending => _request is { State: not PathPlanState.Cancelled };
+    /// <summary>Whether it waits for its turn or a workspace, plans, or holds a route that a later tick adopts.</summary>
+    public bool PlanningPending => WaitsForItsTurn || _request is { State: not PathPlanState.Cancelled };
 
     /// <summary>Whether the last tick could not tell how far the body came, because the map changed around it.</summary>
     internal bool HeldByAChange { get; private set; }
@@ -40,14 +33,23 @@ public sealed partial class PathFollower
     /// <summary>Whether the last tick left a waypoint active because nothing under the feet tells the level.</summary>
     internal bool UnsureOfLevel { get; private set; }
 
-    /// <summary>Releases a leased or waiting request and drops any ready result without resetting the route.</summary>
+    /// <summary>What the map said about the level at the active waypoint, or null when the body is not there.</summary>
+    internal NavRouteAnswer? Level { get; private set; }
+
+    /// <summary>Counts the waypoints that the body passed, over all its routes. A landing passes that of its drop.</summary>
+    internal int WaypointsPassed { get; private set; }
+
+    /// <summary>The feet from which the active route was found.</summary>
+    internal Vector3 PlannedFrom { get; private set; }
+
+    /// <summary>Whether the cooldown after the last plan is over.</summary>
+    internal bool MayPlan => _cooldown == 0f;
+
+    /// <summary>Drops the request with its result and leaves the row of its turn, but keeps the route.</summary>
     internal void CancelPlanning()
     {
-        if (_request is null) return;
-        _request.Cancel();
-        _request.Result?.LetGo();
-        _request = null;
-        _requestGoal = null;
+        EndRequest();
+        LeaveTurn();
     }
 
     /// <summary>Resets from a tick that has already selected its planning mode.</summary>
@@ -77,11 +79,11 @@ public sealed partial class PathFollower
     /// <summary>Ticks the supported preparation of a caller that already selected its planning mode.
     /// The host must have advanced the Drop cooldown once.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal PathFollowOutput TickDropPreparation<TPlanning>(Vector3 feet, NavGoalRegion goal, float radius)
-        where TPlanning : struct
+    internal PathFollowOutput TickDropPreparation<TPlanning>(Vector3 feet, NavGoalRegion goal, float radius,
+        bool runs = false) where TPlanning : struct
     {
         if (_drop is null) throw new InvalidOperationException("No active Drop to prepare.");
-        return TickCore<TPlanning>(feet, goal.Anchor, radius, 0f, goal, preparingDrop: true);
+        return TickCore<TPlanning>(feet, goal.Anchor, radius, 0f, goal, preparingDrop: true, runs);
     }
 
     NavRouteMap? ResolvePlanningMap(NavRouteMap? map)
@@ -100,12 +102,11 @@ public sealed partial class PathFollower
     bool BeginPlanning(Vector3 position, NavGoalRegion region, float radius)
     {
         PathPlanRequest request = ((IIncrementalRegionPathPlanner)_planner)
-            .BeginPath(position, region, radius, _config.Budget, _config.Planning?.Workspaces);
+            .BeginPath(position, region, radius, _config.Budget, _config.Planning?.Workspaces, Turn);
         _request = request;
         _requestOrigin = position;
         _requestGoal = region;
-        LeaveRoute();
-        _drop = null;
+        if (!_runs) TurnBack();
         _freshRegionTerminal = false;
         request.Advance(Quota);
         if (request.Result is not { } path) return false;
@@ -126,9 +127,12 @@ public sealed partial class PathFollower
         PathPlanRequest request = _request!;
         if (request.State == PathPlanState.Pending)
         {
-            if (request.WaitsForMap && _cooldown == 0f && IsOutdated(request, position, region))
+            bool waited = WaitsForItsTurn || LostItsTurn;
+            bool asksAnew = request.WaitsForMap && (waited || (_cooldown == 0f && IsOutdated(request, position, region)));
+            if ((waited || asksAnew) && !HasTurn()) return false;
+            if (asksAnew || (waited && IsOutdated(request, position, region)))
             {
-                CancelPlanning();
+                EndRequest();
                 bool ready = BeginPlanning(position, region, radius);
                 if (!ready) _cooldown = _config.ReplanCooldownSeconds;
                 return ready;
@@ -150,7 +154,7 @@ public sealed partial class PathFollower
         }
 
         CancelPlanning();
-        return BeginPlanning(position, region, radius);
+        return HasTurn() && BeginPlanning(position, region, radius);
     }
 
     // A block can take any time to come, so a question that waits for one follows its goal and its body.
@@ -193,12 +197,12 @@ public sealed partial class PathFollower
         Vector3 anchor = _requestGoal!.Anchor;
         _request = null;
         _requestGoal = null;
-        _path = path;
+        Take(path);
         _freshRegionTerminal = false;
-        _index = 0;
         _plannedGoalXz = new(anchor.X, anchor.Z);
         _plannedGoalY = anchor.Y;
         _planOriginXz = new(_requestOrigin.X, _requestOrigin.Z);
+        PlannedFrom = _requestOrigin;
         _cooldown = _config.ReplanCooldownSeconds;
     }
 

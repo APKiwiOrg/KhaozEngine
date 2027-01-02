@@ -85,7 +85,7 @@ internal sealed class GroundPlanner(GroundNavigation navigation, bool straighten
     }
 
     PathPlanRequest IIncrementalRegionPathPlanner.BeginPath(Vector3 start, NavGoalRegion goal, float agentRadius,
-        PathQueryBudget budget, PathPlanWorkspaces? workspaces)
+        PathQueryBudget budget, PathPlanWorkspaces? workspaces, PlanningTurn? turn)
     {
         if (!navigation.SupportsPlanningRequests)
             throw new NotSupportedException("This ground navigation profile requires synchronous planning.");
@@ -99,6 +99,6 @@ internal sealed class GroundPlanner(GroundNavigation navigation, bool straighten
         {
             ArgumentNullException.ThrowIfNull(goal);
             ValidateRadius(agentRadius);
-        });
+        }, turn);
     }
 }

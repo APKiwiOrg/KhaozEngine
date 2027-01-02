@@ -1,13 +1,31 @@
+using System.Numerics;
 using KhaozEngine.Locomotion;
+using KhaozEngine.Navigation;
 
 namespace KhaozEngine.Movement;
 
 public sealed partial class MoveToRange
 {
+    // The route can turn out to have no drop any more, and the question can throw after the follower gave its drop up.
+    PathFollowOutput PrepareDrop<TPlanning>(Vector3 feet, NavGoalRegion goal, float radius) where TPlanning : struct
+    {
+        try
+        {
+            PathFollowOutput route = _follower.TickDropPreparation<TPlanning>(feet, goal, radius, _drop!.Runs);
+            if (route.State == PathFollowState.WaitingForPath) _drop.Pause();
+            return route;
+        }
+        finally
+        {
+            if (!_follower.HasDrop) _drop = null;
+        }
+    }
+
     bool TickDrop<TPlanning>(in MoveState body, in MoveTuning tuning, bool run, float dt,
         GroundMoveContext context, PlayerPathInput? playerInput, out RangeSteering steering) where TPlanning : struct
     {
         steering = _drop!.Tick(body, tuning, run, dt, context, playerInput, out bool complete, out bool replan);
+        if (_drop.MustAsk) return false;
         if (complete)
         {
             _follower.CompleteDrop();
@@ -18,7 +36,7 @@ public sealed partial class MoveToRange
         if (replan)
         {
             _drop = null;
-            _follower.Reset<TPlanning>();
+            _follower.PlanAnew<TPlanning>();
             ClearStall();
             return false;
         }
@@ -28,5 +46,12 @@ public sealed partial class MoveToRange
             steering = Counted(body, steering);
         if (steering.Status == RangeMoveStatus.Blocked) _stalled = true;
         return true;
+    }
+
+    // A body that swims, or stays on the ground for whatever reason, may do so for ever, and the loader of a path world
+    // would wait for the blocks that it holds. In the air it needs them for its landing.
+    void EndHoldOffTheWay(in MoveState body)
+    {
+        if (body.Swimming || body.Grounded) _follower.WorldDrop?.LetGo();
     }
 }

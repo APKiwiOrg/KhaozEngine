@@ -587,6 +587,9 @@ TEST_SUITE("nav_world_handles") {
         REQUIRE(route != 0);
         const std::array dropping{khaoz_nav_block_place{0, 0}, khaoz_nav_block_place{1, 0}};
         REQUIRE(khaoz_nav_drop_hold(route, dropping.data(), 2, &drop) == KHAOZ_OK);
+        khaoz_worldstore_token late = 1;
+        const khaoz_nav_block_place beside{1, 1};
+        CHECK(khaoz_nav_drop_hold(route, &beside, 1, &late) == KHAOZ_ERROR_INVALID_ARGUMENT);
 
         stream_question searching(world, loaded);
         searching.input.question.work_limit = 4;
@@ -602,6 +605,10 @@ TEST_SUITE("nav_world_handles") {
         uint8_t newest = 1;
         REQUIRE(khaoz_nav_route_step(route, &newest) == KHAOZ_OK);
         CHECK(newest == 0);
+        // A route that has let go has no blocks for a drop, which is no wrong call.
+        late = 1;
+        CHECK(khaoz_nav_drop_hold(route, dropping.data(), 2, &late) == KHAOZ_OK);
+        CHECK(late == 0);
         CHECK(change() == KHAOZ_NAV_PIECE_REASON_OLD_BLOCKS);
         CHECK(khaoz_nav_drop_release(drop) == KHAOZ_OK);
         CHECK(change() == KHAOZ_NAV_PIECE_REASON_NONE);

@@ -74,7 +74,8 @@ Suspension pauses work: the mover returns `Suspended` at zero motion and leaves 
 request in place with `PlanningPending` still true. A route that completes on a later slice waits for
 the next tick that processes it. Feet inside range arrive and drop it. Otherwise the mover adopts it
 if the feet are bit-identical to the query start or still resolve to the same admitted start node,
-and plans again from the current feet if not. A tick that processes a target shape or range change
+and plans again from the current feet if not. Feet that go [back from an edge](#back-from-an-edge) resolve to the
+stand that they go to. A tick that processes a target shape or range change
 cancels the old request, and returning `InRange` also drops it. If the capsule no longer matches the
 navigation profile, the tick refuses it before any cancellation, so reset the old mover and use a
 compatible profile.
@@ -128,6 +129,8 @@ Ready always supplies a finite nonzero unit `Direction` and positive finite rema
 NoPath, TooLong and UnsupportedState refuse or terminate. `GroundPursuitDetail` distinguishes partial,
 unreachable, excluded-area, non-walk, empty, invalid endpoint, invalid entry and unusable direction routes, a map that is
 not loaded where the route needs it, plus unsupported state and profile diagnostics. Malformed parameters remain BCL exceptions.
+Nobody begins a charge from a place near an edge where a body can only go back. Admission refuses it with `NoPath` and
+`InvalidEntry`.
 
 Call `Tick(in MoveState, in MoveTuning, ReachTarget? target, float dt, GroundMoveContext)` from the authoritative
 game tick. It checks the current target's exact reach before route following. It replans on target drift, corridor
@@ -509,16 +512,15 @@ route's own map. Compare it with other waypoints of that route and do not index 
 #### A profile over loaded blocks
 
 Inside the engine a `GroundNavigation` can also stand on a [path world](../native/README.md#path-worlds), whose blocks
-a loader adds, replaces and removes from its own thread while movers walk. No public type makes one yet. A profile
-with drops (`MaxDropMetres` above zero) refuses it with `NotSupportedException` and keeps its whole map, because a
-walk over blocks would end at the edge of each drop. While every block that a mover asks about is loaded,
-`MoveToRange` and `GroundPursuit` walk as on the whole map, bit for bit, with two exceptions. A sliced plan can be
+a loader adds, replaces and removes from its own thread while movers walk. No public type makes one yet, and any profile
+can stand on one. While every block that a mover asks about is loaded, `MoveToRange` and `GroundPursuit` walk as on the
+whole map, bit for bit, with two exceptions. A sliced plan can be
 ready on another call, because its work units differ. And where a deck lies so near above the floor that nothing
 beside the middle of a column tells the level, a mover with `CarryThroughStraightRuns` steps onto each middle, and a
 pursuit lets `AllowsSegment` decide. Under a deck 0.42 m over the floor the walks of a 0.4 m body took at most a tenth
 longer with feet up to 25 mm off the height at rest and half as long again at 50 mm. Its pursuits came one tick later.
-From about half the body's height on it can stop on a waypoint until they come nearer, and only
-`RouteApproachOptions.Stall` ends that.
+From about half the body's height on nothing may tell the level on a waypoint either, and the mover gives up there as
+described below.
 
 - `Space` and `WholeSpace` are null, and no copy of the map is kept in C#. `NavWaypoint.Layer` counts the changes of
   level along the route. Callers that already require a whole bake read its graph's space.
@@ -538,6 +540,39 @@ From about half the body's height on it can stop on a waypoint until they come n
   body. Changes to a waiting goal can start a new request after the normal replan cooldown. Ground beside a goal is not
   waited for, only a column whose centre lies in the square of the goal. A mover made to go on without missing blocks
   takes them for closed ground and walks as far as the loaded map allows.
+- The list can name a block that is loaded. Its file then does not fit that of a loaded neighbour, and the loader has to
+  bring the current file of its square again. A loader that skips loaded blocks lets the body wait for good. An edit in
+  one block can change the files of the squares around it as well, and all of them have to be replaced.
+- A walk that comes no nearer to anything ends within its time. Over pieces that holds with every option.
+- A mover that stands before its waypoint for three seconds drops its route and plans once more from where it stands.
+  When it stands for three more seconds at the same place, it latches `Blocked` with the ends that `Stall` has, without
+  any option. Time passes only while the body does not come nearer, from one tick to the next and in the plane, or by
+  less than a hundredth of its own step, as while it slides along a wall. So one that was pushed back loses none on its
+  way, and one that paces back and forth ends later than one that stands. A very slow body that slides along a wall which
+  the map does not know can end there, although it would have come around it. The time starts again when the body is a
+  centimetre nearer than the best distance that counted last, and when it passes a waypoint at least a centimetre from
+  where the time began. A change elsewhere on the map does not do that. A new plan only measures the distance anew.
+  When it begins with another waypoint, as it can each time while the target circles, the time goes on, unless the body
+  is more than three quarters of a cell from where the time began.
+- The second time only ends the walk within three quarters of a cell of the place of the new plan, or where the map said
+  no or unsure to the level at both times. Anywhere else it is a first time again. The first time only counts if the
+  body is still that near to where its time began, give or take its own step, or if the map refused the level. So a walk
+  only ends for a body that stood at one place for six seconds in all, not counting the time in which it came nearer. Time
+  in which something slowly carried it off counts as well, once it is back near that place. A body that is pushed back and
+  forth over more than that distance, or over a waypoint, can go on for ever, at the cost of a new plan now and then.
+- The mover also forgets the first time once it passes a waypoint, or when it comes a centimetre nearer than it ever was
+  to this waypoint three seconds after the new plan. That distance a new plan does not start anew, only another waypoint
+  does. So one that something lets a little farther now and then, always to the same place, ends too. A body that
+  something moved more than three quarters of a cell away from its own step begins anew with everything.
+- This time passes only while the body could move, refused steps included. `Suspended`, `WaitingForPath`, a drop, a
+  zero travel bound, a missing block and a change that keeps back the answer about the level cost none. Neither does a
+  step that the map refuses while it changes, but one that the live ground refuses always does. A stricter `Stall`
+  still ends the walk earlier. On a whole map nothing but `Stall` ends a stuck walk, and a way [back from an
+  edge](#back-from-an-edge) that leads nowhere is `Unreachable` at once on both.
+- The path world counts the waypoints that movers do not get past, in a shipped build too: where the map did not say yes
+  to the level for 30 ticks without such a gain, and where a mover gave up. A stricter `Stall` that ends the
+  walk on that very tick does not keep it from being counted. Each mover reports a waypoint once, and a later yes takes
+  nothing back. The world keeps the last one with its stand and the last answer.
 - A goal that is a function of the caller is asked again when a block of its square is replaced before the route is
   found, also when the search has not come there yet. An answer that found no way stays, although a block that was
   missing in the square came in the meantime, or one under the start was replaced before the search read it. The mover
@@ -549,7 +584,26 @@ From about half the body's height on it can stop on a waypoint until they come n
   rejoins at the tail when the world changes. Pool disposal cancels these requests too. Ticking a mover that needs the
   disposed map fails the same way as a native whole-map query after its map has been released.
 - A question that needs more blocks than its limit ends without a route, and the mover tries again after its cooldown.
-- A route that has a drop all the same, because the blocks hold some, is refused with `UnsupportedTransition`.
+- A body that drops over an edge takes a hold of its own on the blocks of both ends right before its run, in one step
+  with a last look at its route. Until then a change makes the mover plan again or wait with `WaitingForPath`, and one
+  that only stands at the edge holds nothing. From then on the map may change as it likes: the run and the fall go as
+  the preview proved them or are given up, and the held blocks tell the landing. The hold begins with the run and not
+  when the body leaves the ground, because from the first step of the run on the body could only go back. It ends on
+  the landing, with `Reset`, with another route, with the path world and when the body swims. When the path world ends
+  while the drop decides about a step, the body does not leave the ground, and one in the air falls without steering.
+  On the ground it also ends with every tick that does not go on in the run: the body stalls, jumps or commits to
+  another movement, the water gives no answer, or the tick throws. When that leaves the body as it was, the run takes a
+  new hold and goes on while the route is still current. Otherwise it is given up, and the mover plans from where the
+  body stands, near the edge with the way [back from it](#back-from-an-edge) first. A goal that moves during the run
+  brings a new route. When that one leads over the same edge first, the run goes on with a hold on the blocks of the
+  new route. Until the answer is there the body stands and holds nothing. The loader waits for what falling bodies hold
+  once their old blocks fill the budget. So a host that stops ticking a mover on its way down calls `Reset` or lets go
+  of the mover.
+- A drop down a slope goes the same way. The [record](../native/README.md#path-world-pieces) of it in the file of its
+  source has the faces under its way. The mover reads it once, when it stands before the drop, in one step with a look
+  at its route, and keeps its own copy until it has landed or plans anew. From then on it compares the live shapes with
+  that copy. When the shapes changed and the map did not hear of it, the mover says `Blocked` with
+  `ContactDropRuntimeRefusal.ShapesChanged`, as on a whole map, even where every column stayed as it was.
 - `AllowsSegment` answers false where a block is missing. `FindStands` lists the places on the loaded blocks and
   answers `Partial` when the square reaches a missing one, or when the map changed while it read the blocks one by one.
 
@@ -571,6 +625,108 @@ its step and slide capsules per thread. Engine tests in the allocation-sensitive
 
 The remaining profile bytes are the result grids. A 48 m by 48 m flat world at 0.25 m (36,864 columns) allocated
 98.6 B per column in one dev Mac observation. These are allocation measurements.
+
+#### Movers that take turns to plan
+
+The movers of a server can share one pool of 16 searches over every profile of its path worlds. One edit ends the routes
+of every mover beside it, and without turns all of them would search in the same tick. No public type makes such a pool
+yet.
+
+- **Who starts.** At most 16 searches start in a tick, each on one of 16 places. Every fourth start goes to the far
+  mover that waits longest, the others to the near one that waits longest. An empty row leaves its start to the other
+  row. The host says before the tick which movers are far, all others are near.
+- **How long it takes** until the last one starts, when all ask at once:
+
+  | Movers | Way | The other row is empty | The other row never gets empty |
+  | --- | --- | ---: | ---: |
+  | 200 near | 5 m | 12 ticks | 17 ticks |
+  | 200 far | 5 m | 12 ticks | 50 ticks |
+  | 200 near | 30 m | 61 ticks | 81 ticks |
+  | 5,000 near | 5 m | 312 ticks | 417 ticks |
+  | 5,000 far | 5 m | 312 ticks | 1,250 ticks |
+
+  These are counted for straight ways in cells of a quarter metre, and the other row asks for ways of the same length.
+- **When the last one has its route** after an edit, over 30 m. The first one has it in the first tick. The way round a
+  wall costs twice the work and was counted with `MaxExpandedNodes` at 65,536. At the default of 4,096 every search ends
+  before it finds the way round, with a `Partial` route.
+
+  | Movers | Straight | Round a wall, 65,536 cells | Round a wall, 4,096 cells, all partial |
+  | --- | ---: | ---: | ---: |
+  | 20 | tick 8 | tick 13 | tick 6 |
+  | 50 | tick 16 | tick 30 | tick 13 |
+  | 200 | tick 64 | tick 112 | tick 51 |
+
+- **The routes are the same** as without the pool, and so is their status. The pool takes the `PathQueryBudget` of
+  each mover as it is, and refuses one beyond its own. A search that ends at the default limit of 4,096 cells before the
+  way round a wall is found gives the same `Partial` route with turns.
+- **The limit counts work, not time.** All searches of a tick together spend at most 2,400,000 units. A unit is a step
+  of the search and never a moment of the clock. So every server finds the same routes on the same ticks, and a slower
+  one takes longer over the same units. This is a whole tick of 200 movers on hosted machines, in milliseconds as the
+  ticks came, when all of them ask at once over 30 m with at most 65,536 cells each. Less than 0.5 ms of each median is
+  not planning.
+
+  | Machine | Straight, median | Straight, longest | Round a wall, median | Round a wall, longest |
+  | --- | ---: | ---: | ---: | ---: |
+  | Linux, Xeon 6975P-C | 4.1 | 7.2 | 5.6 | 7.3 |
+  | Linux, EPYC 9V45 | 3.9 | 5.1 | 5.4 | 8.3 |
+  | Linux, EPYC 9V74 | 4.8 | 6.5 | 6.4 | 14.6 |
+  | Windows, EPYC 7763, the worst of three | 7.4 | 15.1 | 10.3 | 41.1 |
+
+  Each machine did 30 rounds after one that warms up, on ground that is a function without shapes. With the contact
+  controller on shapes the walking of 200 bodies alone takes 34 to 65 ms there. The limit is provisional until it is
+  measured on a [real server](https://github.com/APKiwiOrg/KhaozEngine/issues/2644).
+- **A mover that plans alone** has the whole limit. In cells of a quarter metre a straight way of up to 58 m is there in
+  the tick in which the mover asks. A longer one goes on in the next tick.
+- **What comes on top.** The limit holds for the movers that share the pool and for nothing else.
+  - A mover without that pool plans at once and in full. That is how a player's order is planned, so it never waits. On
+    a client this is the client's own tick.
+  - A server that plans for its players pays for each order beside the limit. Over 30 m one order takes 1 ms straight
+    and 3 ms round a wall on the Linux machines above, and 2 and 6 ms on the older Windows one. With 20 orders round a
+    wall in every tick the whole tick of 200 movers took 53 to 109 ms in the median. The engine holds no order back, so
+    such a host has to bound how many it plans in a tick.
+  - `GroundPursuit` plans within its call, on admission and when it plans anew on its way.
+    `GroundPursuitSettings.MaximumPathLength` refuses a route that is too long only after it was found, so it does not
+    bound the search. `PathQueryBudget.MaxExpandedNodes` and the distance to the target do. The host bounds how many
+    pursuits it admits in one tick.
+  - A follower of a point has no requests. It searches within its tick.
+- **While a mover waits** it does what it does during its cooldown. It walks on along its old route, and each step is
+  checked as ever. It stands with `WaitingForPath` when it has no current route, at the end of its route and before a
+  drop. After an answer that nothing leads to the goal it goes on to say `Unreachable`, and so does one whose way [back
+  from an edge](#back-from-an-edge) leads nowhere. `PlanningPending` is true in all of these cases. Once its own search
+  runs it stands until the route is there, as in any pool.
+- **After an edit** every mover whose route crosses a replaced block stands until its turn, also when the edit changed
+  nothing under its way.
+- **Waiting is no stall.** Neither the three seconds of a walk over loaded blocks nor the `Stall` window of the caller
+  count while a mover waits for its turn. So one that is really stuck hears `Blocked` later.
+  - With a goal that stands still it waits once, for as long as the tables above say. Among 200 near movers over 5 m
+    that is at most 12 ticks while the far row is empty and 17 otherwise. Among 5,000 far ones beside a near row that
+    never gets empty it is 1,250.
+  - With a goal that moves it can wait several times, about once for each cooldown that fits into the window. It always
+    ends while the host calls `BeginTick`.
+  - On a host that never calls `BeginTick` nobody gets a turn, and the wait has no end. Only `AskedAgain`, the count of
+    movers that asked twice in one tick, shows it.
+- **The question is put when the search begins**, from where the body is then to where the goal is then.
+- **Who waits longest** goes by a number that the mover draws when it first asks. It keeps it when its goal moves, when
+  its rank changes, and when it plans anew by itself, as after a push to an edge or a refused straight step. `Reset`,
+  another shape or range of the target, arrival and a goal that its route leads to after all give it up. A search uses
+  it up. One that an edit broke starts again with the same number, for three tries in all.
+- **The host ticks every mover that wants a route on every tick.** One that does not ask in a tick loses its number or
+  its search. So nobody has to sign off a mover that sleeps or was thrown away, and one that is `Suspended` asks anew.
+- **The order of the calls decides** who asked first, so the host keeps to one order. It gives the pool the number of
+  its tick before the movers. One that steps its movers on several threads lets them plan in one pass before or after
+  that, because calls that overlap are refused with `InvalidOperationException`. A tick number that comes twice changes
+  nothing. The pool counts those, and the movers that asked twice in one tick. Both counts stay at zero on a healthy
+  server.
+- **A mover that lacks a block** gives its place back and starts again when that block is there, or after a change that
+  replaced loaded blocks, because such an edit can have opened another way. It hears of every edit in the world, tries
+  once, and waits again with a new number if it still lacks the block. A load of another block, a removal and a refused
+  change wake nobody.
+- **The loader says with every change what it does.** `NavBlockChange.Replaces` means that at least one of the blocks
+  was loaded before, and `LoadsOrRemoves` that none was. An edit has to replace its blocks in one change. A block that
+  is taken away first and loaded anew afterwards counts as a load, and a mover that lacks another block does not hear of
+  the way that it opened.
+- **A disposed pool** ends the searches that run. A mover that waits for its turn hears of it on its next tick, which
+  throws `ObjectDisposedException`.
 
 ### Unpowered Contact Drop routes
 
@@ -605,14 +761,32 @@ overload without this input retains NPC world-space execution. Body, run mode, t
 remain exact. Camera yaw may change between ticks when the same input value is used for preview and submission.
 The follower cooldown advances once per active Drop tick, including suspended flight and supported completion.
 After acknowledgement the latest goal can replan in that landing tick before the old route's next transition.
-A target that moves past retarget tolerance refreshes at the Drop source and throughout supported alignment,
-rooted holds and the supported launch prefix, even inside the cooldown. Current range membership cancels preparation
-without acknowledging an untraversed Drop. Refresh uses the follower's single query site and retains the fresh
-result's ordinary cooldown. A replacement without that Drop releases its preparation. The first command that
-enters certified descent commits the transition, including steep sliding. Its source and landing remain fixed
-through the supported lower fringe until terminal Hold. Refresh still requires ordinary raw admission at the
-actual supported pose. A prefix outside that admission can return Unreachable and cancel preparation. It never
-borrows the old source node as a substitute query origin.
+A target that moves past retarget tolerance refreshes at the Drop source and throughout supported alignment, rooted
+holds and the supported launch prefix, even inside the cooldown. With fixed-quota planning the question would stop the
+body, so there it waits until the route does not lead to the goal any more, by the three conditions below. Current range
+membership cancels preparation without acknowledging an untraversed Drop. Refresh uses the follower's single query site
+and retains the fresh result's ordinary cooldown. A replacement without that Drop releases its preparation. A body that
+already runs for an edge goes on with its run when the same Drop comes first on the new route. Otherwise a goal that
+moves all the time would call it back from every run. While the question about the new goal is open the body stands
+still, and when the answer leads over the same edge the run is proved anew from where it stands.
+
+Directly before the command from which nobody can turn back, off an edge or onto a slope that a body only comes down, the
+mover checks in every planning mode that the route leads to the goal as it is now. One of these is enough:
+
+- The goal lies within the retarget tolerances of the one that the route was found for.
+- The route is complete and its end lies in the region of the goal.
+- One straight walk on the map leads from the end of the route as far as the goal has moved. The route is then as good an
+  answer as it was for the old goal, also where it ends short of it. A block that is missing there counts as no.
+
+Otherwise the body stands still and asks for a new plan. So nobody leaves for a goal that is no longer its own, also
+when the goal moved while the answer was on its way, and a target that walks on below the edge costs no plan. A target
+that goes back up is asked about at once, where the body can still turn round. A body whose route ends short of its goal
+at a wall can wait at the edge while the target walks towards that wall, until the target stops or turns.
+
+The first command that enters certified descent commits the transition, including steep sliding. Its source and landing
+remain fixed through the supported lower fringe until terminal Hold. Refresh still requires ordinary raw admission at
+the actual supported pose or a way [back from an edge](#back-from-an-edge). A prefix with neither can return Unreachable
+and cancel preparation. It never borrows the old source node as a substitute query origin.
 See [Contact Drop links](../docs/design/CONTACT-DROP-LINKS.md) for costs, follower acknowledgement and storage reasons.
 
 ### Parallel contact bake
@@ -964,7 +1138,7 @@ without `SampleWater` is refused there.
 | 1 | All profiles are Legacy with zero Drop allowance | Original supported tuning and Stair recipe |
 | 2 | Contact exists and every Drop allowance is zero | Format 1 plus effective kind, foot fraction, water policy and zero placement offset |
 | 3 | Evidence capture is off and any profile has positive `MaxDropMetres` | Format 2 plus f32 allowance, f32 walk speed, f32 run speed and u8 air momentum per profile. Ordered Stair candidates precede Drop candidates |
-| 4 | `CaptureTerrainDescentEvidence` is true | Format 3 identity plus explicit capture/profile terrain flags, canonical physical evidence and authenticated per-profile ordered workloads. Header flag 1 marks drifted evidence in versioned encoding 5 |
+| 4 | `CaptureTerrainDescentEvidence` is true | Format 3 identity plus explicit capture/profile terrain flags, canonical physical evidence and authenticated per-profile ordered workloads. Header flag 1 marks drifted evidence in versioned encoding 6 |
 
 `PhysicsNavBakeOptions.CaptureTerrainDescentEvidence` and per-profile `AllowTerrainDescents` are non-positional,
 explicit opt-ins, both false by default. An enabled terrain profile requires non-aquatic OrdinaryContact, positive
@@ -974,6 +1148,14 @@ with the profile flag. Consumers must opt in and rebake after adopting the relea
 Terrain opt-in is additive. Every candidate with sharp topology attempts the unchanged sharp proof first.
 Only a sharp refusal with applicable terrain can attempt the terrain proof. New terrain topology uses the terrain
 proof alone. Every accepted Drop retains its proving route. Policy selection reads that route, never geometry.
+
+An analytic face contributes a strip when its authored XZ triangle and the column overlap by at most that
+face's recorded drift on a column axis or an authored edge normal. The comparison uses exact projections
+against the fixed column. A strip cannot veto a direction during the candidate scan. The steep-band lookup
+still treats the source column as ambiguous when its body-radius neighbourhood reaches two steep components.
+If the represented steep seeds form separate chains, the certificate rebuilds its topology using faces that
+extend beyond their drift in at least one touched column. The source and landing must still take part in that topology. The represented column
+rows and every face on the way remain available for coverage, live comparison and path world records.
 
 Format 4 stores the ordered candidate list as canonical unsigned LEB128 counts and ZigZag LEB128 deltas of flattened
 integer layer/cell endpoints, followed by link-kind bytes. Each profile retains its original layer data and acceptance
@@ -987,8 +1169,8 @@ regeneration.
 
 The evidence block has two layouts under format 4. Evidence from a capture whose analytic triangles are exact
 keeps the unversioned layout and header flags 0, so its bytes are unchanged. A capture with any drifted analytic
-triangle sets header flag 1. Its block starts with an encoding version byte, currently 5. Encoding 5 is the exact
-layout with four additions. Each face adds its installed owner, leaf and feature address and its audited drift as
+triangle sets header flag 1. Its block starts with an encoding version byte, currently 6. Encoding 6 uses the drifted
+evidence layout. Each face adds its installed owner, leaf and feature address and its audited drift as
 f32, and an analytic face adds
 the three vertex-table indices of its authored triangle in represented vertex order. Each bound raw row adds
 one byte and, when the canonical authored face is another face, that face's key. The name and vertex tables
@@ -996,11 +1178,12 @@ include the added owners, key sources and authored points under the same sorted 
 requires every authored vertex to be a single-precision triple within the stored drift of its represented vertex,
 bounds references by the represented reference budget below, and rejects unused table rows and unconsumed bytes
 as before. The workload digest also binds the flag, so a versioned block cannot be read as the unversioned
-layout. A flagged file with another encoding version loads as `UnsupportedFormat`, and an engine without
-encoding 5 refuses flag 1 the same way. A drifted bake made before encoding 5 has no accepted terrain links
-and needs a rebake. Enabled profiles require legal Stair/Drop shapes and positive non-aquatic OrdinaryContact Drop
-permission. Their candidates are never regenerated. Loading never replays refused verdicts. Refusals remain
-authenticated bake-time facts.
+layout. An engine identity mismatch returns `EngineChanged` before reading the evidence. With the same engine
+identity, a flagged file with encoding 5 returns `UnsupportedFormat`. Encoding 6 preserves that layout and
+requires a rebake of drifted files so they use the current terrain descent verdicts.
+Navigation squares that were cut from an older bake use their own format and can still be read, but they lack the
+slopes that come back. Cut them again from the new bake. Enabled profiles require legal Stair/Drop shapes and
+positive non-aquatic OrdinaryContact Drop permission. Loading uses stored candidates and verdicts.
 
 Evidence is pooled across enabled profiles and retains only accepted terrain proofs' reads and certificate inputs,
 including whole queried columns, original raw identities and required complete solid groups. Neither sharp proof
@@ -1041,6 +1224,8 @@ The terrain follower returns a zero-input `Dropping` command for terminal Hold a
 next supplied body authenticates that command. A later Walk cannot replace the Hold before submission.
 A missing retained dependency returns `Blocked` with `RangeSteering.DropRefusal` set to
 `ContactDropRuntimeRefusal.DependencyMissing`, ending that attempt without sharp fallback or a host exception.
+`ContactDropRuntimeRefusal.ShapesChanged` beside `Blocked` means that the live shapes are not the ones that the map was
+baked from. Bake the map again with the engine that runs it.
 
 In format 3, disabled profiles encode those four appended values as 0, 1, 1 and false. Enabled profiles
 retain their actual flight inputs. The 13 added identity bytes per profile change neither the layer layout
@@ -1303,6 +1488,96 @@ layer checks. Physics rebasing need not produce the waypoint's exact coordinates
 A fresh Complete result already terminal when queried keeps the ordinary cooldown, including after
 replacing a stale route, so an unchanged no-progress start-cell result cannot query again every tick.
 
+#### Back from an edge
+
+The live controller holds a body whose middle is nearer to an edge than its radius, or a little beyond it. Nobody may
+stand there, because the footprint reaches over the hole. The same holds a little behind that, up to the first cell on
+whose middle a body can stand. A route from such a place begins with the nearest stand to
+which the body can go back in a straight line, and goes on like the route of a body on that stand. This is so after a
+push, a `Reset`, a root and a goal that moves during the run for an edge.
+
+Nine rules decide about it, and each looks at one thing.
+
+1. **When.** A body looks for a way back wherever the map does not let it stand near an edge, whatever it stands on. On
+   something that the map does not know, as on a crate, it goes towards the nearest stand as far as it gets.
+2. **Where to.** To the nearest stand in a straight line on the ground that carries it. Stands less than a step higher
+   or lower than that ground come first, so a body beside a ramp goes back along it. Only without one a step of the same
+   ledge counts, up or down, and none that lies more than one step above the feet.
+3. **Which step.** It ends no farther from the stand, and no more than a quarter of the radius beside the straight line
+   there. At its end that stand is still the nearest, or another one is that lies at least a centimetre nearer than the
+   first one did. Where the body may stand at its end, it also has to be able to walk on from there to the stand. A
+   missing block on the way is waited for like any other.
+4. **How far down.** No step back ends more than a step of height below its start.
+5. **Whether a tick leads on.** It brings the body nearer by more than a hundredth of its own step, or to a height that
+   it has not had on this way back. For a body that stands still only the height counts. The legacy controller smooths
+   heights, so a body can rise without a step or go on sinking while it waits.
+6. **When it plans again.** When its step is refused or does not lead on, standing still does not either, and a new
+   route would begin with another stand, or from where the body may stand by now. The distance that it made does not
+   count, so a step of a few millimetres can be enough.
+7. **When it gives up.** In the same case, when a new route would begin with the same stand. A straightened route first
+   gets one plan without straightening. The mover then says `Unreachable` on that tick, on a whole map and over pieces.
+   It asks again on every tick, so a body goes back without a new order once what stood in its way is gone. With the
+   legacy controller the first `Unreachable` can be followed by a way back, because the controller goes on lifting or
+   lowering the body while it waits. A caller should give up only when the answer stays for some ticks.
+8. **How often it plans.** The first new route comes at once. Each further one waits for `ReplanCooldownSeconds`, until
+   the body passes a waypoint. So something that pushes a body on every tick does not make it plan on every tick.
+9. **How long it is on its way back.** As long as the map does not let it stand, and until it has passed the first stand
+   of its route. One that comes to where it may stand before that gets one new route from there.
+
+A way back ends, because no step leads farther from the stand and each change to another stand brings a centimetre. Only
+where a body rises or sinks without a step it can turn to a stand that lies farther away, and each height counts once.
+What something else does to a body has no end, and there rule 8 limits the plans.
+
+Not every body comes back. With the legacy controller some stay at a corner between two ledges in cells of 0.5 m and
+more, and some that walk at about 0.2 m a second or slower slip off the edge with their first small step and stay.
+
+What the map takes for ground, for a hole and for an obstacle:
+
+- The ground that carries the body is the nearest floor within its radius that is not below its feet, or else the
+  nearest one in height. The stand is the centre of an accepted cell on that ground, so never one on a floor below the
+  edge, also where that lies little more than a step below. Only where steps lead around a corner down to that floor
+  are the two one ground, and the nearest stand can lie on the floor. No step back goes down by more than a step there
+  either, so a body whose straight way ends in such a drop has no way back. Along each axis the stand is at most two
+  radii and one and a half columns away. At an inner corner it is on the nearer side, and at an outer corner diagonally
+  inside.
+- The captured columns check the way. Each column that the footprint touches holds ground for the body or is a hole. An
+  empty column is a hole, because the steep side of a cliff leaves its columns empty. A column with ground farther
+  below is one when the space over that ground is free up to over the head of the body, or when what covers it ends below
+  the feet, as an overhang does, and nothing above has a top to stand on.
+- A wall that reaches above the scan leaves its columns empty too, or with no more than the floor of a room below. A body
+  that it refuses therefore goes back as from an edge, always on its own side. A wall or a roof whose top the scan shows
+  is no hole.
+- What already blocks a part of the footprint, such as the column of a wall beside the edge, may not come nearer. There
+  is no way through a wall, a closed area or a block that is closed for not being loaded, none up more than one step,
+  and none over a gap that the footprint does not reach across.
+- A column counts as ground when its middle is, so the real edge can lie up to half a column beyond the last one, and at
+  a corner along both axes at once. The way back therefore begins up to the radius beyond the ground that the columns show
+  and half a column more along each axis.
+- Where the columns of a cell on the way have room for the body and the bake accepted no stand, something hides that no
+  column shows, such as a wall thinner than a column. No way leads through that cell. A cell beside a step or an edge
+  is no such cell, because these take stands too and the columns show them. A thin wall right beside the edge can leave
+  no such cell. The live shapes then stop the body, and the mover says `Unreachable`.
+- Over pieces such a route also relies on the blocks around its start, within three radii and four columns along each
+  axis. When one of them goes, the mover plans anew or waits.
+- Over pieces a body on its way back costs none of the [time of a walk](#a-profile-over-loaded-blocks) while it comes
+  nearer to the stand, however slow it is.
+- The mover steers only to where the body keeps its feet on the ground. One step at a run can reach past an edge where
+  one at a walk does not, so beside a crease of the edge a body that runs can hear `Unreachable` where a walking one
+  comes back.
+- Without such a stand the answer stays `Unreachable`, as on a ledge that is narrower than the body, also when the floor
+  below has one. It also stays when no route leads from the stand to the goal. The body then keeps its place.
+- Some places beside a wall have no way back, because the wall takes the stands in reach, and from a few the way ends
+  before the stand with `Unreachable`. With cells of 0.5 m and more that can be so at any edge, with smaller ones where
+  a ramp ends beside a wall. With cells of 0.5 m and more the straight way can also cross the hole at an inner corner
+  and end so. Near the rim of a ramp that is almost too steep to stand on the bake accepts few stands, whatever the
+  cells. With cells of 1 m and a slope above 40 degrees a body beside a wall can go back although no edge is near.
+- The legacy controller lets a body sink at an edge. Up to about 0.1 m above the height of a step `AllowsSegment` then
+  takes such a body for one that stands on the floor below, so it has no way back.
+- A start that is refused for another reason, close to a wall or in a narrow gap, stays refused, also on a steep slope.
+  Only within one column more than the radius of an edge it goes back too, because the way from the edge leads through
+  such places.
+- `AllowsSegment` and `FindStands` answer as before, so nobody stands, meets or begins a charge there.
+
 The constructors without options use `RouteApproachOptions.Default`, which keeps every behaviour above.
 
 `CarryThroughStraightRuns` keeps full pace along a straight route run. A cell route puts a waypoint on every cell
@@ -1363,10 +1638,10 @@ same driver and `PlayerPathMovement`.
 a window of 1 to 65,535 ticks and a finite positive travel, validated with the same messages as
 `DirectApproachOptions`, and has no engine default. With the option:
 
-- Every tick that returns `Following` or `WaitingForPath` is counted, except the hold for a zero travel bound. A
-  refused step, a refused straightened step, a zero offset waypoint and an exhausted partial route waiting on its
-  cooldown all count. `Suspended`, `InRange`, `Unreachable` and `UnsupportedTransition` count toward nothing, and the
-  last two return as without the option.
+- Every tick that returns `Following` or `WaitingForPath` is counted, except the hold for a zero travel bound and the
+  wait for a [turn to plan](#movers-that-take-turns-to-plan). A refused step, a refused straightened step, a zero offset
+  waypoint and an exhausted partial route waiting on its cooldown all count. `Suspended`, `InRange`, `Unreachable` and
+  `UnsupportedTransition` count toward nothing, and the last two return as without the option.
 - A window of `N` ticks spans `N` intervals between `N + 1` counted samples. When accumulated horizontal feet travel
   across the last window is under `TravelMetres`, that tick returns `Blocked` with zero input, so a window of 15
   latches on the 16th counted tick.
@@ -1803,7 +2078,7 @@ selection. Only selected triangles bind to installed feature addresses in this q
 and rows that are not triangles cannot be authored faces of the field, so they never enter an authored fan.
 The raw binding retains the bound represented witness with a separate canonical key, or the proved canonical
 member itself when it is in the witness's exact-height raw fan. Both evidence layouts store the represented face
-ordinal, and encoding 5 also stores the separate canonical key. The dependency subset keeps that canonical face
+ordinal, and encoding 6 also stores the separate canonical key. The dependency subset keeps that canonical face
 when the capture retained it.
 `ContactTerrainProfileEvidence` associates admitted original layer/cell addresses with those raw sources, without
 looking up a layer by resting-height proximity. Missing capability, source identity, ambiguous raw support or

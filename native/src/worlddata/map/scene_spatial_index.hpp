@@ -10,8 +10,10 @@ namespace khaoz::worlddata::map {
 
 struct scene_row_filter {
     const void* context;
-    bool (*accepts)(const void*, const scene_resource&) noexcept;
+    bool (*accepts)(const void*, const scene_resource&);
 };
+
+[[nodiscard]] bool touches(scene_box left, scene_box right) noexcept;
 
 class scene_spatial_index {
   public:

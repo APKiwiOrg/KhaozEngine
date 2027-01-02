@@ -57,8 +57,9 @@ public sealed partial class PathFollower
     }
 
     PathFollowOutput TickCore<TPlanning>(Vector3 position, Vector3 goal, float agentRadius, float dt, NavGoalRegion? region,
-        bool preparingDrop) where TPlanning : struct
+        bool preparingDrop, bool runs = false) where TPlanning : struct
     {
+        _runs = runs;
         HeldByAChange = UnsureOfLevel = false;
         if (_drop is not null && !preparingDrop)
         {
@@ -89,8 +90,9 @@ public sealed partial class PathFollower
             return Arrive();
         }
 
-        // The body only walks a route while the map has the blocks that it was found on.
-        if (typeof(TPlanning) == typeof(IncrementalPlanning) && _path is { IsCurrent: false })
+        // The body only walks a route while the map has the blocks that it was found on. One that runs for an edge has
+        // a hold of its own on those that it still needs, and may be too far out to stop.
+        if (typeof(TPlanning) == typeof(IncrementalPlanning) && _path is { IsCurrent: false } && _drop?.World is not { IsHeld: true })
         {
             LeaveRoute();
             _cooldown = 0f;
@@ -117,8 +119,7 @@ public sealed partial class PathFollower
 
         bool needsPlan = _path is null
             || _index >= _path.Waypoints.Count
-            || Vector2.Distance(goalXz, _plannedGoalXz) > _config.GoalRetargetTolerance
-            || MathF.Abs(goal.Y - _plannedGoalY) > _config.GoalRetargetVerticalTolerance
+            || (HasMoved(goal) && !GoesOnOverTheEdge(position, posXz, region))
             || completeAtTerminal
             || DistanceToActiveCorridor(posXz) > _config.CorridorTolerance;
 
@@ -132,30 +133,38 @@ public sealed partial class PathFollower
         {
             if (typeof(TPlanning) == typeof(IncrementalPlanning) && region is not null)
             {
+                if (!HasTurn())
+                {
+                    if (!GoesOnWhileItWaits(position, posXz, completeAtTerminal)) return HoldForPlanning();
+                    replanned = false;
+                    goto FollowRoute;
+                }
                 if (!BeginPlanning(position, region, agentRadius)) return HoldForPlanning();
                 pointIntentMatches = true;
                 goto FollowRoute;
             }
             _path?.LetGo();
-            _path = region is not null
+            NavPath found = region is not null
                 ? ((IRegionPathPlanner)_planner).FindPath(position, region, agentRadius, _config.Budget)
                 : _planner.FindPath(position, goal, agentRadius, _config.Budget);
-            if (!_path.IsCurrent)
+            if (!found.IsCurrent)
             {
+                found.LetGo();
                 LeaveRoute();
                 _cooldown = 0f;
                 HeldByAChange = true;
                 return HoldForPlanning();
             }
+            Take(found);
             _freshRegionTerminal = false;
             _plannedGoalXz = goalXz;
             _plannedGoalY = goal.Y;
             pointIntentMatches = true;
             _planOriginXz = posXz;
-            _index = 0;
+            PlannedFrom = position;
             _cooldown = _config.ReplanCooldownSeconds;
-            _drop = null;
         }
+        else if (typeof(TPlanning) == typeof(IncrementalPlanning)) LeaveTurn();
 
     FollowRoute:
         // Supported preparation keeps the existing endpoints and preview unless the goal actually refreshed.
@@ -216,7 +225,7 @@ public sealed partial class PathFollower
 
     PathFollowOutput Arrive()
     {
-        _drop = null;
+        EndDrop();
         LeaveRoute();
         _freshRegionTerminal = false;
         return new PathFollowOutput { WorldDir = Vector2.Zero, State = PathFollowState.Arrived, ActiveWaypoint = Vector2.Zero, HopStart = Vector2.Zero };
@@ -236,7 +245,7 @@ public sealed partial class PathFollower
         {
             if (retainCompleteTerminal && _path.Status == NavPathStatus.Complete && _index == waypoints.Count - 1)
                 return true;
-            _index++;
+            GoOnToNextWaypoint();
         }
 
         return retainCompleteTerminal && _path.Status == NavPathStatus.Complete
@@ -244,13 +253,21 @@ public sealed partial class PathFollower
             && waypoints[_index - 1].Kind == NavWaypointKind.Drop;
     }
 
+    void GoOnToNextWaypoint()
+    {
+        _index++;
+        WaypointsPassed++;
+    }
+
     // The level is asked last, because over the blocks of a path world it is a question of its own.
     bool Reached(int index, Vector3 feet, Vector2 posXz)
     {
         bool near = Vector2.Distance(posXz, _path!.Waypoints[index].Position) <= _config.AcceptRadius
             || (_config.ConsumePassedCollinearWaypoints && PassedWaypoint(index, posXz));
+        Level = null;
         if (!near || _map is null) return near;
         NavRouteAnswer level = _map.OnLevel(_path, index, _planOriginXz, feet);
+        Level = level;
         // A missing block gives no answer either, but on a map that stays.
         if (level == NavRouteAnswer.Unknown && !_path.IsOnTheSameMap) HeldByAChange = true;
         if (level == NavRouteAnswer.Unsure) UnsureOfLevel = true;

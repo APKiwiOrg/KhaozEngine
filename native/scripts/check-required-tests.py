@@ -2245,6 +2245,8 @@ COCOA_TESTS = {
 }
 
 METAL_RENDER_TESTS = {"render.Metal.Assets", "render.Metal.Gfx", "render.Metal.RecordingMeshes"}
+UNIX_PHYSICS_TESTS = {"physics.AllocationFailure.deferred-cancel"}
+MAC_PHYSICS_TESTS = {"physics.AllocationFailure.first-touch"}
 # They skip on a GPU without timestamp counters.
 TIMESTAMP_CTESTS = {
     "gpu.Metal.MetalTimestampPollSurvivesAnOccupiedReadbackGate",
@@ -2723,6 +2725,9 @@ def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_coc
             required.update(domain_ctest_names("gpu-metal", native))
         if suite == "ctest" and rid == "linux-x64":
             required.update(LINUX_X64_TESTS)
+        if suite == "ctest" and "physics" in selected:
+            required.update(UNIX_PHYSICS_TESTS if rid.startswith(("linux-", "osx-")) else ())
+            required.update(MAC_PHYSICS_TESTS if rid.startswith("osx-") else ())
         if suite == "ctest" and "worlddata" in selected:
             required.add(TILE_CTEST)
             trace_side = "native"

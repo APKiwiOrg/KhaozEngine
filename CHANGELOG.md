@@ -48,6 +48,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   buildings that paint one floor with such a patch between them. Ground that starts less than a cell beside a window is
   now always in it, also when nothing else brings that floor. So is a moved floor whose own cell numbers are very large,
   which the rounding of these numbers could hide from a window beside it or over its edge.
+- A room whose floor and ceiling have cells of two sizes with many digits, such as 2147483647/2147483629 m, opens. Its
+  window was refused as `NotRepresentable`. So was a window with its border just beside a multiple of 128 metres, and a
+  question at a place there, where a floor has cells of such a size, 33333333/100000000 m for one. The cell of a place
+  needs only its whole number to fit now, and not the fraction that gives it.
 - A window of a map that asks for some roles of ground alone, or cuts the height, gives each record together with what
   it names. A room over the ceiling of a cave could come without its parent when only the footprint of the cave had
   asked for that ceiling, and the answer still said that it was complete.

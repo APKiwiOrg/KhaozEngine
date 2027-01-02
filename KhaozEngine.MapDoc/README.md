@@ -584,6 +584,8 @@ Column carving indexes cuts by ancestry, uses the outermost alias for each owner
 reuses the storage for each occupied target's combined cuts. Refusals still occur in the query's visit order.
 
 **Exact representability.** A reduced value that does not fit a `MapExactValue` is not representable.
+The cell under a place and the cells of a window need only their whole numbers to fit, and not the fraction of
+the cell. So a floor whose cell size has many digits opens, also where the place divided by that size is too long.
 Queries and acquisition return `NotRepresentable`. Surface compilation reports `GeometryNotRepresentable`
 with its `Patch`, `SurfaceId` and `Operation` when known. It is never `CapacityExceeded` and never rounded,
 snapped or toleranced. The developer message retains its representability explanation without claiming a

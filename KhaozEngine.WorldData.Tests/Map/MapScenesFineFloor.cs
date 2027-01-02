@@ -24,10 +24,7 @@ internal static class MapScenesFineFloor
         WaterFixtures.Surface(set, "fine", MapSurfaceRole.SupportFloor, WaterFixtures.Frame with { CellUnitMetres = new(1, cellsPerMetre) },
             first, 0, first + 1, 1, (_, _) => 0);
         MapSurfacePatch store = set.Patches[new("fine", first / 64, 0)], near = set.Patches[new("floor", 0, 0)];
-        var world = new MapRecordRef("world", store.Key);
-        int outside = near.Records.FindIndex(r => r.Id == "outside");
-        near.Records[outside] = (MapSpaceDoc)near.Records[outside] with { Parent = world };
-        store.Records.Add(MapScenesFarPatch.Exterior(world.Id));
+        MapRecordRef world = MapScenesFarPatch.StoreWorld(near, store);
         MapScenesBuilder.AddRoom(store, world, "loft", "lower-storey", new(2, 0, 3, 1), 5, 7);
         MapScenesBuilder.AddRoom(store, world, "high", "lower-storey", new(80, 0, 84, 2), 5, 7);
         MapScenesBuilder.Seal(document);

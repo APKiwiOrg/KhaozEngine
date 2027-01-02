@@ -5847,7 +5847,8 @@ lowest cell first, which gives the first face in key order. Each batch computes 
 use the coordinate directly, including a shift and mask for a power-of-two denominator. The first-face, cell, and
 parent queries share one evaluator. It uses the same integer areas for containment and height when dyadic coordinates and a common height scale pass
 the 126-bit bound before multiplication. Otherwise it uses the interval predicate and wide height arithmetic.
-A height is exact and only its reduced value has to fit 64-bit parts. Affine sides and exact values also use
+A height is exact and only its reduced value has to fit 64-bit parts. The cell under a place and the cells of a window need
+only their whole numbers to fit, and not the fraction that gives them. Affine sides and exact values also use
 bounded arithmetic for inline coefficients when their operand lengths prove the sums fit.
 Split-parent faces whose centres have non-dyadic horizontal coordinates use the wide evaluator. `map/ground_legacy.hpp` keeps the float recipes of the old tile ground and
 of the foliage support grid. Turned and scaled surfaces are not covered.

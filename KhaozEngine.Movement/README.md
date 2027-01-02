@@ -548,9 +548,9 @@ described below.
   any option. Time passes only while the body does not come nearer, from one tick to the next and in the plane. So one
   that was pushed back loses none on its way, and one that paces back and forth ends later than one that stands. The
   time starts again when the body is a centimetre nearer than the best distance that counted last, and when it passes a
-  waypoint. A change elsewhere on the map does not do that. A new plan only measures the distance anew. When it begins
-  with another waypoint, as it can each time while the target circles, the time goes on, unless the body is more than
-  three quarters of a cell from where the time began.
+  waypoint at least a centimetre from where the time began. A change elsewhere on the map does not do that. A new plan
+  only measures the distance anew. When it begins with another waypoint, as it can each time while the target circles,
+  the time goes on, unless the body is more than three quarters of a cell from where the time began.
 - The second time only ends the walk within three quarters of a cell of the place of the new plan, or where the map said
   no or unsure to the level at both times. Anywhere else it is a first time again. The first time only counts if the
   body is still that near to where its time began, give or take its own step, or if the map refused the level. So a walk
@@ -561,10 +561,11 @@ described below.
   to this waypoint three seconds after the new plan. That distance a new plan does not start anew, only another waypoint
   does. So one that something lets a little farther now and then, always to the same place, ends too. A body that
   something moved more than three quarters of a cell away from its own step begins anew with everything.
-- This time passes only while the body could move, refused steps included. `Suspended`, `WaitingForPath`, a drop, a zero
-  travel bound, a missing block and a change that keeps back the answer about the level cost none. Neither does a step
-  that the map refuses while it changes, but one that the live ground refuses always does. A stricter `Stall` still ends
-  the walk earlier. On a whole map nothing but `Stall` does.
+- This time passes only while the body could move, refused steps included. `Suspended`, `WaitingForPath`, a drop, a
+  zero travel bound, a missing block and a change that keeps back the answer about the level cost none. Neither does a
+  step that the map refuses while it changes, but one that the live ground refuses always does. A stricter `Stall`
+  still ends the walk earlier. On a whole map nothing but `Stall` ends a stuck walk, and a way [back from an
+  edge](#back-from-an-edge) that leads nowhere is `Unreachable` at once on both.
 - The path world counts the waypoints that movers do not get past, in a shipped build too: where the map did not say yes
   to the level for 30 ticks without such a gain, and where a mover gave up. A stricter `Stall` that ends the
   walk on that very tick does not keep it from being counted. Each mover reports a waypoint once, and a later yes takes
@@ -1393,10 +1394,19 @@ anew on the first step that is refused.
 
 - The ground that carries the body is the nearest floor within its radius that is not below its feet, or else the
   nearest one in height. The stand is the centre of an accepted cell on that ground, so never one on a floor below the
-  edge, also where that lies little more than a step below. Only where steps lead around a corner down to that floor are
-  the two one ground, and the nearest stand can lie on the floor. No step back leads down over the edge there either, so
-  a body whose straight way ends in such a drop ends `Blocked`. Along each axis the stand is at most two radii and one
-  and a half columns away. At an inner corner it is on the nearer side, and at an outer corner diagonally inside.
+  edge, also where that lies little more than a step below. Only where steps lead around a corner down to that floor
+  are the two one ground, and the nearest stand can lie on the floor. No step back goes down by more than a step there
+  either, so a body whose straight way ends in such a drop has no way back. Along each axis the stand is at most two
+  radii and one and a half columns away. At an inner corner it is on the nearer side, and at an outer corner diagonally
+  inside.
+- A body whose feet are more than a step above all ground that the columns show near it stands on something that the
+  map does not know, as on a crate. It has no way back, also beside an edge.
+- A way back is none when its step is refused or brings the body no nearer, and no other route is left to try. The
+  mover then says `Unreachable` on that tick, on a whole map and over pieces. It asks again on every tick, so a body
+  goes back without a new order once what stood in its way is gone.
+- A second route for a way back only comes when the body has moved at least a centimetre since the last plan. One that
+  is pushed again before it has passed a waypoint also waits for `ReplanCooldownSeconds`. So something that pushes a
+  body on every tick does not make it plan on every tick.
 - Stands less than a step higher or lower come first, by distance, so a body beside a ramp goes back along it. Only
   without one a step of the same ledge counts, up or down, and none that lies more than one step above the feet.
 - The captured columns check the way. Each column that the footprint touches holds ground for the body or is a hole. An
@@ -1413,31 +1423,29 @@ anew on the first step that is refused.
   a corner along both axes at once. The way back therefore begins up to the radius beyond the ground that the columns show
   and half a column more along each axis.
 - Where the columns of a cell on the way have room for the body and the bake accepted no stand, something hides that no
-  column shows, such as a wall thinner than a column. No way leads through that cell. A cell beside a step or an edge is
-  no such cell, because these take stands too and the columns show them. A thin wall right beside the edge
-  can leave no such cell. The live shapes then stop the body. The mover keeps `Following` there as at any other
-  obstacle, and `RouteApproachOptions.Stall` ends it with `Blocked`.
+  column shows, such as a wall thinner than a column. No way leads through that cell. A cell beside a step or an edge
+  is no such cell, because these take stands too and the columns show them. A thin wall right beside the edge can leave
+  no such cell. The live shapes then stop the body, and the mover says `Unreachable`.
 - Over pieces such a route also relies on the blocks around its start, within three radii and four columns along each
   axis. When one of them goes, the mover plans anew or waits.
-- Over pieces a body on its way back has the [time of any other walk](#a-profile-over-loaded-blocks). It costs none while the body
-  comes nearer to the stand, however slow it is. A way back that leads nowhere ends with `Blocked` after twice three
-  seconds, also without `Stall`.
+- Over pieces a body on its way back costs none of the [time of a walk](#a-profile-over-loaded-blocks) while it comes
+  nearer to the stand, however slow it is.
 - No step ends farther from the stand than it began, none more than a step of height below its start, and none more than
   a quarter of the radius beside the straight line there. One that ends where the body may stand counts only when it can
   walk on from there to the stand. A missing block on the way is waited for like any other.
 - A step can end a little lower, where another stand is the nearest. The body then goes on to that one, but only when it
   lies at least a centimetre nearer than the first one did before the step. So the distance falls with every change, and
-  no body goes to and fro between two stands. Otherwise the step is refused, and the walk ends like one that is stuck.
+  no body goes to and fro between two stands. Otherwise the step is refused.
 - The mover steers only to where the body keeps its feet on the ground. One step at a run can reach past an edge where
-  one at a walk does not, so beside a crease of the edge a body that runs can end `Blocked` where a walking one comes
-  back.
+  one at a walk does not, so beside a crease of the edge a body that runs can hear `Unreachable` where a walking one
+  comes back.
 - Without such a stand the answer stays `Unreachable`, as on a ledge that is narrower than the body, also when the floor
   below has one. It also stays when no route leads from the stand to the goal. The body then keeps its place.
 - Some places beside a wall have no way back, because the wall takes the stands in reach, and from a few the way ends
-  `Blocked`. With cells of 0.5 m and more that can be so at any edge, with smaller ones where a ramp ends beside a
-  wall. With cells of 0.5 m and more the straight way can also cross the hole at an inner corner and end `Blocked`.
-  Near the rim of a ramp that is almost too steep to stand on the bake accepts few stands, whatever the cells. With
-  cells of 1 m and a slope above 40 degrees a body beside a wall can go back although no edge is near.
+  before the stand with `Unreachable`. With cells of 0.5 m and more that can be so at any edge, with smaller ones where
+  a ramp ends beside a wall. With cells of 0.5 m and more the straight way can also cross the hole at an inner corner
+  and end so. Near the rim of a ramp that is almost too steep to stand on the bake accepts few stands, whatever the
+  cells. With cells of 1 m and a slope above 40 degrees a body beside a wall can go back although no edge is near.
 - The legacy controller lets a body sink at an edge. Up to about 0.1 m above the height of a step `AllowsSegment` then
   takes such a body for one that stands on the floor below, so it has no way back.
 - A start that is refused for another reason, close to a wall or in a narrow gap, stays refused, also on a steep slope.

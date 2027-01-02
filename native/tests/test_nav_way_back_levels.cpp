@@ -376,4 +376,17 @@ TEST_SUITE("nav_way_back") {
         REQUIRE(feet.y - place.feet.y > 0.37F);
         CHECK(step.allows(nav_test::back_rule, feet, place.feet));
     }
+
+    TEST_CASE("a body more than a step above all ground stands on something else and has no way back") {
+        level_map floor(14, 9);
+        floor.fill(0, 0.0F);
+        const edge_world flat(baked(floor));
+        const edge_world ledge(baked(nav_test::straight_ledge()));
+        for (const float above : {0.0F, 0.39F, 0.45F, 0.6F}) {
+            CAPTURE(above);
+            const bool carried = above < 0.4F;
+            CHECK(flat.ask(flat.at(1.53F, 1.11F, above)).verdict == (carried ? nav_test::yes : no));
+            CHECK(ledge.ask(ledge.at(1.45F, 1.11F, nav_test::ledge_height + above)).verdict == (carried ? back : no));
+        }
+    }
 }

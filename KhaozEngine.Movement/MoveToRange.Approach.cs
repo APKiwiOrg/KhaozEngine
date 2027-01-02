@@ -27,10 +27,6 @@ public sealed partial class MoveToRange
         => _navigation is { Map.CanWait: true } && !_options.GoesWithoutMissingBlocks &&
             _navigation.Map.WaitsFor(Feet(body, tuning), Feet(predicted, tuning));
 
-    // A body that something pushed to an edge goes back by a route of its own, which begins at the stand that it goes to.
-    private bool NeedsWayBack(Vector3 feet, Vector2 activeWaypoint)
-        => _navigation?.Map.WayBack(feet) is { } stand && new Vector2(stand.X, stand.Z) != activeWaypoint;
-
     private bool AllowsStep(in MoveState body, in MoveState predicted, in MoveTuning tuning, GroundMoveContext context)
     {
         if (!CanStand(predicted)) return false;

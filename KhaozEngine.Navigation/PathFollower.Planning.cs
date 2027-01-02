@@ -46,6 +46,12 @@ public sealed partial class PathFollower
     /// <summary>Counts the waypoints that the body passed, over all its routes. A landing passes that of its drop.</summary>
     internal int WaypointsPassed { get; private set; }
 
+    /// <summary>The feet from which the active route was found.</summary>
+    internal Vector3 PlannedFrom { get; private set; }
+
+    /// <summary>Whether the cooldown after the last plan is over.</summary>
+    internal bool MayPlan => _cooldown == 0f;
+
     /// <summary>Releases a leased or waiting request and drops any ready result without resetting the route.</summary>
     internal void CancelPlanning()
     {
@@ -203,6 +209,7 @@ public sealed partial class PathFollower
         _plannedGoalXz = new(anchor.X, anchor.Z);
         _plannedGoalY = anchor.Y;
         _planOriginXz = new(_requestOrigin.X, _requestOrigin.Z);
+        PlannedFrom = _requestOrigin;
         _cooldown = _config.ReplanCooldownSeconds;
     }
 

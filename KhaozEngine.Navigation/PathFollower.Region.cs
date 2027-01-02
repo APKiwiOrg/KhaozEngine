@@ -155,6 +155,7 @@ public sealed partial class PathFollower
             _plannedGoalY = goal.Y;
             pointIntentMatches = true;
             _planOriginXz = posXz;
+            PlannedFrom = position;
             _cooldown = _config.ReplanCooldownSeconds;
         }
 

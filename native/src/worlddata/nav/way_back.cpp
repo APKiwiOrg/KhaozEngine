@@ -182,6 +182,11 @@ template <class Ground> uint32_t way_back_request<Ground>::step_ground(uint32_t 
 
 template <class Ground> uint32_t way_back_request<Ground>::leave_ground() noexcept {
     reads_ = 1;
+    // So far above all ground something carries the body that no column shows, and no way leads down from there.
+    if (carried_ && feet_.y - carrier_.height > ground_->body().step + level) {
+        finish(std::nullopt);
+        return reads_;
+    }
     const auto floor = sweep_.floor_near(ground_->columns().at(from_.x, from_.z), feet_.y);
     const bool stands = !near_edge_ && carried_ && floor &&
                         (one_ground({from_, *floor}, carrier_) || slopes({from_, *floor}, carrier_));

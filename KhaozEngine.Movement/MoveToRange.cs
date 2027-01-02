@@ -186,7 +186,7 @@ public sealed partial class MoveToRange
         {
             Vector2 offset = route.ActiveWaypoint - new Vector2(body.Position.X, body.Position.Z);
             command = BoundedDirection(offset, bound);
-            if (command == Vector2.Zero) return Steered<TPlanning>(body, dt, bound, Hold(RangeMoveStatus.Following));
+            if (command == Vector2.Zero) return StandsStill<TPlanning>(body, feet, route.ActiveWaypoint, dt, bound, refused: false);
         }
         MoveState predicted = context.Step(body, command, run, dt, tuning);
         if (!AllowsStep(body, predicted, tuning, context))
@@ -196,11 +196,10 @@ public sealed partial class MoveToRange
             // body itself cannot go, no map makes a difference.
             if (_follower.ActivePath is { IsOnTheSameMap: false } && CanStand(predicted) && CanLand(predicted, tuning, context))
                 return Hold(RangeMoveStatus.Following);
-            RangeSteering refused = Steered<TPlanning>(body, dt, bound, Hold(RangeMoveStatus.Following));
-            if (NeedsWayBack(feet, route.ActiveWaypoint)) _follower.Reset<TPlanning>();
-            else FallBackToRawRoute<TPlanning>();
-            return refused;
+            return StandsStill<TPlanning>(body, feet, route.ActiveWaypoint, dt, bound, refused: true);
         }
+        if (IsStoppedOnItsWayBack(body, predicted, feet, route.ActiveWaypoint))
+            return StandsStill<TPlanning>(body, feet, route.ActiveWaypoint, dt, bound, refused: true);
         command = StopAtRange(body, tuning, target, range, run, dt, context, command, predicted, _admits);
         return Steered<TPlanning>(body, dt, bound, new RangeSteering(command, RangeMoveStatus.Following));
     }
@@ -220,6 +219,7 @@ public sealed partial class MoveToRange
     {
         _drop = null;
         _goal = null;
+        _gaveUp = null;
         ClearStall();
     }
 

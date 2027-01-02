@@ -1,0 +1,258 @@
+using System;
+using System.Numerics;
+using KhaozEngine.Locomotion;
+using KhaozEngine.Movement;
+using KhaozEngine.Navigation;
+using KhaozEngine.Tests.Movement.Fixtures;
+using Xunit;
+
+namespace KhaozEngine.Tests.Movement;
+
+/// <summary>A walk that comes no nearer to anything ends within its time, without <see cref="RouteApproachOptions.Stall"/>.</summary>
+public sealed class StuckWalkTests
+{
+    // The first tick gives the distance to beat. The time runs out once before the new plan and once after it.
+    private static readonly int GivesUp = 1 + 2 * (int)Math.Round(WaypointProgress.PatienceSeconds / PiecesWalk.Dt);
+
+    private static readonly MoveTuning Tuning = ContactDropFixture.Tuning with { CapsuleRadius = 0.3f, WalkSpeed = 2f, RunSpeed = 4f };
+    private static readonly Vector3 Up = new(0f, Tuning.CapsuleHalfHeight, 0f);
+
+    public enum Reason
+    {
+        LowCrate,
+        Crate,
+        HighCrate,
+        CrateOnALedge,
+        Ledge,
+        FloorBelowAFrontLedge,
+        FloorBelowAFrontLedgeNearer,
+        BoardOverAFrontLedge,
+        WedgedOnAFrontLedge,
+        WallBeforeTheStand,
+        WallOnTheFloor,
+        PitInTheFloor,
+    }
+
+    // From its edge a body can come to the stand in the plane and still be far above it, or down to the front ledge, where
+    // the higher one holds it fast. That takes one more plan. At a run it gets past there.
+    [Theory]
+    [InlineData(Reason.Crate, 0)]
+    [InlineData(Reason.HighCrate, 0)]
+    [InlineData(Reason.CrateOnALedge, 0)]
+    [InlineData(Reason.FloorBelowAFrontLedge, 0)]
+    [InlineData(Reason.FloorBelowAFrontLedgeNearer, 0)]
+    [InlineData(Reason.BoardOverAFrontLedge, 1)]
+    [InlineData(Reason.WedgedOnAFrontLedge, 1)]
+    [InlineData(Reason.WallBeforeTheStand, 0)]
+    public void ABodyWhoseWayBackLeadsNowhereHearsSoAtOnce(Reason reason, int plansMore)
+    {
+        using var scene = new Scene(reason);
+        foreach (bool overPieces in new[] { false, true })
+        foreach (bool run in reason == Reason.WedgedOnAFrontLedge ? new[] { false } : [false, true])
+        foreach (bool goalMoves in new[] { false, true })
+        {
+            Walked walked = scene.Walk(overPieces, goalMoves, new(), RangeMoveStatus.Unreachable, run);
+            string where = $"{reason}, pieces {overPieces}, run {run}, goal moves {goalMoves}: {walked}";
+            Assert.True(walked.Ended > 0 && walked.Ended <= walked.Stands + plansMore, where);
+            Assert.True(walked.Plans <= 1 + plansMore + (goalMoves ? MostRefreshes : 0), where);
+        }
+    }
+
+    // None of these is near an edge that the map knows. In the pit the live ground refuses each step.
+    [Theory]
+    [InlineData(Reason.WallOnTheFloor, false, false)]
+    [InlineData(Reason.WallOnTheFloor, true, false)]
+    [InlineData(Reason.WallOnTheFloor, false, true)]
+    [InlineData(Reason.PitInTheFloor, false, false)]
+    [InlineData(Reason.PitInTheFloor, false, true)]
+    public void AnyOtherStuckWalkEndsOverPiecesAndKeepsItsRouteOnAWholeMap(Reason reason, bool carries, bool straightens)
+    {
+        using var scene = new Scene(reason);
+        var options = new RouteApproachOptions { CarryThroughStraightRuns = carries, StraightenRoutes = straightens };
+        // A refused straight route brings one more plan, without straightening.
+        int plans = reason == Reason.PitInTheFloor && straightens ? 2 : 1;
+        foreach (bool goalMoves in new[] { false, true })
+        {
+            Walked pieces = scene.Walk(overPieces: true, goalMoves, options, RangeMoveStatus.Blocked);
+            Assert.True(pieces.Ended > 0 && pieces.Ended <= pieces.Stands + GivesUp, $"goal moves {goalMoves}: {pieces}");
+            Walked whole = scene.Walk(overPieces: false, goalMoves, options, RangeMoveStatus.Blocked);
+            Assert.True(whole.Ended == 0 && whole.Plans <= plans * (1 + (goalMoves ? MostRefreshes : 0)), $"goal moves {goalMoves}: {whole}");
+        }
+    }
+
+    // On every tick something throws the body to where another stand is the nearest.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ABodyThatIsThrownAlongAnEdgeOnEveryTickPlansNoMoreThanItsCooldownAllows(bool overPieces)
+    {
+        using var scene = new Scene(Reason.Ledge);
+        PiecesWalk walk = scene.Begin(overPieces, new(), run: true);
+        MoveState body = walk.Body;
+        int plans = 0;
+        for (int tick = 1; tick <= 2 * GivesUp; tick++)
+        {
+            walk.Body = body with { Position = body.Position + new Vector3(0f, 0f, tick % 2) };
+            plans += PlansIn(walk, out _);
+        }
+
+        Assert.InRange(plans, 2, 1 + MostRefreshes);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ABodyGoesBackWithoutANewOrderWhenWhatStoodInItsWayIsGone(bool overPieces)
+    {
+        using var scene = new Scene(Reason.WallBeforeTheStand);
+        PiecesWalk walk = scene.Begin(overPieces, new(), run: false);
+        Assert.Contains(walk.Go(2 * GivesUp), tick => tick.Status == RangeMoveStatus.Unreachable);
+        Assert.Equal(RangeMoveStatus.Unreachable, walk.Steer().Status);
+
+        PiecesWalk free = scene.WithoutTheUnknown(walk);
+        Assert.Equal(RangeMoveStatus.InRange, free.Go(GivesUp)[^1].Status);
+    }
+
+    [Fact]
+    public void ABodyStepsDownFromACrateNoHigherThanAStep()
+    {
+        using var scene = new Scene(Reason.LowCrate);
+        foreach (bool overPieces in new[] { false, true })
+            Assert.True(scene.Walk(overPieces, goalMoves: false, new(), RangeMoveStatus.InRange).Ended > 0);
+    }
+
+    [Theory]
+    [InlineData(0f, true)]
+    [InlineData(0.02f, false)]
+    public void AWaypointThatIsPassedWithoutAStepGivesNoTimeBack(float step, bool givesUp)
+    {
+        using PathWorldLoader pieces = new PathWorldLoader(SegmentAdmissionFixture.Flat(128, 64, PiecesField.Tuning.CapsuleRadius), PiecesField.InOneSquare).LoadAll();
+        using GroundMoveContext context = PiecesField.Ground();
+        var mover = new MoveToRange(pieces.Navigation);
+        mover.Tick(PiecesField.At(5.5f, 5.5f), PiecesField.Tuning, PiecesField.Target(20.5f, 5.5f), 0.5f, false, PiecesWalk.Dt, context);
+        NavPath route = Assert.IsType<NavPath>(mover.ActivePathForTests);
+        NavPathStands stands = Assert.IsType<NavPathStands>(route.Stands);
+        var progress = new WaypointProgress();
+        bool gaveUp = false;
+        for (int tick = 1; tick <= GivesUp; tick++)
+        {
+            // It swings around its place, so only the waypoints that it passes can give it time.
+            var at = new Vector2(5.5f - tick % 2 * step, 5.5f);
+            gaveUp |= progress.Observe(route, stands, 0, passed: tick, at, NavRouteAnswer.Yes, PiecesWalk.Dt, new(step, 0f)) == WaypointAdvice.GiveUp;
+        }
+
+        Assert.Equal(givesUp, gaveUp);
+    }
+
+    // A goal that moves brings a new plan after each cooldown.
+    private static int MostRefreshes => 1 + (int)(2 * GivesUp * PiecesWalk.Dt / PathFollowConfig.Default.ReplanCooldownSeconds);
+
+    // A tick that begins without a route makes one, also when it gives that one up at once. Only after an answer that no
+    // route leads there the follower waits for its cooldown.
+    private static int PlansIn(PiecesWalk walk, out RangeMoveStatus status)
+    {
+        NavPath? before = walk.Mover.ActivePathForTests;
+        status = walk.Tick().Status;
+        return before is null && status != RangeMoveStatus.Unreachable || walk.Mover.ActivePathForTests is { } after && !ReferenceEquals(before, after) ? 1 : 0;
+    }
+
+    private readonly record struct Walked(int Ended, int Stands, int Plans, Vector3 At)
+    {
+        public override string ToString()
+            => FormattableString.Invariant($"ends on tick {Ended}, stands since {Stands}, {Plans} plans, at {At}");
+    }
+
+    /// <summary>A map, and live shapes that it does not know: crates, boards, walls and a pit.</summary>
+    private sealed class Scene : IDisposable
+    {
+        private readonly OrdinaryContactScene _known, _live;
+        private readonly GroundMoveContext _knownContext, _context;
+        private readonly PhysicsNavBake _capture;
+        private readonly GroundNavigation _whole;
+        private readonly PathWorldLoader _pieces;
+        private readonly MoveState _body;
+        private readonly Vector3 _goal;
+
+        internal Scene(Reason reason)
+        {
+            (Vector3, Vector3)[] front = [(new(-8, 0, 0), new(0, 0.3f, 8)), (new(-8, 0, -8), new(0, 0.6f, 0))];
+            (Vector3, Vector3)[] ledge = [(new(-8, 0, -8), new(0, 4, 8))];
+            Vector3 acrossTheFront = new(-1.5f, 0.3f, 0.75f), onTheLedge = new(-1.5f, 4, 0), onTheFloor = new(1.5f, 0, 0.875f);
+            (Vector3 feet, _goal, (Vector3, Vector3)[] known, (Vector3, Vector3)? unknown) = reason switch
+            {
+                Reason.LowCrate => (new(0.03f, 0.3f, 0.02f), onTheFloor, [], Crate(0, 0.3f)),
+                Reason.Crate => (new(0.03f, 0.45f, 0.02f), onTheFloor, [], Crate(0, 0.45f)),
+                Reason.HighCrate => (new(0.03f, 0.6f, 0.02f), onTheFloor, [], Crate(0, 0.6f)),
+                Reason.CrateOnALedge => (new(0.15f, 4.45f, 0f), onTheLedge, ledge, Crate(4, 4.45f)),
+                Reason.Ledge => (new(0.15f, 4, 0f), onTheLedge, ledge, null),
+                Reason.FloorBelowAFrontLedge => (new(0.15f, 0.6f, 0.25f), acrossTheFront, front, null),
+                Reason.FloorBelowAFrontLedgeNearer => (new(0.14f, 0.6f, 0.21f), acrossTheFront, front, null),
+                Reason.BoardOverAFrontLedge => (new(0.15f, 0.95f, 0.25f), acrossTheFront, front, (new(-1, 0.6f, -1), new(1, 0.95f, 1))),
+                Reason.WedgedOnAFrontLedge => (new(0.03f, 0.55f, 0.01f), acrossTheFront, [(new(-8, 0, 0), new(0, 0.3f, 8)), (new(-8, 0, -8), new(0, 0.55f, 0))], null),
+                Reason.WallBeforeTheStand => (new(0.15f, 4, 0f), onTheLedge, ledge, (new(-0.4f, 4, -3), new(-0.2f, 7, 3))),
+                Reason.WallOnTheFloor => (new Vector3(-1, 0, 0), new Vector3(1.5f, 0, 0), Array.Empty<(Vector3, Vector3)>(),
+                    ((Vector3, Vector3)?)(new(0, 0, -3), new(0.2f, 3, 3))),
+                Reason.PitInTheFloor => (new(-1, 0, 0), new(1.5f, 0, 0), [], null),
+                _ => throw new ArgumentOutOfRangeException(nameof(reason)),
+            };
+            _known = Boxes(known);
+            _live = Boxes(unknown is { } more ? [.. known, more] : known, reason == Reason.PitInTheFloor ? 0 : 8);
+            _knownContext = ContactNavigationFixture.Context(_known);
+            _context = ContactNavigationFixture.Context(_live);
+            _capture = PhysicsNavBake.Capture(_knownContext, Columns(reason == Reason.WedgedOnAFrontLedge), _ => 0);
+            _whole = _capture.BuildProfile(Tuning, default, new GroundProfileOptions { MaxDropMetres = 6 });
+            _pieces = new PathWorldLoader(_whole).LoadAll();
+            _body = new MoveState { Position = feet + Up, Grounded = true, SpeedScale = 1f };
+            for (int tick = 0; tick < 15; tick++) _body = NpcGroundMovement.Hold(_body, PiecesWalk.Dt, Tuning, _context);
+            Assert.Equal(feet.Y, _body.Position.Y - Up.Y, 2);
+
+            static (Vector3, Vector3)? Crate(float from, float to) => (new(-0.5f, from, -0.5f), new(0.5f, to, 0.5f));
+        }
+
+        internal PiecesWalk Begin(bool overPieces, RouteApproachOptions options, bool run)
+            => new(new MoveToRange(overPieces ? _pieces.Navigation : _whole, null, options), _body, Tuning, ReachTarget.Point(_goal + Up), 0.25f, run, _context);
+
+        internal PiecesWalk WithoutTheUnknown(PiecesWalk walk)
+            => new(walk.Mover, walk.Body, Tuning, walk.Target, 0.25f, run: false, _knownContext);
+
+        private static PhysicsNavBakeOptions Columns(bool wide)
+            => wide ? new(-2f, -2f, 2f, 2f, 0.5f, 10, 14, Tuning.MaxSlopeRadians, 4096, 16384)
+                : new(-2.125f, -2.125f, 1.875f, 1.875f, 0.25f, 10, 14, Tuning.MaxSlopeRadians, 4096, 16384);
+
+        /// <summary>Goes on for a while after the end, as a caller does that does not listen.</summary>
+        internal Walked Walk(bool overPieces, bool goalMoves, RouteApproachOptions options, RangeMoveStatus end, bool run = false)
+        {
+            PiecesWalk walk = Begin(overPieces, options, run);
+            int stands = 1, ended = 0, plans = 0;
+            for (int tick = 1; tick <= 2 * GivesUp && ended == 0 || tick <= GivesUp; tick++)
+            {
+                if (goalMoves) walk.Target = ReachTarget.Point(_goal + Up - new Vector3(tick % 2 * 0.3f, 0f, 0f));
+                Vector3 before = walk.Feet;
+                plans += PlansIn(walk, out RangeMoveStatus status);
+                if (Vector3.Distance(walk.Feet, before) > 0.001f) stands = tick + 1;
+                if (status == end && ended == 0) ended = tick;
+                Assert.True(status == end || status == RangeMoveStatus.Following, $"{status} on tick {tick} at {walk.Feet}.");
+                if (end == RangeMoveStatus.InRange && ended > 0) break;
+            }
+
+            return new(ended, stands, plans, walk.Feet);
+        }
+
+        private static OrdinaryContactScene Boxes((Vector3 From, Vector3 To)[] boxes, float floorEnd = 8)
+            => new(Tuning, (x, _) => x < floorEnd ? 0f : -5f, extent: new(new(-20, -10, -20), new(20, 12, 20), -5, 10), install: (world, builder) =>
+            {
+                ContactNavigationFixture.Box(world, builder, "floor", new(-8, -1, -8), new(floorEnd, 0, 8));
+                for (int i = 0; i < boxes.Length; i++) ContactNavigationFixture.Box(world, builder, $"box{i}", boxes[i].From, boxes[i].To);
+            });
+
+        public void Dispose()
+        {
+            _pieces.Dispose();
+            _capture.Dispose();
+            _context.Dispose();
+            _knownContext.Dispose();
+            _live.Dispose();
+            _known.Dispose();
+        }
+    }
+}

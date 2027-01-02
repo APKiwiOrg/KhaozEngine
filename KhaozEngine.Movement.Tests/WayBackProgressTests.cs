@@ -8,7 +8,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Movement;
 
-/// <summary>The time that a mover over a path world gives a body on its way back from an edge.</summary>
+/// <summary>The time that a mover gives a body on its way back from an edge, without any option.</summary>
 public sealed class WayBackProgressTests
 {
     // The first tick gives the distance to beat. The time runs out once before the new plan and once after it.
@@ -23,8 +23,8 @@ public sealed class WayBackProgressTests
     {
         const float high = 4f;
         using var scene = new ContactDropFixture(high, Tuning, Bake);
-        using PathWorldLoader pieces = Pieces(scene);
-        PiecesWalk walk = Walk(scene, pieces, new(0.15f, high, 0f), new(-1.5f, high, 0f), 0.25f);
+        using PathWorldLoader pieces = new PathWorldLoader(Whole(scene.Capture)).LoadAll();
+        PiecesWalk walk = Walk(scene.Context, pieces.Navigation, new(0.15f, high, 0f), new(-1.5f, high, 0f), 0.25f);
         Assert.NotNull(pieces.Navigation.Map.WayBack(walk.Feet));
 
         walk.Body = walk.Body with { SpeedScale = 0.02f };
@@ -41,36 +41,36 @@ public sealed class WayBackProgressTests
         Assert.Equal(RangeMoveStatus.InRange, walk.Go(200)[^1].Status);
     }
 
-    // The nearest stand lies on the floor right below the edge, and no step leads down there.
-    [Fact]
-    public void AWayBackThatLeadsNowhereEndsAfterTheTimeOfAStuckBody()
+    // It is pushed along the edge, so its route leads on past another stand than the one that is the nearest now.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ABodyThatIsPushedBackToItsEdgeComesBackAgain(bool overPieces)
     {
-        const float front = 0.3f, high = 0.6f;
-        using var scene = new ContactDropFixture(front, Tuning, Bake,
-            install: (world, builder) => ContactNavigationFixture.Box(world, builder, "carrying", new(-8, 0, -8), new(0, high, 0)));
-        using PathWorldLoader pieces = Pieces(scene);
-        PiecesWalk walk = Walk(scene, pieces, new(0.15f, high, 0.25f), new(-1.5f, front, 0.75f), 0.65f);
-        Assert.NotNull(pieces.Navigation.Map.WayBack(walk.Feet));
-
-        int tick = 1;
-        for (RangeMoveStatus status; (status = walk.Tick().Status) != RangeMoveStatus.Blocked; tick++)
+        const float high = 4f;
+        using var scene = new ContactDropFixture(high, Tuning, Bake);
+        GroundNavigation whole = Whole(scene.Capture);
+        using PathWorldLoader pieces = new PathWorldLoader(whole).LoadAll();
+        PiecesWalk walk = Walk(scene.Context, overPieces ? pieces.Navigation : whole, new(0.15f, high, 0f), new(-1.5f, high, 0f), 0.25f, run: true);
+        for (int tick = 0; !whole.AllowsSegment(walk.Feet, walk.Feet) || walk.Mover.ActiveWaypointIndexForTests == 0; tick++)
         {
-            Assert.Equal(RangeMoveStatus.Following, status);
-            Assert.InRange(tick, 1, GivesUp);
+            Assert.InRange(tick, 0, 60);
+            Assert.Equal(RangeMoveStatus.Following, walk.Tick().Status);
         }
 
-        Assert.Equal(GivesUp, tick);
-        Assert.Equal(high, walk.Feet.Y, 2);
+        walk.Body = walk.Body with { Position = new Vector3(0.1f, high, 1.3f) + Up };
+        Assert.NotNull(whole.Map.WayBack(walk.Feet));
+        Assert.Equal(RangeMoveStatus.InRange, walk.Go(GivesUp / 2)[^1].Status);
     }
 
-    private static PathWorldLoader Pieces(ContactDropFixture scene)
-        => new PathWorldLoader(scene.Capture.BuildProfile(Tuning, default, new GroundProfileOptions { MaxDropMetres = 6 })).LoadAll();
+    private static GroundNavigation Whole(PhysicsNavBake capture)
+        => capture.BuildProfile(Tuning, default, new GroundProfileOptions { MaxDropMetres = 6 });
 
-    private static PiecesWalk Walk(ContactDropFixture scene, PathWorldLoader pieces, Vector3 feet, Vector3 goal, float range)
+    private static PiecesWalk Walk(GroundMoveContext context, GroundNavigation map, Vector3 feet, Vector3 goal, float range, bool run = false)
     {
         var body = new MoveState { Position = feet + Up, Grounded = true, SpeedScale = 1f };
-        for (int tick = 0; tick < 15; tick++) body = NpcGroundMovement.Hold(body, PiecesWalk.Dt, Tuning, scene.Context);
+        for (int tick = 0; tick < 15; tick++) body = NpcGroundMovement.Hold(body, PiecesWalk.Dt, Tuning, context);
         Assert.Equal(feet.Y, body.Position.Y - Up.Y, 2);
-        return new(new MoveToRange(pieces.Navigation), body, Tuning, ReachTarget.Point(goal + Up), range, run: false, scene.Context);
+        return new(new MoveToRange(map), body, Tuning, ReachTarget.Point(goal + Up), range, run, context);
     }
 }

@@ -553,7 +553,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - The way leads to the ground that carries the body. It never goes down by more than a step height at once, also where
     the floor lies little more than a step below the edge.
   - It also leads back from over an overhang that ends below the edge.
-  - A ledge that is narrower than the body still answers `Unreachable`.
+  - A ledge that is narrower than the body still answers `Unreachable`. So does a way back whose step is refused or
+    brings the body no nearer, and a body more than a step above all ground that the map knows, as on a crate.
 - A body that runs for an edge goes on with its run when its goal moves and the new route leads over the same edge
   first. A goal that moved on every tick called it back from each run, so it never left the ledge.
 - Before a body leaves the ground over an edge, or goes onto a slope that it only comes down, `MoveToRange` checks that its

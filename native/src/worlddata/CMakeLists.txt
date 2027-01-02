@@ -1163,7 +1163,7 @@ if(BUILD_TESTING)
     set_property(SOURCE "${map_random_root}/map_random_ground.cpp" "${map_random_root}/map_random_contracts.cpp" "${map_random_root}/map_random_pages.cpp"
         "${map_random_root}/map_random_rows.cpp" "${map_random_root}/map_random_window.cpp" "${map_random_root}/map_random_plants.cpp"
         APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
-    foreach(shard RANGE 0 7)
+    foreach(shard 0 1 2 3 4 5 6 7)
         khaoz_add_doctest(worlddata.MapRandomPart${shard}Seeds 1 TARGET khaoz_native_map_seed_tests
             --test-suite=map_random_seeds "--test-case=map edits shard ${shard}")
         set_tests_properties(worlddata.MapRandomPart${shard}Seeds PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")

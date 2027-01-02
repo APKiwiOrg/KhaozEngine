@@ -25,11 +25,12 @@ internal static class MapScenesWays
     /// <summary>Spaces inside each other, each row in a patch of its own.</summary>
     internal static string Nested(params int[] patches) => Text(Rows("deep", patches, "null", 0), "deep-0-0");
 
-    /// <summary>One space at the end of two ways: over <paramref name="patches"/> patches with one space each, and over one patch with more names.</summary>
+    /// <summary>Two ways to one patch, and one patch behind it: over <paramref name="patches"/> patches with one space each, and over one patch with more names.</summary>
     internal static string TwoWays(int patches, int names)
     {
         string end = Named("end", patches + 1);
-        return Text([.. Rows("long", [.. Enumerable.Repeat(1, patches)], end, 0), [.. Rows("short", [names], end, patches).Single()], [Space("end", "null")]], "long-0-0",
+        return Text([.. Rows("long", [.. Enumerable.Repeat(1, patches)], end, 0), [.. Rows("short", [names], end, patches).Single()],
+            [Space("end", Named("behind", patches + 2))], [Space("behind", "null")]], "long-0-0",
             "," + Space("bank", Named($"short-{patches}-0", patches)));
     }
 

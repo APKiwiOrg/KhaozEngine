@@ -124,7 +124,7 @@ answer comparison.
 | Markers | The whole product resolves all authored marker placements and bindings before its surface query. Compare the markers at their posed positions. |
 | Other placements | The complete layout supplies their posed locations independently of the scoped product. |
 | Roofs | The whole intent supplies the IDs of roofs whose placements are visible. Require those IDs in both evaluated answers. |
-| Water | A body absent from either answer is checked against water geometry compiled from the raw view. A wet region in the window requires its body ID. |
+| Water | The geometry of every body is compiled from the raw view. For each room, the area that it wets inside the window has to be exactly the area of the returned cells, in both answers and both ways. |
 | Plants | The whole generator receives the complete authored floor, terrain and room view directly at each chunk's support scope. Compare emitted instances, including chunks the narrow plan omitted. |
 | Drawn ground | Raw present cells with positive area require their patch and canonical faces. The mesh must cover the drawable material area of each of those faces. |
 

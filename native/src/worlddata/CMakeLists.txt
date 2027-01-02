@@ -2034,6 +2034,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_sweep.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_unread_wall.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_water.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_wet_area.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_whole.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_window_oracle.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_window_oracle_long_fractions.cpp"
@@ -2091,6 +2092,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_plants.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_seats.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_water.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_wet_area.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_window_oracle_presence.cpp" APPEND
         PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
     set_tests_properties(worlddata.MapWindowOracle worlddata.MapWindowOracleSeeds worlddata.MapWindowOracleMixed

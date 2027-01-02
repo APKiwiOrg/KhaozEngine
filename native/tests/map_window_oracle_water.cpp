@@ -1,6 +1,7 @@
 #include "map_window_oracle_water.hpp"
 #include "map_window_oracle_raw.hpp"
 #include "map_window_oracle_refusals.hpp"
+#include "map_window_oracle_wet_area.hpp"
 
 #include "worlddata/map/space_geometry.hpp"
 #include "worlddata/map/water_body.hpp"
@@ -70,30 +71,7 @@ std::optional<std::string> compare_authored_water(const scoped_scene& whole, con
     const auto complete = product.bind_building_intent(raw.view());
     const khaoz::fp::FpScope fp;
     const auto rect = scene_discovery_bounds(scope);
-    water_exact_storage storage(*std::pmr::new_delete_resource());
-    const water_geometry::bounds draw{{storage.from_double(rect.min_x), storage.from_double(rect.min_z)},
-                                      {storage.from_double(rect.max_x), storage.from_double(rect.max_z)}};
-    const auto visible = [&](const water_scoped_result& answer, std::string_view id) {
-        return std::ranges::any_of(answer.visible, [&](auto index) { return answer.acquired[index].key.body == id; });
-    };
-    const auto hits = [&](const water_region_geometry& geometry) {
-        for (const auto& region : geometry.regions)
-            for (const auto& triangle : region.triangles) {
-                const auto widen = [](exact_point point) { return wide_point::from(point).xz(); };
-                const std::array polygon{widen(triangle[0]), widen(triangle[1]), widen(triangle[2])};
-                water_exact_storage scratch(*std::pmr::new_delete_resource());
-                const auto clip = water_geometry::clip_to_rect(scratch, polygon, draw);
-                if (water_geometry::signed_area(scratch, clip).sign() != 0)
-                    return true;
-            }
-        return false;
-    };
-
     for (const auto* body : product.context().water_sources()) {
-        const bool given = visible(actual, body->id);
-        const bool wanted = visible(expected, body->id);
-        if (given && wanted)
-            continue;
         const auto corners = std::ranges::find(annotations->corners, body->id, &effective_water_corners::id);
         if (corners != annotations->corners.end() && !corners->points.empty()) {
             const auto x = std::ranges::minmax(corners->points, {}, &exact_point::x);
@@ -115,11 +93,11 @@ std::optional<std::string> compare_authored_water(const scoped_scene& whole, con
         if (geometry.status != water_body_status::complete)
             return "authored water " + std::string(body->id) + " refused " +
                    std::string(water_body_status_name(geometry.status));
-        if (hits(geometry.regions))
-            return "missing authored water " + std::string(body->id) +
-                   (given    ? " whole"
-                    : wanted ? " narrow"
-                             : " narrow and whole");
+        const auto narrow = wet_area_difference(geometry.regions, {actual, body->id}, rect);
+        const auto wide = wet_area_difference(geometry.regions, {expected, body->id}, rect);
+        if (narrow || wide)
+            return "authored water " + std::string(body->id) + (narrow ? " narrow " + *narrow : std::string{}) +
+                   (wide ? " whole " + *wide : std::string{});
     }
     return std::nullopt;
 }

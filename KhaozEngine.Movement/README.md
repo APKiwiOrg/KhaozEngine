@@ -1404,9 +1404,11 @@ its existing route.
   inside.
 - On something that the map does not know, as on a crate, a body can be taken for one near an edge. It then goes towards
   the nearest stand as far as it gets, never down by more than a step at once, and hears `Unreachable` there.
-- The mover takes its route's step if the map allows it and it gains ground towards this tick's nearest stand,
-  otherwise it tries straight towards that stand. Both steps need the same permission from the map. Even a step
-  of a few millimetres can change the stand. Turning to it costs no new plan.
+- Starting with the route's waypoint, the mover keeps its last successful aim while the step is allowed and gains
+  ground towards this tick's nearest stand, otherwise it tries straight towards that stand. Both directions need
+  the same permission from the map. Even a few millimetres can change the stand. Turning costs no new plan.
+- Standing on legal ground, a new route, a change to the map or a refusal clears the old aim. A retry after a
+  refusal starts towards the current stand.
 - Once the body may stand, it walks on if it can. If the step to join its route
   fails, it gets one new plan from there before it must pass a waypoint.
 - The legacy controller smooths heights. A step can lift the body without moving it in the plane, and the body can sink
@@ -1415,8 +1417,9 @@ its existing route.
   than a hundredth of its length in the plane or change the height by more than that resolution.
 - If neither taking the step nor standing still helps, the mover says `Unreachable` at once. To spread retries by
   bodies stopped together, the feet determine a first wait of one to two replan cooldowns, then the mover tries
-  again every `ReplanCooldownSeconds`. The follower still tracks the goal. The body resumes without a new order
-  once the obstacle is gone.
+  again every `ReplanCooldownSeconds`. A new route or a change of the map under the route ends the wait early.
+  The follower still tracks the goal. The body resumes without a new order once the obstacle is gone.
+  With the legacy controller a way back can follow the first refusal. Give up only when the answer stays for some ticks.
 - On both maps the return has six seconds without a new best horizontal distance to the stand. This replaces the
   [time of a stuck walk](#a-profile-over-loaded-blocks) during the return. New plans give no time back. The clock
   pauses during suspension, a root, a wait for a plan or the map, and while the answer is `Unreachable`. A cycle

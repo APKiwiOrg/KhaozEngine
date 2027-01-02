@@ -188,14 +188,16 @@ public sealed partial class MoveToRange
             TryApproach(body, tuning, target, range, run, dt, context, bound, out Vector2 approach))
             return Steered<TPlanning>(body, dt, bound, new RangeSteering(approach, RangeMoveStatus.Following));
 
-        if (retry is not null || !TryCarry(body, tuning, run, dt, context, route.ActiveWaypoint, bound, out Vector2 command))
+        Vector2 toward = route.ActiveWaypoint;
+        Vector3? stand = ReturnStand(feet, retry, ref toward);
+        if (stand is not null || retry is not null || !TryCarry(body, tuning, run, dt, context, toward, bound, out Vector2 command))
         {
-            Vector2 offset = route.ActiveWaypoint - new Vector2(body.Position.X, body.Position.Z);
+            Vector2 offset = toward - new Vector2(body.Position.X, body.Position.Z);
             command = BoundedDirection(offset, bound);
         }
         MoveState predicted = command == Vector2.Zero ? body : context.Step(body, command, run, dt, tuning);
         Vector3 to = Feet(predicted, tuning);
-        bool allowed = retry?.Stand is null && command != Vector2.Zero && CanStand(predicted) &&
+        bool allowed = stand is null && command != Vector2.Zero && CanStand(predicted) &&
             _allowsSegment(feet, to) && CanLand(predicted, tuning, context);
         if (!allowed || (_wayBack is not null && !Gains(feet, to, route.ActiveWaypoint, bound * command.Length())))
         {
@@ -204,8 +206,8 @@ public sealed partial class MoveToRange
             // body itself cannot go, no map makes a difference.
             if (!allowed && _follower.ActivePath is { IsOnTheSameMap: false } && CanStand(predicted) && CanLand(predicted, tuning, context))
                 return Hold(RangeMoveStatus.Following);
-            if (WayBack<TPlanning>(body, tuning, target, range, run, dt, context, feet, bound, route.ActiveWaypoint,
-                command, predicted, allowed, retry) is { } steering) return steering;
+            if (WayBack<TPlanning>(body, tuning, target, range, run, dt, context, feet, bound, toward,
+                command, predicted, allowed, retry, stand) is { } steering) return steering;
             if (!allowed)
             {
                 RangeSteering held = Steered<TPlanning>(body, dt, bound, Hold(RangeMoveStatus.Following));

@@ -556,8 +556,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - The way leads to the ground that carries the body. It never goes down by more than a step height at once, also where
     the floor lies little more than a step below the edge.
   - It also leads back from over an overhang that ends below the edge.
-  - When the nearest stand changes, the body keeps a step that still leads towards it or turns without a new plan.
-    It can get a new route once it may stand.
+  - When the nearest stand changes, the body keeps aiming at the last stand that worked while the step still
+    leads back. Turning to another stand costs no new plan. It can get a new route once it may stand.
   - A ledge that is narrower than the body still answers `Unreachable`. A blocked way back, as on a crate that the
     map does not know, answers the same. The first retry waits one to two replan cooldowns according to the body's
     position. The next retries wait one cooldown each. A body that only rises and falls has six seconds to make ground.

@@ -96,19 +96,23 @@ public sealed class CreaseWayBackTests
     [InlineData(1.2f, 0.3f, 0.17f, 0.3f, 0.03f, 1f, false, true)]
     [InlineData(1.2f, 0.3f, 0.17f, 0.3f, 0.07f, 1f, false, true)]
     [InlineData(1.2f, 0.3f, 0.25f, 0.3f, 0.15f, 1f, false, true)]
+    [InlineData(0.46f, 0f, 0.41f, 0.38f, 0.11f, 0.25f, false, false, -0.02f)]
     public void ABodyThatItsControllerLiftsOrLowersComesBack(float high, float within, float z, float lower,
-        float x = 0.15f, float cell = 1f, bool pushed = false, bool run = false)
+        float x = 0.15f, float cell = 1f, bool pushed = false, bool run = false, float rise = 0.1f)
     {
         MoveTuning tuning = Tuning with { Controller = MovementControllerKind.Legacy, Water = default };
-        using var scene = new ContactDropFixture(high, Tuning, new(-2f - within, -2f - within, 2f - within, 2f - within, cell, 10, 14, Tuning.MaxSlopeRadians, 4096, 16384),
+        float other = high + rise;
+        using var scene = new ContactDropFixture(MathF.Min(high, other), Tuning,
+            new(-2f - within, -2f - within, 2f - within, 2f - within, cell, 10, 14, Tuning.MaxSlopeRadians, 4096, 16384),
             install: (world, builder) =>
             {
-                ContactNavigationFixture.Box(world, builder, "kerb", new(0, 0, -8), new(8, high + 0.1f - lower, 0));
-                ContactNavigationFixture.Box(world, builder, "higher", new(-8, 0, -8), new(0, high + 0.1f, 0));
+                ContactNavigationFixture.Box(world, builder, "kerb", new(0, 0, -8), new(8, other - lower, 0));
+                if (rise > 0f) ContactNavigationFixture.Box(world, builder, "higher", new(-8, 0, -8), new(0, other, 0));
+                else ContactNavigationFixture.Box(world, builder, "higher", new(-8, 0, 0), new(0, high, 8));
             });
         GroundNavigation whole = scene.Capture.BuildProfile(tuning, default, new GroundProfileOptions());
         using var pieces = new PathWorldLoader(whole).LoadAll();
-        var body = new MoveState { Position = new Vector3(x, high + 0.1f, z) + Up, Grounded = true, SpeedScale = 1f };
+        var body = new MoveState { Position = new Vector3(x, MathF.Max(high, other), z) + Up, Grounded = true, SpeedScale = 1f };
         for (int tick = 0; tick < 15; tick++) body = NpcGroundMovement.Hold(body, PiecesWalk.Dt, tuning, scene.Context);
         Vector3 start = body.Position - Up;
         foreach (GroundNavigation map in new[] { whole, pieces.Navigation })

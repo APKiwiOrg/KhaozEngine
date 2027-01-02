@@ -1,5 +1,6 @@
 #include "map_window_oracle.hpp"
 #include "map_window_oracle_content.hpp"
+#include "map_window_oracle_floor_paint.hpp"
 #include "map_window_oracle_observations.hpp"
 #include "map_window_oracle_paint.hpp"
 #include "map_window_oracle_plants.hpp"
@@ -568,6 +569,9 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
             const auto footprint = window_with_rim(whole_view_snapshot);
             const auto displayed_narrow = visible_faces(narrow_faces, narrow_view, footprint);
             const auto displayed_whole = visible_faces(whole_faces, whole_view_snapshot, footprint, outside);
+            if (const auto unpainted = compare_floor_paint(*expected.scene, window.scope.surfaces,
+                                                           {displayed_narrow, displayed_whole}, compared))
+                return with_cut({outcome::difference, describe(window) + *unpainted});
             if (const auto delta =
                     first_difference("terrain face", displayed_narrow, displayed_whole, same_face, add_face))
                 return {outcome::difference, describe(window) + ' ' + *delta};

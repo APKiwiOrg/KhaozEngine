@@ -153,8 +153,16 @@ std::optional<std::string> compare_annotations(const scoped_scene& narrow, const
         const auto face = row.height ? row.height->face : std::optional<support_face_key>{};
         return std::tuple{row.value->id, row.point, std::bit_cast<std::uint32_t>(row.yaw), row.instance, face};
     };
-    return annotation_delta("marker", visible_annotations(narrow.product().markers().markers, draw, marker),
-                            visible_annotations(whole.product().markers().markers, draw, marker));
+    const auto markers = visible_annotations(narrow.product().markers().markers, draw, marker);
+    if (auto delta =
+            annotation_delta("marker", markers, visible_annotations(whole.product().markers().markers, draw, marker)))
+        return delta;
+    for (const auto& row : markers) {
+        const auto& point = std::get<1>(row);
+        if (physical.contains({point.x, point.z}))
+            ++compared[compared_kind::markers];
+    }
+    return std::nullopt;
 }
 
 std::array<float, 5> axis(float lower, float upper) {
@@ -263,6 +271,7 @@ std::optional<comparison> compare_rooms_and_roofs(const scoped_scene& narrow, co
                      << " whole=" << static_cast<unsigned>(right.status) << ':' << right.space.value_or("<none>");
                 return comparison{state, text.str()};
             }
+    compared[compared_kind::roofs] += required_roofs.size();
     return std::nullopt;
 }
 

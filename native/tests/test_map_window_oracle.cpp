@@ -548,7 +548,7 @@ TEST_CASE("generated map windows equal the whole map at patch boundaries" *
     CHECK(tested > 0);
     if (!export_only()) {
         groups.report();
-        groups.require_none({finding::refused_terrain});
+        groups.require_none({finding::refused_answer});
         if (ordinary) {
             groups.require_none({finding::unread_wall, finding::unread_wall_at_other_floor});
             CHECK(shared_refusals(all_counts) == "");
@@ -703,7 +703,7 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
     if (export_samples)
         return;
     groups.report();
-    groups.require_none({finding::refused_terrain});
+    groups.require_none({finding::refused_answer});
     std::string missing_ingredients;
     std::string missing_pairs;
     compared_content total;

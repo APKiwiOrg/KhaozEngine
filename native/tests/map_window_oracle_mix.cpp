@@ -104,7 +104,8 @@ std::string rewrite(std::string_view source, const substitutions& names) {
             const auto field = reader.text();
             identifier = field == "id" || field == "ownerId" || field == "instanceId" || field == "storeyId" ||
                          field == "surfaceId" || field == "paintTargetSurfaceId" || field == "semanticSha256" ||
-                         field == "worldId" || field == "assetId" || field == "resourceId" || field == "renderMaterial";
+                         field == "worldId" || field == "assetId" || field == "resourceId" ||
+                         field == "renderMaterial" || field == "name";
             continue;
         }
         if (kind != string || reader.escaped() || !identifier)
@@ -177,11 +178,15 @@ std::string prefixed_map(std::string document, std::string_view namespace_prefix
             bodies->for_each_element(
                 [&](std::size_t, const json_value& row) { add(map_prefab_inventory_trace::member_text(row, "id")); });
     if (const auto intent = member_named(json_value::document(document), "buildingIntent"))
-        for (std::string_view member : {"storeys", "lights"})
+        for (std::string_view member : {"storeys", "lights", "markers"})
             if (const auto rows = member_named(*intent, member))
                 rows->for_each_element([&](std::size_t, const json_value& row) {
                     add(map_prefab_inventory_trace::member_text(row, "id"));
                 });
+    if (const auto intent = member_named(json_value::document(document), "buildingIntent"))
+        if (const auto markers = member_named(*intent, "markers"))
+            markers->for_each_element(
+                [&](std::size_t, const json_value& row) { add(map_prefab_inventory_trace::member_text(row, "name")); });
     const auto patches = member_named(json_value::document(document), "surfacePatches");
     REQUIRE(patches);
     const auto visit_patches = [&](auto work) {
@@ -221,6 +226,8 @@ std::string prefixed_map(std::string document, std::string_view namespace_prefix
     for (const auto& surface : picture.surfaces) {
         root_surface descriptor = *surface.row;
         descriptor.id = names.at(std::string(surface.ground.id));
+        if (descriptor.paint_target_surface_id)
+            descriptor.paint_target_surface_id = names.at(*descriptor.paint_target_surface_id);
         const auto value =
             surface_digest(descriptor, patch_list_text(std::move(digests.at(*descriptor.id)), scope), scope);
         REQUIRE(value);
@@ -345,8 +352,8 @@ mixed_map make_mixed_map(std::uint32_t seed, std::optional<std::pair<map_kind, m
             continue;
         const auto kind = static_cast<map_kind>(index);
         const auto variant = static_cast<std::uint32_t>(random() % 256) * count + index;
-        auto ingredient =
-            kind == map_kind::crossed_floors ? make_crossed_floors(variant / count, !with_paint) : make_map(variant);
+        auto ingredient = kind == map_kind::crossed_floors ? make_crossed_floors(variant / count, !with_paint)
+                                                           : make_map(variant, map_use::with_others);
         if (with_paint && kind == map_kind::buildings)
             continue;
         if (with_plants && kind == map_kind::water) {

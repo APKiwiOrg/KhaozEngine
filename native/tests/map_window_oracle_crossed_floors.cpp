@@ -121,7 +121,7 @@ generated_map make_crossed_floors(std::uint32_t sample, bool place_buildings) {
         return {std::move(document), std::move(map.borders), map_kind::crossed_floors, ""};
     const auto variant =
         sample * static_cast<std::uint32_t>(map_kind::count) + static_cast<std::uint32_t>(map_kind::buildings);
-    auto building = make_map(variant);
+    auto building = make_map(variant, map_use::with_others);
     append_window_fixture(document, std::move(building.document), "cross-building");
     map.borders.insert(map.borders.end(), building.borders.begin(), building.borders.end());
     return {std::move(document), std::move(map.borders), map_kind::crossed_floors, "mixed"};

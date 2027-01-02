@@ -42,7 +42,11 @@ struct generated_map {
 };
 
 [[nodiscard]] std::string_view kind_name(map_kind kind) noexcept;
-[[nodiscard]] generated_map make_map(std::uint32_t seed);
+
+/// A floor carries a marker only where no other floor of its height lies, which a map over another one can't promise.
+enum class map_use : std::uint8_t { alone, with_others };
+
+[[nodiscard]] generated_map make_map(std::uint32_t seed, map_use use = map_use::alone);
 [[nodiscard]] generated_map make_crossed_floors(std::uint32_t sample, bool place_buildings = true);
 [[nodiscard]] generated_map make_five_nanometre_grid(std::uint32_t sample);
 
@@ -56,6 +60,8 @@ inline constexpr std::uint32_t long_fraction_rows = 22;
 [[nodiscard]] std::string make_slanted_soft_map(bool turned);
 [[nodiscard]] std::string make_unlinked_opening_map();
 [[nodiscard]] generated_map make_moved_seat_map();
+/// A paint floor without a transform on a floor that is turned away from the paint's own place.
+[[nodiscard]] generated_map make_turned_paint_map();
 
 enum class stair_carrier : std::uint8_t { seam, ring };
 [[nodiscard]] std::string make_carried_stair_map(stair_carrier choice, bool distant);

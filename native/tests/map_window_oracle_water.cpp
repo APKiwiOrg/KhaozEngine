@@ -1,5 +1,6 @@
 #include "map_window_oracle_water.hpp"
 #include "map_window_oracle_raw.hpp"
+#include "map_window_oracle_records.hpp"
 #include "map_window_oracle_refusals.hpp"
 #include "map_window_oracle_wet_area.hpp"
 
@@ -67,11 +68,18 @@ std::optional<std::string> compare_authored_water(const scoped_scene& whole, con
     const auto& annotations = product.annotations().water;
     if (!annotations)
         return std::nullopt;
-    const authored_topology raw(product.context().source(), scope.surfaces);
+    // A body reaches past the window, and the raw view holds every patch of the map.
+    constexpr float anywhere = 0x1p22F;
+    const authored_topology raw(
+        product.context().source(),
+        {{}, {-anywhere, -anywhere}, {anywhere, anywhere}, {}, {}, oracle_roles, {}, scope.surfaces.limits});
     const auto complete = product.bind_building_intent(raw.view());
     const khaoz::fp::FpScope fp;
     const auto rect = scene_discovery_bounds(scope);
-    for (const auto* body : product.context().water_sources()) {
+    const auto of_buildings = product.context().water_sources();
+    for (const auto& published : annotations->bodies) {
+        const auto source = std::ranges::find(of_buildings, published.id, [](const auto* row) { return row->id; });
+        const auto* body = source == of_buildings.end() ? &published : *source;
         const auto corners = std::ranges::find(annotations->corners, body->id, &effective_water_corners::id);
         if (corners != annotations->corners.end() && !corners->points.empty()) {
             const auto x = std::ranges::minmax(corners->points, {}, &exact_point::x);
@@ -85,19 +93,9 @@ std::optional<std::string> compare_authored_water(const scoped_scene& whole, con
             transforms, [&](const auto& row) { return row.kind == "WaterBody" && row.owner_id == body->id; });
         const auto pose = at == transforms.end() ? std::nullopt : std::optional(resource_pose(at->pose));
         const water_body_input input{*body, annotations->media, pose_ptr(pose)};
-        const auto compiled = compile_water_body(fp, complete, input, limits);
-        if (const auto* failure = std::get_if<refusal>(&compiled))
-            return "authored water " + std::string(body->id) +
-                   " refused reason=" + std::to_string(static_cast<unsigned>(failure->reason));
-        const auto& geometry = std::get<water_body_geometry>(compiled);
-        if (geometry.status != water_body_status::complete)
-            return "authored water " + std::string(body->id) + " refused " +
-                   std::string(water_body_status_name(geometry.status));
-        const auto narrow = wet_area_difference(geometry.regions, {actual, body->id}, rect);
-        const auto wide = wet_area_difference(geometry.regions, {expected, body->id}, rect);
-        if (narrow || wide)
-            return "authored water " + std::string(body->id) + (narrow ? " narrow " + *narrow : std::string{}) +
-                   (wide ? " whole " + *wide : std::string{});
+        const std::array answers{returned_water{" narrow", actual}, returned_water{" whole", expected}};
+        if (const auto difference = wet_area_difference({complete, input, limits}, answers, rect))
+            return "authored water " + std::string(body->id) + ' ' + *difference;
     }
     return std::nullopt;
 }

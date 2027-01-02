@@ -47,9 +47,12 @@ topology_record footprint(std::string_view id, record_ref outdoor, patch_key_vie
                                 {bound_kind::open_top, {}, {}}}};
 }
 
+enum class grid_paint : std::uint8_t { none, loft, floor_and_loft };
+
 struct grid_choice {
     std::uint32_t seed;
     std::int32_t finest = 8;
+    grid_paint paint = grid_paint::floor_and_loft;
 };
 
 void grid(map_rows& map, const grid_choice& choice) {
@@ -82,6 +85,18 @@ void grid(map_rows& map, const grid_choice& choice) {
     ground.finish();
     loft.finish();
     far.finish();
+    const auto paint = [&](const floor_spec& floor, patch_key_view key) {
+        floor_rows cells(map, floor);
+        cells.patch(key, {}, 0, 0, 1);
+        cells.finish();
+    };
+    if (choice.paint != grid_paint::none)
+        paint({"loft-paint", 1, 2, 0, surface_role::paint_override, row_direction::positive_z, "loft"},
+              {"loft-paint", 0, 0});
+    if (choice.paint == grid_paint::floor_and_loft)
+        paint({"floor-paint", numerators[scale], denominators[scale], 0, surface_role::paint_override,
+               row_direction::positive_z, "floor"},
+              {"floor-paint", -1, -1});
 }
 
 std::array<chain_vertex, 2> chain_vertices(patch_key_view support, std::optional<std::int32_t> height = {}) {
@@ -265,7 +280,7 @@ generated_map liquid_or_plants(std::uint32_t seed, map_kind kind) {
     return {std::move(document), {{0, 0, 1}}, kind, assets};
 }
 
-generated_map buildings(std::uint32_t seed) {
+generated_map buildings(std::uint32_t seed, map_use use) {
     auto document = map_prefab_inventory_trace::file("fixtures/map/maps/rooms/whole.json");
     const auto east = document.find("\"id\": \"east\"");
     const auto west = document.find("\"id\": \"west\"");
@@ -280,11 +295,21 @@ generated_map buildings(std::uint32_t seed) {
     move_scale(east, seed % 2 == 0 ? "\"scale\": 1.125" : "\"scale\": 1.25");
     const auto placements = document.find("\"placements\"");
     REQUIRE(placements != std::string::npos);
-    document.insert(
-        placements,
-        R"("buildingIntent":{"payloadVersion":1,"roofLinks":[],"roofGroups":[],"markers":[],"storeys":[],"lights":[)"
-        R"({"payloadVersion":1,"id":"lamp","owner":null,"position":{"x":-0.5,"y":2,"z":0},)"
-        R"("colour":{"x":1,"y":0.75,"z":0.5},"intensity":1,"radius":2,"castShadows":false}]},)");
+    const std::string_view on_the_floor =
+        use == map_use::alone
+            ? R"(,{"payloadVersion":2,"id":"hearth","name":"Hearth","position":{"x":-0.625,"y":0,"z":-0.125},"yawRadians":0,)"
+              R"("role":"landmark","enabled":true,"tags":[],"heightMode":"Support",)"
+              R"("supportBinding":{"kind":"Surface","surfaceId":"floor"}})"
+            : "";
+    std::string intent =
+        R"("buildingIntent":{"payloadVersion":1,"roofLinks":[],"roofGroups":[],"markers":[)"
+        R"({"payloadVersion":1,"id":"entry","name":"Entry","position":{"x":-0.375,"y":1,"z":0.125},"yawRadians":0.5,)"
+        R"("role":"entrance","enabled":true,"tags":["first"]})";
+    intent += on_the_floor;
+    intent += R"(],"storeys":[],"lights":[)"
+              R"({"payloadVersion":1,"id":"lamp","owner":null,"position":{"x":-0.5,"y":2,"z":0},)"
+              R"("colour":{"x":1,"y":0.75,"z":0.5},"intensity":1,"radius":2,"castShadows":false}]},)";
+    document.insert(placements, intent);
     return {std::move(document), {{-.5F, 0, 1}, {2.5F, 1, 1}}, map_kind::buildings, "rooms"};
 }
 
@@ -365,7 +390,7 @@ void cancelled(map_rows& map, std::uint32_t sample) {
 }
 
 void posed_floor(map_rows& map, map_kind kind, std::uint32_t seed) {
-    grid(map, {.seed = seed % 3});
+    grid(map, {.seed = seed % 3, .paint = grid_paint::loft});
     const auto pose = [&](std::string_view id, double yaw, double scale) {
         map.poses << R"({"kind":"Surface","ownerId":")" << id << R"(","transform":{"x":0,"y":0,"z":0,"yawRadians":)"
                   << yaw << ",\"scale\":" << scale << R"(},"sourceDigest":")" << std::string(64, 'a') << "\"}";
@@ -471,7 +496,7 @@ std::string_view kind_name(map_kind kind) noexcept {
     return {};
 }
 
-generated_map make_map(std::uint32_t seed) {
+generated_map make_map(std::uint32_t seed, map_use use) {
     map_rows map;
     map.poses << std::setprecision(17);
     const auto kind = static_cast<map_kind>(seed % static_cast<std::uint32_t>(map_kind::count));
@@ -508,7 +533,7 @@ generated_map make_map(std::uint32_t seed) {
     case map_kind::water:
         return liquid_or_plants(seed, kind);
     case map_kind::buildings:
-        return buildings(seed);
+        return buildings(seed, use);
     case map_kind::split_ceiling:
         split_ceiling(map, seed / static_cast<std::uint32_t>(map_kind::count));
         break;
@@ -527,7 +552,7 @@ generated_map make_map(std::uint32_t seed) {
 generated_map make_five_nanometre_grid(std::uint32_t sample) {
     map_rows map;
     map.poses << std::setprecision(17);
-    grid(map, {.seed = 4 * sample + 3, .finest = 200000000});
+    grid(map, {.seed = 4 * sample + 3, .finest = 200000000, .paint = grid_paint::none});
     return {encode_map(map, false), std::move(map.borders), map_kind::grid, ""};
 }
 
@@ -568,6 +593,14 @@ generated_map make_moved_seat_map() {
     seat(map, static_cast<std::uint32_t>(map_kind::seat), offset);
     surface_pose(map, "perch", offset.x, offset.z, 0, 1);
     return {encode_map(map, false), std::move(map.borders), map_kind::seat, "shore"};
+}
+
+generated_map make_turned_paint_map() {
+    map_rows map;
+    map.poses << std::setprecision(17);
+    grid(map, {.seed = 2});
+    surface_pose(map, "floor", 0, 0, std::numbers::pi / 4, 1);
+    return {encode_map(map, false), {{0, 0, 1}}, map_kind::turned, ""};
 }
 
 std::string make_unlinked_opening_map() {

@@ -1,5 +1,6 @@
 #include "map_window_oracle_wet_area.hpp"
 
+#include "worlddata/map/paint_clip.hpp"
 #include "worlddata/map/water_exact.hpp"
 #include "worlddata/map/water_polygon.hpp"
 
@@ -7,6 +8,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <cstdint>
 #include <map>
 #include <memory_resource>
 #include <span>
@@ -94,29 +97,108 @@ std::optional<std::string> first_uncovered(const khaoz::fp::FpScope& fp, const w
     return std::nullopt;
 }
 
+/// The product cuts water at the ground or not for each cell of its grid, so the raw water is compiled by cells too.
+class authored_cells {
+  public:
+    authored_cells(const khaoz::fp::FpScope& fp, const authored_water& raw) : fp_(fp), raw_(raw) {
+        exact_value height;
+        if (exact_value::from_single(raw.input.authored.surface_y, height) != exact_status::ok)
+            throw paint::precision_error{};
+        level_ = raw.input.pose ? paint::take(raw.input.pose->height(fp, height)) : height;
+    }
+
+    /// The reason why the raw water has no area, or nothing once every cell of the window is added.
+    std::optional<std::string> add(const scene_box& window, wet_area& area) {
+        water_pair_budget pairs;
+        auto domain = compile_water_domain(fp_, raw_.input.authored.domain, raw_.input.pose, pairs,
+                                           *std::pmr::new_delete_resource());
+        auto* shape = std::get_if<water_domain_shape>(&domain);
+        if (!shape)
+            return "has an invalid domain";
+        const double side = water_scoped_request{}.cell_size;
+        const auto first = [&](double low, exact_value body) {
+            return static_cast<std::int64_t>(std::floor(std::max(low, body.to_double(fp_)) / side));
+        };
+        const auto last = [&](double high, exact_value body) {
+            return static_cast<std::int64_t>(std::ceil(std::min(high, body.to_double(fp_)) / side));
+        };
+        const auto& [low, high] = shape->extent;
+        for (auto z = first(window.min_z, low.z); z < last(window.max_z, high.z); ++z)
+            for (auto x = first(window.min_x, low.x); x < last(window.max_x, high.x); ++x) {
+                const auto at = [&](std::int64_t step) { return static_cast<double>(step) * side; };
+                if (auto problem = add_cell(*shape, {at(x), 0, at(z), at(x + 1), 0, at(z + 1)}, pairs, area))
+                    return problem;
+            }
+        return std::nullopt;
+    }
+
+  private:
+    std::optional<std::string> add_cell(water_domain_shape& body, const scene_box& box, water_pair_budget& pairs,
+                                        wet_area& area) {
+        water_exact_storage storage(*std::pmr::new_delete_resource());
+        const water_geometry::bounds cell{{storage.from_double(box.min_x), storage.from_double(box.min_z)},
+                                          {storage.from_double(box.max_x), storage.from_double(box.max_z)}};
+        water_domain_shape wet;
+        for (auto& piece : body.pieces)
+            for (const auto& part : piece.convex_parts(fp_, pairs)) {
+                std::vector<exact_xz> ring;
+                for (const auto& corner : water_geometry::clip_to_rect(storage, part.ring, cell))
+                    if (corner.try_narrow(ring.emplace_back()) != exact_status::ok)
+                        return "has a corner that no exact number holds";
+                if (!ring.empty())
+                    wet.pieces.emplace_back(std::move(ring), wet.pieces.size(), false);
+            }
+        if (wet.pieces.empty())
+            return std::nullopt;
+        wet.extent = wet.pieces.front().extent();
+        for (const auto& piece : wet.pieces) {
+            const auto& [low, high] = piece.extent();
+            wet.extent = {{std::min(wet.extent.minimum.x, low.x), std::min(wet.extent.minimum.z, low.z)},
+                          {std::max(wet.extent.maximum.x, high.x), std::max(wet.extent.maximum.z, high.z)}};
+        }
+        const auto compiled = compile_water_body(fp_, raw_.view, raw_.input, raw_.limits,
+                                                 water_effective_domain{level_, std::move(wet), {}});
+        const auto* water = std::get_if<water_body_geometry>(&compiled);
+        if (!water)
+            return "refused reason=" + std::to_string(static_cast<unsigned>(std::get<refusal>(compiled).reason));
+        if (water->status != water_body_status::complete)
+            return std::string(water_body_status_name(water->status)) + ' ' + water->detail;
+        for (const auto& region : water->regions.regions)
+            for (const auto& triangle : region.triangles)
+                area[{region.space, region.kind}].push_back(placed(fp_, triangle));
+        return std::nullopt;
+    }
+
+    const khaoz::fp::FpScope& fp_;
+    const authored_water& raw_;
+    exact_value level_;
+};
+
 } // namespace
 
-std::optional<std::string> wet_area_difference(const water_region_geometry& raw, const returned_water& returned,
+std::optional<std::string> wet_area_difference(const authored_water& raw, std::span<const returned_water> answers,
                                                const scene_box& window) {
     const khaoz::fp::FpScope fp;
     wet_area authored;
-    wet_area given;
-    for (const auto& region : raw.regions)
-        for (const auto& triangle : region.triangles)
-            authored[{region.space, region.kind}].push_back(placed(fp, triangle));
-    for (const auto index : returned.answer.visible) {
-        const auto& cell = returned.answer.acquired[index];
-        if (cell.key.body != returned.body)
-            continue;
-        for (const auto& region : cell.regions)
-            for (const auto& triangle : region.triangles)
-                given[{cell.key.space, region.kind}].push_back(placed(fp, triangle));
+    if (auto problem = authored_cells(fp, raw).add(window, authored))
+        return problem;
+    std::string difference;
+    for (const auto& [side, answer] : answers) {
+        wet_area given;
+        for (const auto index : answer.visible) {
+            const auto& cell = answer.acquired[index];
+            if (cell.key.body != raw.input.authored.id)
+                continue;
+            for (const auto& region : cell.regions)
+                for (const auto& triangle : region.triangles)
+                    given[{cell.key.space, region.kind}].push_back(placed(fp, triangle));
+        }
+        if (const auto lost = first_uncovered(fp, authored, given, window))
+            difference.append(side).append(" lacks ").append(*lost);
+        else if (const auto surplus = first_uncovered(fp, given, authored, window))
+            difference.append(side).append(" has too much ").append(*surplus);
     }
-    if (auto lost = first_uncovered(fp, authored, given, window))
-        return "lacks " + *lost;
-    if (auto surplus = first_uncovered(fp, given, authored, window))
-        return "has too much " + *surplus;
-    return std::nullopt;
+    return difference.empty() ? std::nullopt : std::optional(std::move(difference));
 }
 
 } // namespace map_window_oracle

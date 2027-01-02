@@ -18,12 +18,13 @@ enum class finding : std::uint8_t {
     unavailable_plants,
     ambiguous_plants,
     unprepared_rooms,
+    refused_scene,
     short_limit,
     corrupt_reference,
     building_wall,
     roof,
     seat,
-    refused_terrain,
+    refused_answer,
     other,
     count
 };

@@ -75,9 +75,13 @@ TEST_CASE("an authored seat answers against raw floor geometry" * doctest::test_
 TEST_CASE("a visible authored roof is present in both roof answers" *
           doctest::test_suite("map_window_oracle_presence")) {
     const auto generated = make_map(static_cast<std::uint32_t>(map_kind::buildings));
-    const window_case window{"raw-roof", 0, scope_for(.4F, .15F, .9F, .8F, scene_channels::rooms)};
+    constexpr auto rooms_and_roofs = static_cast<scene_channels>(static_cast<unsigned>(scene_channels::rooms) |
+                                                                 static_cast<unsigned>(scene_channels::placements));
+    const window_case window{"raw-roof", 0, scope_for(.4F, .15F, .9F, .8F, rooms_and_roofs)};
     const auto answer = compare_presence(generated.document, window, generated.assets);
     check_fully_equal(answer);
+    if (!export_only())
+        CHECK(answer.compared[compared_kind::roofs] > 0);
 }
 
 TEST_CASE("a body with a visible raw water region is returned" * doctest::test_suite("map_window_oracle_presence")) {

@@ -14,7 +14,7 @@ windows and uses complete geometry to prepare the foliage chunks selected for th
 | Links | Matched link records with an opening, a portal interval or owned geometry touching the physical window |
 | Paint | Rendered mesh parts first. When they differ, clip ground triangles to the exact window. Compare covered area by material and sample both blend and height on a grid |
 | Rooms and roofs | Point queries at the bounds, one float inward, and the midpoint on both axes, at five heights. Roof rows belong to placements in the draw rectangle |
-| Linked roofs | Whether a roof hides for somebody inside, at the edge of and beside each of its rooms, at three heights around the height of its link. The room can lie in another window than the roof |
+| Linked roofs | Whether a roof hides for somebody inside, at the edge of and beside each of its rooms, halfway up the room and at three heights around the height of its link. The room can lie in another window than the roof |
 | Placements, lights and markers | Ordered answers whose resolved positions lie in the draw rectangle. Seats include the selected support and resolved pose |
 | Water | Visible cells, their regions and exact triangles |
 | Paint floors of the map | The material of every ground face that lies under a raw paint cell |
@@ -128,7 +128,7 @@ answer comparison.
 | Paint floors of the map | The cells of every paint floor without a transform are laid on its floor, also when that floor is moved. Each ground face in the window under such a cell needs its material in both answers. Paint that buildings bring is compared in the drawn mesh only. |
 | Other placements | The complete layout supplies their posed locations independently of the scoped product. |
 | Roofs | The whole intent supplies the IDs of roofs whose placements are visible. Require those IDs in both evaluated answers. |
-| Linked roofs | The raw rings of the whole map give the rooms, and the raw view of the whole map says where the roof hides. |
+| Linked roofs | The raw rings of the whole map give the places to ask, and its raw view says in which room somebody stands there. The roof links of the map then decide, without the code that evaluates roofs: a roof hides while a link names that room, itself or through a roof group, and the observer is below the height of the link. Every room of a group counts. A room inside a linked room hides the roof only when a link names it too. |
 | Water | The geometry of every body is compiled from the raw view. For each room, the area that it wets inside the window has to be exactly the area of the returned cells, in both answers and both ways. The surface of a lake runs on under higher ground beside it, where nobody sees it and nobody gets wet, so that area counts as returned and not as a fault. |
 | Plants | The whole generator receives the complete authored floor, terrain and room view directly at each chunk's support scope. Compare emitted instances, including chunks the narrow plan omitted. |
 | Drawn ground | Raw present cells with positive area require their patch and canonical faces. The mesh must cover the drawable material area of each of those faces. |

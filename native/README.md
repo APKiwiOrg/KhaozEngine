@@ -191,6 +191,47 @@ never runs.
 `cmake --build` does not need `--clean-first`. Warnings are errors in every first-party target, so a file with a
 warning has no object, and the next build compiles it again.
 
+#### Object store
+
+About a hundred worktrees of this repository can lie on one Mac, and each would compile the same library itself. The
+native build of the [gate](../docs/CONTRIBUTOR-RULES.md#native-gate) therefore takes an object that another worktree
+compiled from the same input. It uses `clang-cache` and the scan daemon of the installed Xcode and downloads nothing. A
+build into an empty store gains as well, because the daemon reads each header once for all compiles. The first open of a
+file costs up to 40 ms on a Mac with a virus scanner.
+
+| Question | Answer |
+| --- | --- |
+| Where it lies | `~/.cache/khaozengine/native-objects`, or below `$XDG_CACHE_HOME` |
+| How large it gets | 10 GB. The gate empties it before a build when it holds 8 GiB, or when the disk has less than 50 GiB free |
+| How to empty it | `python3 -B scripts/native-gate.py --empty-object-store`, refused while a build uses it |
+| How to build without it | `python3 -B scripts/native-gate.py --no-object-store` |
+| Who uses it | The native build of the gate with the `-dev` preset, working and final, and the local test library |
+| Who never does | The other presets, CI, qualified builds and everything that is packed |
+
+**What makes two compiles equal** is the whole command, the content of every file it reads, the compiler and the SDK. The
+paths of the checkout and of the build folder count as `/^src` and `/^build`. Debug information holds these names too, so
+LLDB shows no source until this line names the checkout:
+
+```text
+settings set target.source-map /^src <checkout>/native /^build <checkout>/native/out/build/macos-arm64-dev
+```
+
+An object must not know its checkout, or a test could read the files of another one and pass. So no command may define a
+path of the checkout. A program that needs one reads it when it runs, as the glTF tests do. After each build with the store
+[`check-worktree-paths.py`](scripts/check-worktree-paths.py) looks through every program for the path of a checkout.
+
+**The scan daemon never looks at a file twice**, so a header that changed while it lives would bring back the old object.
+Each Ninja call gets a daemon of its own, behind a socket in the part's own temporary folder, which no earlier daemon can
+have. It ends with the call, also after an abort or a kill. An edit below `native/` during the build ends the run anyway.
+
+**A toolchain that is new on this Mac** has a store of its own and proves itself first, in about 20 seconds: two folders
+get equal objects, and another flag, another definition and a changed header of the same size and time are compiled. When
+the check fails or a tool is missing, the build is a plain one, and the verdict says why. When the cache fails for one
+compile, [`object_store.sh`](../scripts/native_gate/object_store.sh) repeats that one plain. Neither turns a run red.
+
+The launcher stands in the rules of Ninja and not in `compile_commands.json`. A build folder belongs to one way, since a
+plain compiler cannot read a precompiled header of the store. So a change between the two compiles everything once.
+
 #### Strict header check
 
 Most sources with `-frounding-math` share a header that is parsed with that option. It saves each of them about half a

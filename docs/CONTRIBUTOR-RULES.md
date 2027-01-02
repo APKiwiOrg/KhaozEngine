@@ -584,6 +584,16 @@ test helpers, and Product CI probes for itself. Qualified builds and direct conf
 run their own probes. To clear a configured folder's answers, run its CMake configure with `--fresh` directly or delete the
 build folder. The gate starts a fresh unseeded configure if the same folder later runs in CI.
 
+Under the same conditions the gate keeps what CMake found out about the four compilers and about threads, in
+`compiler-answers` beside them. The key is the compiler, the SDK, the version of CMake, the presets and the domains. It
+keeps a detection only when every answer was yes, so a no is always found out anew. These answers leave other variables
+in CMake's cache than a detection does, so each toolchain has two keys of SDL answers, and each of them fills once.
+
+The native build takes objects that another worktree compiled from the same input. The
+[object store](../native/README.md#object-store) says what makes an object equal, where the objects lie and how to empty
+the store. The verdict says how many compiles it answered, or why the build was a plain one. `--final` uses it as well,
+because Product CI builds the same commit without it. `--no-object-store` compiles everything here.
+
 The gate uses the host's measured class times to divide long managed suites. It aims for about 110 seconds per
 part, including test-host startup, and gives any longer class its own part. The last part runs every class the
 other parts leave out. Worktrees share the split. The gate renews it when it misses a measured class or a part of

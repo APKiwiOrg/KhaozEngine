@@ -8,6 +8,7 @@ import re
 
 from .graphics import find_vulkan
 from .native_build import NativeBuild
+from .object_store import ObjectStore
 from .projects import INTEROP, Projects
 from .receipts import Receipts, read_json, write_json
 from .rosters import Rosters
@@ -46,6 +47,8 @@ class Options:
     skip: list = field(default_factory=list)
     receipts: bool = True
     jobs: int = 8
+    # Take objects that another worktree compiled from the same input.
+    object_store: bool = True
     # Why the tests start although a check, guard or lint step is red.
     go_on: str = ""
 
@@ -102,6 +105,11 @@ class Gate:
     @functools.cached_property
     def rosters(self):
         return Rosters(self)
+
+    @functools.cached_property
+    def object_store(self):
+        """The store of compiled objects for this host, or None, and why the build goes without it."""
+        return ObjectStore.choose(self)
 
     @functools.cached_property
     def vulkan(self):

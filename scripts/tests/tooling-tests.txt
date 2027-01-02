@@ -78,6 +78,7 @@ python3 -B scripts/tests/native-gate-managed.test.py
 python3 -B scripts/tests/native-gate-scripts.test.py
 python3 -B scripts/tests/native-gate-lint-tests.test.py
 python3 -B scripts/tests/native-gate-suites.test.py
+python3 -B scripts/tests/native-object-store.test.py
 python3 -B scripts/tests/native-gate-splits.test.py
 python3 -B scripts/tests/ci-product-trx.test.py
 python3 -B scripts/tests/ci-product-native-once.test.py

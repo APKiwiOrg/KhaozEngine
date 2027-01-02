@@ -1,0 +1,282 @@
+"""Check how the native gate takes objects from the store of this host, and that a build never fails because of it."""
+
+import contextlib
+import os
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest import mock
+
+from native_gate_fixture import DEV_BUILD, RENDER_CPP, GateCase
+from native_gate import object_store, object_store_check
+from native_gate.children import Children, group_exists
+from native_gate.gate import Gate
+from native_gate.object_store import LAUNCHER, ObjectStore, StoreUnusable, empty_store
+from native_gate.tools import Tools
+
+ROOT = Path(__file__).resolve().parents[2]
+PATHS = ROOT / "native/scripts/check-worktree-paths.py"
+TOOL = "#!/bin/sh\necho \"$0 $*\" >> {calls}\n{rest}\n"
+# A daemon that listens and never ends by itself.
+DAEMON = f"#!{sys.executable}\nimport pathlib, sys, time\npathlib.Path(sys.argv[3] + '.sock').touch()\ntime.sleep(60)\n"
+
+
+def script(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    path.chmod(0o755)
+
+
+def fake_store(folder, version="one"):
+    tools = folder / "toolchain"
+    script(tools / "clang", DAEMON)
+    return ObjectStore({name: version for name in object_store.TOOLCHAIN} | {"toolchain": [["", str(tools / "clang")]]})
+
+
+class Launcher(unittest.TestCase):
+    """The command that stands before each compile."""
+
+    def setUp(self):
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.calls = self.folder / "calls"
+
+    def compile(self, cache, compiler):
+        script(self.folder / "tools/clang-cache", TOOL.format(calls=self.calls, rest=cache))
+        script(self.folder / "c++", TOOL.format(calls=self.calls, rest=compiler))
+        result = subprocess.run([LAUNCHER, "/store", self.folder / "tools", "/sdk", "/w/native/out/build/dev", "/w/native", self.folder / "c++",
+                                 "-DNAME=two words", "-Xclang", "-include-pch", "-Xclang", "made.pch", "-Xclang", "-include", "-Xclang", "made.hxx",
+                                 "-c", "unit.cpp"], capture_output=True, text=True)
+        return result.returncode, result.stdout + result.stderr, self.calls.read_text().splitlines()
+
+    def test_a_compile_takes_the_compiler_of_the_toolchain(self):
+        code, said, calls = self.compile("echo cached", "exit 9")
+        self.assertEqual((code, said, len(calls)), (0, "cached\n", 1))
+        self.assertIn(f"{self.folder}/tools/clang++ -DNAME=two words", calls[0])
+
+    def test_a_cache_that_fails_leaves_a_plain_compile_that_parses_the_header(self):
+        code, said, calls = self.compile("echo 'fatal error: no daemon'; exit 1", "echo warned")
+        self.assertEqual(code, 0)
+        self.assertRegex(said, "(?s)warned.*compiled plain after: fatal error: no daemon")
+        self.assertNotIn("made.pch", calls[1])
+        self.assertIn("-DNAME=two words -Xclang -include -Xclang made.hxx -c unit.cpp", calls[1])
+        self.assertIn("-ffile-prefix-map=/w/native=/^src", calls[1])
+
+    def test_an_error_of_the_source_is_said_once_by_the_plain_compile(self):
+        code, said, _ = self.compile("echo 'unit.cpp: error: wrong'; exit 1", "echo 'unit.cpp: error: wrong'; exit 1")
+        self.assertEqual((code, said.count("error")), (1, 1))
+
+
+class Room(unittest.TestCase):
+    """What the store holds and who may empty it."""
+
+    def setUp(self):
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(self.folder)}))
+        self.enterContext(mock.patch.object(object_store_check, "check"))
+        self.free = self.enterContext(mock.patch("shutil.disk_usage", return_value=SimpleNamespace(free=object_store.ROOM)))
+        self.store = fake_store(self.folder)
+        self.object = self.store.objects / "object"
+        script(self.object, "x" * 100_000)
+
+    def left(self):
+        self.store.prepare(self.folder)
+        return self.object.exists()
+
+    def test_it_is_emptied_when_it_is_full_or_the_disk_is(self):
+        self.assertTrue(self.left())
+        with mock.patch.object(object_store, "FULL", 1000):
+            self.assertFalse(self.left())
+        script(self.object, "x")
+        self.free.return_value = SimpleNamespace(free=object_store.ROOM - 1)
+        self.assertFalse(self.left())
+        self.assertTrue(self.store.checked.exists(), "an emptied store belongs to the same toolchain")
+
+    def test_it_keeps_the_objects_of_one_toolchain(self):
+        later = fake_store(self.folder, "two")
+        self.assertNotEqual(later.key, self.store.key)
+        later.prepare(self.folder)
+        self.assertFalse(self.store.folder.exists())
+
+    def test_nobody_empties_it_under_a_build(self):
+        with mock.patch.object(object_store, "FULL", 0), open(self.folder / "part", "w", encoding="utf-8") as lock, Children(lock) as children:
+            with self.store.session(children, self.folder) as environment:
+                self.assertTrue(Path(f"{environment[object_store.SOCKET]}.sock").exists())
+                self.assertTrue(self.left())
+                self.assertIsNone(empty_store())
+            self.assertFalse(self.left())
+        script(self.object, "x")
+        self.assertGreater(empty_store(), 0)
+        self.assertFalse(self.object.exists())
+
+    def test_a_build_takes_no_daemon_that_still_lives(self):
+        with open(self.folder / "part", "w", encoding="utf-8") as lock, Children(lock) as children:
+            with self.store.session(children, self.folder) as old, self.store.session(children, self.folder) as new:
+                self.assertTrue(Path(f"{new[object_store.SOCKET]}.sock").exists())
+                self.assertNotEqual(old, new)
+
+    def test_the_daemon_ends_with_its_build_and_with_a_part_that_was_killed(self):
+        pid = self.folder / "pid"
+        with open(self.folder / "part", "w", encoding="utf-8") as lock, Children(lock) as children:
+            with children.run([self.store.tools / "clang", "", "", self.folder / "own"], daemon=True) as process:
+                self.assertTrue(object_store.answers(self.folder / "own", process))
+            self.assertFalse(group_exists(process.pid))
+        # A command that takes its time to end must not keep the daemon alive.
+        part = subprocess.Popen([sys.executable, "-B", "-c", (
+            "import sys, time\nfrom pathlib import Path\nfrom native_gate.children import Children\n"
+            f"with open({str(self.folder / 'part')!r}, 'w') as lock, Children(lock) as children:\n"
+            f"    with (children.run([{str(self.store.tools / 'clang')!r}, '', '', {str(self.folder / 'left')!r}], daemon=True) as daemon,\n"
+            "          children.run([sys.executable, '-c', 'import signal, time; signal.signal(signal.SIGINT, signal.SIG_IGN); time.sleep(9)'])):\n"
+            f"        Path({str(pid)!r}).write_text(str(daemon.pid))\n        time.sleep(60)")], cwd=ROOT / "scripts", stderr=subprocess.DEVNULL)
+        self.addCleanup(part.wait)
+        self.addCleanup(part.kill)
+        self.wait(lambda: pid.exists() and pid.read_text())
+        part.kill()
+        self.wait(lambda: not group_exists(int(pid.read_text())), 5)
+
+    def wait(self, condition, seconds=60):
+        deadline = object_store.time.monotonic() + seconds
+        while not condition():
+            self.assertLess(object_store.time.monotonic(), deadline)
+            object_store.time.sleep(0.02)
+
+
+class Builds(GateCase):
+    def setUp(self):
+        super().setUp()
+        self.check = self.enterContext(mock.patch.object(object_store_check, "check"))
+        self.fixture.write("native/scripts/check-worktree-paths.py", "raise SystemExit(0)\n")
+        # A receipt of another test would stand for the same tree.
+        self.fixture.append(RENDER_CPP, f"int {self._testMethodName} = 1;\n")
+        with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(self.fixture.folder / ".cache")}):
+            store = fake_store(self.fixture.folder)
+        self.addCleanup(shutil.rmtree, store.root, ignore_errors=True)
+
+        def choose(gate):
+            return (store, "") if gate.options.object_store else (None, "--no-object-store asks for it")
+
+        self.enterContext(mock.patch.object(ObjectStore, "choose", choose))
+
+    def built(self, *arguments):
+        """What the verdict says of the objects, and whether CMake was told of the store when it configured."""
+        run = self.fixture.gate("--skip", "checks,lint,managed,gpu,guards,native-tests", *arguments)
+        self.assertEqual(run.states("failed"), set(), run.output)
+        configures = [call for call in self.fixture.called("cmake") if "--build" not in call]
+        return run.steps["native build"]["data"]["objects"], [any("KHAOZ_OBJECT_STORE" in word for word in call) for call in configures]
+
+    def test_the_verdict_names_the_store_and_the_switch_builds_plain(self):
+        self.assertEqual(self.built(), ("0 of 0 compiles from the object store", [True]))
+        self.assertEqual(self.built("--no-object-store"), ("built plain, because --no-object-store asks for it", [False]))
+
+    def test_a_toolchain_that_fails_its_check_builds_plain_and_passes(self):
+        self.check.side_effect = StoreUnusable("its check failed. The objects of two folders differ")
+        self.assertEqual(self.built(), ("built plain, because its check failed. The objects of two folders differ", [False]))
+
+
+class Choice(unittest.TestCase):
+    def test_only_the_local_dev_preset_of_a_mac_takes_the_store(self):
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        script(folder / "clang", "")
+        script(folder / "clang-cache", "")
+        toolchain = {name: "one" for name in object_store.TOOLCHAIN} | {"toolchain": [["", str(folder / "clang")]]}
+        kinds = {"ci": False, "is_mac": True, "preset": "macos-arm64-dev", "object_store": True}
+        with (mock.patch.dict(os.environ, {"PATH": os.environ["PATH"]}, clear=True),
+              mock.patch.object(object_store, "apple_toolchain", return_value=toolchain) as apple):
+            def chosen(**changed):
+                kind = kinds | changed
+                gate = SimpleNamespace(ci=kind["ci"], is_mac=kind["is_mac"], tools=None, options=SimpleNamespace(object_store=kind["object_store"]))
+                gate.hides_includes = Gate.hides_includes.fget(SimpleNamespace(preset=kind["preset"]))
+                store, why = ObjectStore.choose(gate)
+                return bool(store), bool(why)
+
+            self.assertEqual(chosen(), (True, False))
+            for changed in ({"ci": True}, {"is_mac": False}, {"preset": "macos-arm64"}):
+                self.assertEqual(chosen(**changed), (False, False), changed)
+            self.assertEqual(chosen(object_store=False), (False, True))
+            for name in ("CXX", object_store.SOCKET, "LLVM_CACHE_REMOTE_SERVICE_SOCKET_PATH"):
+                with mock.patch.dict(os.environ, {name: "/opt/other"}):
+                    self.assertEqual(chosen(), (False, True), name)
+            (folder / "clang-cache").unlink()
+            self.assertEqual(chosen(), (False, True), "an Xcode without the tool")
+            apple.return_value = None
+            self.assertEqual(chosen(), (False, True), "a compiler that is not Apple's")
+
+
+def program(loaded, linked=b"none"):
+    """A small Mach-O file: one section that a process loads and the data of the linker behind it."""
+    def segment(name, size, *section):
+        return struct.pack("<II16sQQQQiiII", 0x19, 72 + 80 * len(section), name, 0, 0, 0, size, 0, 0, len(section), 0) + b"".join(section)
+
+    start = 32 + 72 + 80 + 72
+    text = struct.pack("<16s16sQQIIIIIIII", b"__cstring", b"__TEXT", 0, len(loaded), start, 0, 0, 0, 0, 0, 0, 0)
+    commands = segment(b"__TEXT", len(loaded), text) + segment(b"__LINKEDIT", len(linked))
+    return struct.pack("<4sIIIIIII", b"\xcf\xfa\xed\xfe", 0, 0, 2, 2, len(commands), 0, 0) + commands + loaded + linked
+
+
+class WorktreePaths(unittest.TestCase):
+    def check(self, **files):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, content in files.items():
+                file = Path(folder, name)
+                file.write_bytes(content)
+                file.chmod(0o755)
+            result = subprocess.run([sys.executable, "-B", PATHS, "--build", folder], capture_output=True, text=True)
+            return result.returncode, result.stdout + result.stderr
+
+    def test_a_program_that_holds_the_path_of_a_checkout_is_refused(self):
+        here = f"{ROOT}/KhaozEngine.Showcase/Player.glb".encode()
+        clean = program(b"/^src/tests/one.cpp\0", linked=here)
+        self.assertEqual(self.check(clean=clean, notes=b"no program " + here)[0], 0)
+        code, said = self.check(clean=clean, wrong=program(b"before\0" + here + b"\0after"))
+        self.assertEqual(code, 1)
+        self.assertIn(f"wrong holds {here.decode()}.", said)
+        self.assertNotIn("clean holds", said)
+
+    def test_a_folder_without_a_program_is_red(self):
+        self.assertEqual(self.check(notes=b"no program")[0], 1)
+
+
+@unittest.skipUnless(sys.platform == "darwin", "Only a Mac has Apple's cache")
+class RealToolchain(unittest.TestCase):
+    """The check that a new toolchain has to pass, and that it sees a cache that gives too much."""
+
+    def setUp(self):
+        gate = SimpleNamespace(ci=False, is_mac=True, hides_includes=True, options=SimpleNamespace(object_store=True), tools=Tools(ROOT))
+        self.store, why = ObjectStore.choose(gate)
+        if self.store is None:
+            self.skipTest(why)
+        self.folder = self.enterContext(tempfile.TemporaryDirectory(prefix="ke-gate-"))
+
+    def test_this_toolchain_passes(self):
+        object_store_check.check(self.store, self.folder)
+
+    def test_a_daemon_of_an_earlier_build_is_noticed(self):
+        one = object_store_check._daemon
+        living = []
+
+        @contextlib.contextmanager
+        def reused(store, socket, objects):
+            if living and objects.name == "objects":
+                yield living[0]
+                return
+            with one(store, socket, objects) as scan:
+                if objects.name == "objects":
+                    living.append(scan)
+                yield scan
+
+        with mock.patch.object(object_store_check, "_daemon", reused), self.assertRaises(StoreUnusable):
+            object_store_check.check(self.store, self.folder)
+
+    def test_objects_that_name_their_folder_are_noticed(self):
+        launcher = Path(self.folder, "launcher.sh")
+        script(launcher, LAUNCHER.read_text().replace("LLVM_CACHE_PREFIX_MAPS=", "UNUSED="))
+        with mock.patch.object(object_store_check, "LAUNCHER", launcher), self.assertRaisesRegex(StoreUnusable, "second folder"):
+            object_store_check.check(self.store, self.folder)
+
+
+if __name__ == "__main__":
+    unittest.main()

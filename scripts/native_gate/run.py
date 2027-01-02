@@ -112,6 +112,8 @@ class Summary:
         if "tests" in data:
             skipped = f", {data['skipped']} skipped" if data.get("skipped") else ""
             detail += f", {data['tests']} tests{skipped}"
+        if data.get("objects"):
+            detail += f", {data['objects']}"
         if data.get("known failures"):
             detail += f", {data['known failures']} known failures"
         if row["seconds"] >= LONG and (machine := row.get("machine")):

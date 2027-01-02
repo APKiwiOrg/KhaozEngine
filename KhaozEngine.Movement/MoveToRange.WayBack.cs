@@ -1,5 +1,7 @@
+using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
+using static KhaozEngine.Movement.RangeApproachCore;
 
 namespace KhaozEngine.Movement;
 
@@ -8,66 +10,77 @@ public sealed partial class MoveToRange
     private enum WayBackTry : byte
     {
         None,
+        Wait,
         NewRoute,
-        NewRouteLater,
         RawRoute,
         NothingLeft,
     }
 
-    // The waypoint that the last plan for a way back gave up, and how many the body had passed by then.
-    private (Vector2 Waypoint, int Passed)? _gaveUp;
-
-    // Ends a tick without a step. The body stays where it is, so a way back with nothing left to try would be refused on
-    // the next tick too, and is none.
-    private RangeSteering StandsStill<TPlanning>(in MoveState body, Vector3 feet, Vector2 waypoint, float dt, float bound,
-        bool refused) where TPlanning : struct
+    /// <summary>What a body did on its way back so far. It counts until the body passes a waypoint.</summary>
+    private readonly record struct WayBackSoFar(int Passed, float Lowest, float Highest, bool PlannedAgain)
     {
-        WayBackTry next = NextTry(feet, waypoint);
+        // In metres. What counts as no difference for a body that stands.
+        private const float SameHeight = 0.001f;
+
+        /// <summary>Whether the body was never at this height. It can come to a new one only so often, so a body that
+        /// goes up and down does not go on for ever.</summary>
+        internal bool IsNew(float height) => height < Lowest - SameHeight || height > Highest + SameHeight;
+    }
+
+    private WayBackSoFar? _wayBack;
+
+    // Ends a tick without a step. On a way back with nothing left to try the next ticks would be refused too, so it is none.
+    private RangeSteering StandsStill<TPlanning>(in MoveState body, in MoveTuning tuning, GroundMoveContext context,
+        Vector3 feet, float dt, float bound, bool refused) where TPlanning : struct
+    {
+        WayBackTry next = NextTry(body, tuning, context, feet, dt);
         if (next == WayBackTry.NothingLeft) return Hold(RangeMoveStatus.Unreachable);
         RangeSteering steering = Steered<TPlanning>(body, dt, bound, Hold(RangeMoveStatus.Following));
-        if (next == WayBackTry.NewRoute)
-        {
-            _gaveUp = (waypoint, _follower.WaypointsPassed);
-            _follower.PlanAnew<TPlanning>();
-        }
-        else if (refused && next != WayBackTry.NewRouteLater) FallBackToRawRoute<TPlanning>();
+        if (next == WayBackTry.NewRoute) _follower.PlanAnew<TPlanning>();
+        else if (next == WayBackTry.RawRoute || (next == WayBackTry.None && refused)) FallBackToRawRoute<TPlanning>();
         return steering;
     }
 
-    // A body that something pushed to an edge goes back by a route of its own, which begins at the stand that it goes to.
-    // So does one that came to where it may stand on the way, and gets no nearer to its first stand from there.
-    private WayBackTry NextTry(Vector3 feet, Vector2 waypoint)
+    private WayBackTry NextTry(in MoveState body, in MoveTuning tuning, GroundMoveContext context, Vector3 feet, float dt)
     {
-        if (!HasWayBack(feet, waypoint)) return WayBackTry.None;
-        if (LeadsBack(feet, waypoint) || GaveUp(feet, waypoint)) return WayBackTry.NothingLeft;
-        // From the place of the last plan it would be the same route again.
-        if (!HasMoved(feet)) return IsStraightened ? WayBackTry.RawRoute : WayBackTry.NothingLeft;
+        if (!IsOnItsWayBack(feet)) return WayBackTry.None;
+        // The next tick checks the route against the map as it is then, with the ground around its start.
+        if (_follower.ActivePath is { IsOnTheSameMap: false }) return WayBackTry.Wait;
+        WayBackSoFar back = SoFar(feet);
+        // The controller can still lift or lower a body that takes no step, and from there the answer can be another.
+        if (back.IsNew(Feet(context.Step(body, Vector2.Zero, false, dt, tuning), tuning).Y)) return WayBackTry.Wait;
+        if (PlansTheSame(feet)) return IsStraightened ? WayBackTry.RawRoute : WayBackTry.NothingLeft;
         // Something can push a body on every tick.
-        bool pushedAgain = _gaveUp?.Passed == _follower.WaypointsPassed;
-        return pushedAgain && !_follower.MayPlan ? WayBackTry.NewRouteLater : WayBackTry.NewRoute;
+        if (back.PlannedAgain && !_follower.MayPlan) return WayBackTry.Wait;
+        _wayBack = back with { PlannedAgain = true };
+        return WayBackTry.NewRoute;
     }
 
-    private bool HasWayBack(Vector3 feet, Vector2 waypoint)
-        => _navigation?.Map.WayBack(feet) is not null || GaveUp(feet, waypoint) ||
-            (_follower.ActiveWaypointIndex == 0 && LeadsBack(_follower.PlannedFrom, waypoint));
+    // It begins where the body may not stand. One that comes to where it may stand before it passes its first stand gets
+    // one new route from there.
+    private bool IsOnItsWayBack(Vector3 feet)
+        => Hangs(feet) || (_follower.ActiveWaypointIndex == 0 && Hangs(_follower.PlannedFrom)) ||
+            (_wayBack is { PlannedAgain: true } back && back.Passed == _follower.WaypointsPassed && PlansTheSame(feet));
 
-    private bool LeadsBack(Vector3 feet, Vector2 waypoint)
-        => _navigation?.Map.WayBack(feet) is { } stand && new Vector2(stand.X, stand.Z) == waypoint;
+    private bool Hangs(Vector3 feet) => _navigation?.Map.WayBack(feet) is not null;
 
-    private bool GaveUp(Vector3 feet, Vector2 waypoint)
-        => _gaveUp is { } last && last.Waypoint == waypoint && last.Passed == _follower.WaypointsPassed && !HasMoved(feet);
+    // Whether a new route from here would begin with the same stand, and with the same need to go back to it.
+    private bool PlansTheSame(Vector3 feet)
+        => _navigation is { Map: var map } && map.SharesStart(_follower.PlannedFrom, feet) &&
+            map.SharesStart(feet, _follower.PlannedFrom);
 
-    private bool HasMoved(Vector3 feet)
+    private WayBackSoFar SoFar(Vector3 feet)
     {
-        Vector3 moved = feet - _follower.PlannedFrom;
-        return new Vector2(moved.X, moved.Z).Length() >= WaypointProgress.LeastGain;
+        WayBackSoFar back = _wayBack is { } known && known.Passed == _follower.WaypointsPassed
+            ? known : new(_follower.WaypointsPassed, feet.Y, feet.Y, PlannedAgain: false);
+        _wayBack = back = back with { Lowest = MathF.Min(back.Lowest, feet.Y), Highest = MathF.Max(back.Highest, feet.Y) };
+        return back;
     }
 
-    // A live shape can stop a step back that the map allows.
-    private bool IsStoppedOnItsWayBack(in MoveState body, in MoveState predicted, Vector3 feet, Vector2 waypoint)
+    // A live shape can stop a step back that the map allows. One that only lifts the body still leads on.
+    private bool LeadsNowhere(Vector3 feet, Vector3 to, Vector2 waypoint, float step)
     {
-        var from = new Vector2(body.Position.X, body.Position.Z);
-        var to = new Vector2(predicted.Position.X, predicted.Position.Z);
-        return Vector2.DistanceSquared(to, waypoint) >= Vector2.DistanceSquared(from, waypoint) && HasWayBack(feet, waypoint);
+        float nearer = Vector2.Distance(waypoint, new(feet.X, feet.Z)) - Vector2.Distance(waypoint, new(to.X, to.Z));
+        return nearer <= (float)WaypointProgress.LeastPartOfAStep * step && IsOnItsWayBack(feet) && !SoFar(feet).IsNew(to.Y);
     }
 }

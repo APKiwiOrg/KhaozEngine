@@ -24,6 +24,7 @@ public sealed class StuckWalkTests
         HighCrate,
         CrateOnALedge,
         Ledge,
+        Crease,
         FloorBelowAFrontLedge,
         FloorBelowAFrontLedgeNearer,
         BoardOverAFrontLedge,
@@ -130,6 +131,45 @@ public sealed class StuckWalkTests
         Assert.InRange(plans, 2, 1 + MostRefreshes);
     }
 
+    // Less than a centimetre lies between its two places, and each has another stand that is the nearest.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ABodyThatTremblesBetweenTwoStandsPlansNoMoreThanItsCooldownAllows(bool overPieces)
+    {
+        using var scene = new Scene(Reason.Crease);
+        PiecesWalk walk = scene.Begin(overPieces, new(), run: false);
+        MoveState here = walk.Body = walk.Body with { SpeedScale = 0.1f };
+        Vector3? first = scene.WayBack(walk.Feet);
+        int plans = PlansIn(walk, out _);
+        MoveState there = walk.Body;
+        Assert.InRange(Vector3.Distance(here.Position with { Y = 0f }, there.Position with { Y = 0f }), 0.001f, 0.009f);
+        Assert.True(first is not null && scene.WayBack(walk.Feet) is { } second && second != first, "Both places have the same stand.");
+        for (int tick = 1; tick <= 2 * GivesUp; tick++)
+        {
+            walk.Body = tick % 2 == 0 ? here : there;
+            plans += PlansIn(walk, out RangeMoveStatus status);
+            Assert.True(status != RangeMoveStatus.Unreachable, $"It has a way back on tick {tick} and hears that it has none.");
+        }
+
+        Assert.InRange(plans, 2, 1 + MostRefreshes);
+    }
+
+    // It sinks back each time. A way back that only ever leads up and down again is none.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ABodyThatIsLiftedOnEveryTickStillHearsThatItHasNoWayBack(bool overPieces)
+    {
+        using var scene = new Scene(Reason.WallBeforeTheStand);
+        PiecesWalk walk = scene.Begin(overPieces, new(), run: false);
+        Assert.Contains(walk.Go(GivesUp), tick => tick.Status == RangeMoveStatus.Unreachable);
+        Vector3 lifted = walk.Body.Position + new Vector3(0f, 0.03f, 0f);
+        walk.Go(GivesUp / 2, _ => walk.Body = walk.Body with { Position = lifted });
+        walk.Body = walk.Body with { Position = lifted };
+        Assert.Equal(RangeMoveStatus.Unreachable, walk.Steer().Status);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -216,6 +256,8 @@ public sealed class StuckWalkTests
                 Reason.HighCrate => (new(0.03f, 0.6f, 0.02f), onTheFloor, [], Crate(0, 0.6f)),
                 Reason.CrateOnALedge => (new(0.15f, 4.45f, 0f), onTheLedge, ledge, Crate(4, 4.45f)),
                 Reason.Ledge => (new(0.15f, 4, 0f), onTheLedge, ledge, null),
+                Reason.Crease => (new(0.05f, 0.48f, 0.21f), new(-1.4f, 0.46f, 0.8f),
+                    [(new(-8, 0, 0), new(0, 0.46f, 8)), (new(-8, 0, -8), new(0, 0.48f, 0)), (new(0, 0, -8), new(8, 0.1f, 0))], null),
                 Reason.FloorBelowAFrontLedge => (new(0.15f, 0.6f, 0.25f), acrossTheFront, front, null),
                 Reason.FloorBelowAFrontLedgeNearer => (new(0.14f, 0.6f, 0.21f), acrossTheFront, front, null),
                 Reason.BoardOverAFrontLedge => (new(0.15f, 0.95f, 0.25f), acrossTheFront, front, (new(-1, 0.6f, -1), new(1, 0.95f, 1))),
@@ -231,7 +273,7 @@ public sealed class StuckWalkTests
             _live = Boxes(unknown is { } more ? [.. known, more] : known, reason == Reason.PitInTheFloor ? 0 : 8);
             _knownContext = ContactNavigationFixture.Context(_known);
             _context = ContactNavigationFixture.Context(_live);
-            _capture = PhysicsNavBake.Capture(_knownContext, Columns(reason == Reason.WedgedOnAFrontLedge), _ => 0);
+            _capture = PhysicsNavBake.Capture(_knownContext, Columns(reason), _ => 0);
             _whole = _capture.BuildProfile(Tuning, default, new GroundProfileOptions { MaxDropMetres = 6 });
             _pieces = new PathWorldLoader(_whole).LoadAll();
             _body = new MoveState { Position = feet + Up, Grounded = true, SpeedScale = 1f };
@@ -249,9 +291,14 @@ public sealed class StuckWalkTests
         internal PiecesWalk WithoutTheUnknown(PiecesWalk walk)
             => new(walk.Mover, walk.Body, Tuning, walk.Target, 0.25f, run: false, _knownContext);
 
-        private static PhysicsNavBakeOptions Columns(bool wide)
-            => wide ? new(-2f, -2f, 2f, 2f, 0.5f, 10, 14, Tuning.MaxSlopeRadians, 4096, 16384)
-                : new(-2.125f, -2.125f, 1.875f, 1.875f, 0.25f, 10, 14, Tuning.MaxSlopeRadians, 4096, 16384);
+        internal Vector3? WayBack(Vector3 feet) => _whole.Map.WayBack(feet);
+
+        private static PhysicsNavBakeOptions Columns(Reason reason) => reason switch
+        {
+            Reason.WedgedOnAFrontLedge => new(-2f, -2f, 2f, 2f, 0.5f, 10, 14, Tuning.MaxSlopeRadians, 4096, 16384),
+            Reason.Crease => new(-2f, -2f, 2f, 2f, 0.25f, 10, 14, Tuning.MaxSlopeRadians, 4096, 16384),
+            _ => new(-2.125f, -2.125f, 1.875f, 1.875f, 0.25f, 10, 14, Tuning.MaxSlopeRadians, 4096, 16384),
+        };
 
         /// <summary>Goes on for a while after the end, as a caller does that does not listen.</summary>
         internal Walked Walk(bool overPieces, bool goalMoves, RouteApproachOptions options, RangeMoveStatus end, bool run = false)

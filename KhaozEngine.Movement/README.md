@@ -548,7 +548,8 @@ described below.
   When it stands for three more seconds at the same place, it latches `Blocked` with the ends that `Stall` has, without
   any option. Time passes only while the body does not come nearer, from one tick to the next and in the plane, or by
   less than a hundredth of its own step, as while it slides along a wall. So one that was pushed back loses none on its
-  way, and one that paces back and forth ends later than one that stands. The time starts again when the body is a
+  way, and one that paces back and forth ends later than one that stands. A very slow body that slides along a wall which
+  the map does not know can end there, although it would have come around it. The time starts again when the body is a
   centimetre nearer than the best distance that counted last, and when it passes a waypoint at least a centimetre from
   where the time began. A change elsewhere on the map does not do that. A new plan only measures the distance anew.
   When it begins with another waypoint, as it can each time while the target circles, the time goes on, unless the body
@@ -1470,14 +1471,18 @@ anew on the first step that is refused.
   either, so a body whose straight way ends in such a drop has no way back. Along each axis the stand is at most two
   radii and one and a half columns away. At an inner corner it is on the nearer side, and at an outer corner diagonally
   inside.
-- A body whose feet are more than a step above all ground that the columns show near it stands on something that the
-  map does not know, as on a crate. It has no way back, also beside an edge.
-- A way back is none when its step is refused or brings the body no nearer, and no other route is left to try. The
-  mover then says `Unreachable` on that tick, on a whole map and over pieces. It asks again on every tick, so a body
-  goes back without a new order once what stood in its way is gone.
-- A second route for a way back only comes when the body has moved at least a centimetre since the last plan. One that
-  is pushed again before it has passed a waypoint also waits for `ReplanCooldownSeconds`. So something that pushes a
-  body on every tick does not make it plan on every tick.
+- On something that the map does not know, as on a crate, a body can be taken for one near an edge. It then goes towards
+  the nearest stand as far as it gets, never down by more than a step at once, and hears `Unreachable` there.
+- A way back is none when its step is refused or brings the body no nearer, and a new route would begin with the same
+  stand. The mover then says `Unreachable` on that tick, on a whole map and over pieces. It asks again on every tick, so a
+  body goes back without a new order once what stood in its way is gone.
+- The mover only says so, or plans anew, when the controller leaves the body where it is. The old controller smooths
+  heights, so a body can rise without a step or go on sinking while it waits. Each height counts once on a way back, so
+  one that only goes up and down ends too.
+- What brings a new route is another stand to begin with, or that the body may stand by now, and never the distance that
+  it made. A step of a few millimetres can do that. The first new route comes at once. Until the body passes a waypoint,
+  each further one waits for `ReplanCooldownSeconds`, so something that pushes a body on every tick does not make it plan
+  on every tick.
 - Stands less than a step higher or lower come first, by distance, so a body beside a ramp goes back along it. Only
   without one a step of the same ledge counts, up or down, and none that lies more than one step above the feet.
 - The captured columns check the way. Each column that the footprint touches holds ground for the body or is a hole. An

@@ -7578,6 +7578,7 @@ the building hangs on an object in another square. In `wing` a wall of a turned 
 building ends on the floor of the map, far beyond everything else in it. In `fence`
 nothing has a box: a floor without ground, a storey and a water medium. They have no rows
 in `answers.tsv`, because only the converter and the window of a map folder ask about them.
+The render test walks over the whole folder, so `render-answers.tsv` has rows for them too.
 
 Complete expansion counts authored and expanded work before checking ownership,
 document completeness and numeric IDs. It resolves one product against the

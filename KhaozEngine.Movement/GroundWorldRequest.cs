@@ -6,7 +6,7 @@ namespace KhaozEngine.Movement;
 
 /// <summary>A question to a path world on a leased search. While it waits for a block it gives the search to the next
 /// request in the queue, and joins the queue again when the map has changed. Where movers take turns it only does so for
-/// its block, because every try takes the start of another mover.</summary>
+/// its block or after an edit, because every try takes the start of another mover.</summary>
 internal sealed class GroundWorldRequest(GroundPlanningWorkspaces pool, GroundPlanner planner, GroundPathRun run)
     : LeasedPathRequest(pool)
 {
@@ -17,7 +17,7 @@ internal sealed class GroundWorldRequest(GroundPlanningWorkspaces pool, GroundPl
     /// <summary>Whether its search stopped at a limit of work and goes on from there.</summary>
     internal bool GoesOn => run.GoesOn;
 
-    private protected override bool CanGoOn() => run.CanGoOn(onlyWithItsBlock: Turn is not null);
+    private protected override bool CanGoOn() => run.CanGoOn(onlyWithItsBlockOrAnEdit: Turn is not null);
 
     private protected override NavPath? RunSlice(int quota, ref int spent)
     {

@@ -221,6 +221,25 @@ public sealed class PlanningTurnsTests
         Assert.All(beside, mover => Assert.True(mover.Starts > 3));
     }
 
+    // In the other row they weigh like movers that plan again and again, and in the same row like 200 more that asked before.
+    [Theory]
+    [InlineData(200, 0, 0, 200, 17)]
+    [InlineData(5000, 0, 0, 200, 417)]
+    [InlineData(0, 5000, 200, 0, 1250)]
+    [InlineData(200, 0, 200, 0, 24)]
+    [InlineData(5000, 0, 200, 0, 324)]
+    public void MoversThatEveryEditWakesForNothingHoldNobodyUpForLongerThanOthersWould(int near, int far,
+        int lackingNear, int lackingFar, int longest)
+    {
+        var crowd = new PlanningCrowd();
+        crowd.Add(lackingNear, Near, lacksBlock: true);
+        crowd.Add(lackingFar, Far, lacksBlock: true);
+        List<Planner> waiting = [.. crowd.Add(near, Near), .. crowd.Add(far, Far)];
+
+        Assert.Equal(longest, crowd.LongestWait(waiting));
+        Assert.All(crowd.Ticks, tick => Assert.InRange(tick.Starts, 0, 16));
+    }
+
     [Fact]
     public void CallsThatOverlapAreRefused()
     {

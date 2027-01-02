@@ -25,6 +25,15 @@ public sealed class GroundTurnWorkspacesTests
         return pieces;
     }
 
+    // A wall without a gap between the two places, so the search goes on to the first block, which is not there.
+    private static PathWorldLoader Walled()
+    {
+        var pieces = new PathWorldLoader(Flat(192, 64, PiecesField.Tuning.CapsuleRadius, allowsEdge: (x, _, nx, _) => x < 90 == nx < 90),
+            PiecesField.InOneSquare);
+        pieces.Load(new NavBlockPlace(1, 0));
+        return pieces;
+    }
+
     private static List<TurnMover> Add(TurnHost host, GroundNavigation map, int count, Vector3 goal, int limit = int.MaxValue)
         => [.. Enumerable.Range(0, count).Select(_ => host.Add(map, East, goal, limit))];
 
@@ -152,6 +161,51 @@ public sealed class GroundTurnWorkspacesTests
         PathPlanRequest alone = TurnHost.Alone(pieces.Navigation, East, beyond);
         Assert.All(lacking, mover => Assert.Equal(alone.Result!.Waypoints, mover.Request.Result?.Waypoints));
         alone.Result!.LetGo();
+    }
+
+    [Fact]
+    public void AnEditWakesAMoverThatLacksABlockAndItTakesTheWayThatOpened()
+    {
+        using PathWorldLoader pieces = Walled();
+        using var host = new TurnHost();
+        TurnMover lacking = host.Add(pieces.Navigation, East, FarEast);
+        Assert.Equal(1, host.Tick().Starts);
+
+        // The first edit opens nothing, and wakes it once.
+        Assert.Equal(0u, pieces.Edit(new(1, 0)).reason);
+        Assert.Equal([1, 0], new[] { host.Tick().Starts, host.Tick().Starts });
+        Assert.Equal(PlanningWait.Block, lacking.Turn.Waits);
+
+        pieces.Show(Flat(192, 64, PiecesField.Tuning.CapsuleRadius));
+        host.Tick();
+        PathPlanRequest alone = TurnHost.Alone(pieces.Navigation, East, FarEast);
+        Assert.Equal(NavPathStatus.Complete, lacking.Request.Result?.Status);
+        Assert.Equal(alone.Result!.Waypoints, lacking.Request.Result!.Waypoints);
+        alone.Result.LetGo();
+    }
+
+    [Theory]
+    [InlineData("another block comes")]
+    [InlineData("a block goes")]
+    [InlineData("an edit is refused")]
+    public void AChangeThatOpensNoWayDoesNotWakeAMoverThatLacksABlock(string change)
+    {
+        using PathWorldLoader pieces = Walled();
+        if (change == "a block goes") pieces.Load(new NavBlockPlace(2, 0));
+        using var host = new TurnHost();
+        TurnMover lacking = host.Add(pieces.Navigation, East, FarEast);
+        // It tries once by itself and once after an edit, which it then knows.
+        Assert.Equal(1, host.Tick().Starts);
+        Assert.Equal(0u, pieces.Edit(new(1, 0)).reason);
+        Assert.Equal(1, host.Tick().Starts);
+
+        if (change == "another block comes") pieces.Load(new NavBlockPlace(2, 0));
+        else if (change == "a block goes") pieces.Unload(new NavBlockPlace(2, 0));
+        // A block that is not there cannot be taken away.
+        else Assert.NotEqual(0u, pieces.Change([new(1, 0)], [new(2, 0)]).present);
+
+        Assert.Equal(0, host.Tick().Starts);
+        Assert.Equal(PlanningWait.Block, lacking.Turn.Waits);
     }
 
     [Fact]

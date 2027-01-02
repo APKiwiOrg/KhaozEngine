@@ -18,6 +18,9 @@ internal sealed class Planner(PlanningRank rank, int work)
     /// <summary>How many of its next searches an edit breaks one tick after they began.</summary>
     internal int Breaks { get; set; }
 
+    /// <summary>Whether each of its searches ends at a block that is not there, and an edit wakes it on every tick.</summary>
+    internal bool LacksBlock { get; init; }
+
     internal int Starts { get; private set; }
 
     internal int Left { get; private set; }
@@ -48,6 +51,11 @@ internal sealed class Planner(PlanningRank rank, int work)
         int spent = Math.Min(Left, units);
         turns.Spend(Turn, spent);
         Left -= spent;
+        if (LacksBlock)
+        {
+            turns.LackBlock(Turn);
+            return spent;
+        }
         if (Left > 0) return spent;
         turns.Leave(Turn);
         if (!WantsMore) Done = tick;
@@ -70,9 +78,13 @@ internal sealed class PlanningCrowd
     /// <summary>The searches that started in each tick, and what all searches spent in it.</summary>
     internal List<(int Starts, long Work)> Ticks { get; } = [];
 
-    internal List<Planner> Add(int count, PlanningRank rank, int work = FiveMetres, int breaks = 0, bool wantsMore = false)
+    internal List<Planner> Add(int count, PlanningRank rank, int work = FiveMetres, int breaks = 0, bool wantsMore = false,
+        bool lacksBlock = false)
     {
-        List<Planner> added = [.. Enumerable.Range(0, count).Select(_ => new Planner(rank, work) { Breaks = breaks, WantsMore = wantsMore })];
+        List<Planner> added = [.. Enumerable.Range(0, count).Select(_ => new Planner(rank, work)
+        {
+            Breaks = breaks, WantsMore = wantsMore, LacksBlock = lacksBlock,
+        })];
         Movers.AddRange(added);
         return added;
     }

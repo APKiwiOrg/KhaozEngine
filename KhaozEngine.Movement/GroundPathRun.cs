@@ -13,7 +13,7 @@ internal sealed class GroundPathRun(GroundPathMap map, GroundQuestion question, 
     private const int MostStarts = 4;
 
     private bool _goesOn;
-    private long _revision;
+    private long _revision, _edits;
     private NavBlockPlace? _lacking;
 
     internal GroundPathMap Map => map;
@@ -27,14 +27,14 @@ internal sealed class GroundPathRun(GroundPathMap map, GroundQuestion question, 
     /// <summary>Whether its search stopped at a limit of work and goes on from there.</summary>
     internal bool GoesOn => _goesOn && !Waits;
 
-    /// <summary>Whether the map changed since the question began to wait, or only whether its block came. If not, it asks
-    /// for its block again, because the loader only hears what movers still want.</summary>
-    internal bool CanGoOn(bool onlyWithItsBlock = false)
+    /// <summary>Whether the map changed since the question began to wait, or only whether its block came or an edit can have
+    /// opened another way. If not, it asks for its block again, because the loader only hears what movers still want.</summary>
+    internal bool CanGoOn(bool onlyWithItsBlockOrAnEdit = false)
     {
         map.World.RequireLive();
         if (!Waits) return true;
         long now = map.World.Revision.Now;
-        if (now == _revision || (onlyWithItsBlock && IsAbsent(_lacking.Value)))
+        if (now == _revision || (onlyWithItsBlockOrAnEdit && map.World.Edits == _edits && IsAbsent(_lacking.Value)))
         {
             _revision = now;
             map.World.Want(_lacking.Value);
@@ -65,6 +65,7 @@ internal sealed class GroundPathRun(GroundPathMap map, GroundQuestion question, 
         for (int start = 0; start < MostStarts; start++)
         {
             // Read first, so a change during the call makes the question look again.
+            _edits = map.World.Edits;
             _revision = map.World.Revision.Now;
             NavWorldAnswer answer;
             if (_goesOn)

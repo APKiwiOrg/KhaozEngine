@@ -620,6 +620,18 @@ not_loaded folder_scene_owners::link(square_owners& part, std::string_view id, s
                 lead_to(source->row);
         }
     }
+    for (auto& footprint : owner.footprints) {
+        const auto name = footprint.lattice.surface_id;
+        if (part.made.rows.contains({"Surface", name}))
+            continue;
+        const auto floor = floor_named(name);
+        if (const auto* more = std::get_if<not_loaded>(&floor)) {
+            missing.add(*more);
+        } else if (const auto& found = std::get<std::optional<outside_places::standing_floor>>(floor)) {
+            footprint.frame = {found->frame, 0};
+            footprint.pose = found->pose;
+        }
+    }
     if (missing.any())
         return missing;
     keep(3 * (edges.size() * sizeof(std::string_view) + sizeof(const scene_owner*)));

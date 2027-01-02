@@ -14,6 +14,8 @@ internal sealed class MapSceneWindows(MapSceneData data, bool placed)
 {
     readonly List<MapExactRect> _windows = [];
 
+    internal IReadOnlyList<MapExactRect> Places => _windows;
+
     /// <summary>True when the first window holds all of <paramref name="window"/>, which then finds nothing more.</summary>
     internal bool InMain(MapSurfaceScope window) => _windows[0].Contains(window.WorldRectangle());
 
@@ -29,7 +31,11 @@ internal sealed class MapSceneWindows(MapSceneData data, bool placed)
         // Only the last floor is remembered, because nobody would pay for a table of all floors beside the window.
         string? floor = null;
         MapCellRect near = default;
-        return (Box(data.SearchReach + half), key => Ground(key) && (MapSceneSpatialIndex.Touches(own, data.MetadataByKey[key].Bounds!.Value) || Searched(key)));
+        // A double loses metres there when the place of a turned floor is taken from it.
+        double far = Math.Max(Math.Max(Math.Abs(own.MinX), Math.Abs(own.MaxX)), Math.Max(Math.Abs(own.MinZ), Math.Abs(own.MaxZ))), lost = far / (1L << 48);
+        var wide = Box(data.SearchReach + half + (lost > 1 ? lost : 0));
+        wide = new(Math.BitDecrement(wide.MinX), wide.MinY, Math.BitDecrement(wide.MinZ), Math.BitIncrement(wide.MaxX), wide.MaxY, Math.BitIncrement(wide.MaxZ));
+        return (wide, key => Ground(key) && (MapSceneSpatialIndex.Touches(own, data.MetadataByKey[key].Bounds!.Value) || Searched(key)));
 
         MapBox3 Box(double more) => new(rect.MinX.ToDouble() - more, double.NegativeInfinity, rect.MinZ.ToDouble() - more,
             rect.MaxX.ToDouble() + more, double.PositiveInfinity, rect.MaxZ.ToDouble() + more);
@@ -52,9 +58,9 @@ internal sealed class MapSceneWindows(MapSceneData data, bool placed)
     /// <summary>The records at their real place. One can lie over a window where no patch does, and the index of the map knows its place without the pose of its floor.</summary>
     internal MapRecordShapes Shapes(MapSurfaceSet read) => new(Frame, Kernel, new MapStoredRecords(read).Find, read.Patches.ContainsKey);
 
-    MapLatticeFrame Frame(string id) => data.NativeRefs.TryGetValue(id, out MapSurfaceRef? surface) ? surface.Frame
+    internal MapLatticeFrame Frame(string id) => data.NativeRefs.TryGetValue(id, out MapSurfaceRef? surface) ? surface.Frame
         : throw new MapDocumentException(MapDocumentRefusal.ReferenceMissing, "required surface is undeclared: " + id) { SurfaceId = id, FieldPath = "Surface" };
     internal bool Touch(MapExactRect ground) => _windows.Exists(window => window.Touches(ground));
     MapEffectiveTransform? Pose(MapPrefabChildKind kind, string id) => data.NativePoseByKey.GetValueOrDefault((kind, id))?.Transform;
-    MapResourceTransform? Kernel(MapPrefabChildKind kind, string id) => Pose(kind, id) is { } pose ? new(pose) : null;
+    internal MapResourceTransform? Kernel(MapPrefabChildKind kind, string id) => Pose(kind, id) is { } pose ? new(pose) : null;
 }

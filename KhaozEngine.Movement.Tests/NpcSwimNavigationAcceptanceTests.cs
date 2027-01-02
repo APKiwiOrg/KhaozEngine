@@ -3,6 +3,7 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Physics;
+using KhaozEngine.Tests.Movement.Fixtures;
 using Xunit;
 
 namespace KhaozEngine.Tests.Movement;
@@ -89,7 +90,7 @@ public class NpcSwimNavigationAcceptanceTests
             $"Kept {straightened.Waypoints.Count} of {raw.Waypoints.Count} raw waypoints.");
         foreach (NavWaypoint waypoint in straightened.Waypoints)
         {
-            NavGrid grid = aquatic.Space.Layers[waypoint.Layer];
+            NavGrid grid = aquatic.Graph.Space.Layers[waypoint.Layer];
             (int x, int z) = grid.CellOf(waypoint.Position.X, waypoint.Position.Y);
             Assert.True(AquaticProfileTests.Floats(aquatic.Footprint.Columns, grid, x, z),
                 $"Kept waypoint {waypoint.Position} on layer {waypoint.Layer} is not a float node.");
@@ -124,17 +125,17 @@ public class NpcSwimNavigationAcceptanceTests
         Assert.True(outHeld + inHeld <= 4, $"Held {outHeld} ticks out and {inHeld} ticks back.");
         Assert.True(outTicks + inTicks < 300, $"The round trip took {outTicks} and {inTicks} ticks.");
 
-        // #1281. A ground-only driver on the same aquatic route must hold on the wading side.
+        // A ground-only driver on the same aquatic route must hold on the wading side. Over pieces it gives up there.
         (RangeMoveStatus stalled, MoveState stuck, _, int stalledHeld) = Drive(new MoveToRange(aquatic), wading, deep, context);
-        Assert.Equal(RangeMoveStatus.Following, stalled);
+        Assert.Equal(CutGroundMap.CutsEveryMap ? RangeMoveStatus.Blocked : RangeMoveStatus.Following, stalled);
         Assert.Equal(0, stalledHeld);
         Assert.True(stuck.Grounded);
         Assert.False(stuck.Swimming);
         Assert.True(stuck.Position.X > wading.Position.X);
     }
 
-    // Steps the body towards the target for up to 600 ticks. Returns the last status, the body, the ticks taken and
-    // how many ticks were held Suspended.
+    // Steps the body towards the target for up to 600 ticks, or until the mover gives up. Returns the last status, the
+    // body, the ticks taken and how many ticks were held Suspended.
     private static (RangeMoveStatus Status, MoveState Body, int Ticks, int Held) Drive(MoveToRange mover, MoveState body,
         ReachTarget target, GroundMoveContext context)
     {
@@ -144,7 +145,7 @@ public class NpcSwimNavigationAcceptanceTests
         {
             RangeSteering steering = mover.Tick(body, Duck, target, Range, false, Dt, context);
             status = steering.Status;
-            if (status == RangeMoveStatus.InRange) break;
+            if (status is RangeMoveStatus.InRange or RangeMoveStatus.Blocked) break;
             Assert.True(status is RangeMoveStatus.Following or RangeMoveStatus.Suspended, $"Tick {tick} returned {status}.");
             if (status == RangeMoveStatus.Suspended) held++;
             body = NpcGroundMovement.Step(body, steering, false, Dt, Duck, context);

@@ -1,9 +1,13 @@
 #include "counted_allocations.hpp"
 #include "failing_allocations.hpp"
 #include "map_leased_ground.hpp"
+#include "map_loose_pieces.hpp"
 #include "map_open_folder.hpp"
 #include "map_trace_environment.hpp"
+#include "worlddata/map/scene_generation.hpp"
 #include "worlddata/map/scene_native.hpp"
+#include "worlddata/map/scene_reach.hpp"
+#include "worlddata/map/scoped_scene.hpp"
 
 #include <doctest/doctest.h>
 
@@ -46,6 +50,37 @@ TEST_CASE("scene native acquisition reports allocation failures" *
     REQUIRE_FALSE(acquire());
     khaoz::test::fail_each_allocation([] {}, acquire);
     CHECK_FALSE(acquire());
+}
+
+TEST_CASE("a scene charges what it keeps about links that stand in other patches" *
+          doctest::test_suite("map_scene_native_allocations")) {
+    constexpr std::size_t links = 20, owners = 9;
+    const auto map =
+        map_trace::opened(open_map::from_memory(map_trace::bytes_of("fixtures/map/maps/river/whole.json")));
+    std::vector<record_ref> lines;
+    lines.reserve(owners);
+    for (std::size_t i = 0; i < owners; ++i)
+        lines.push_back({"line", {"floor", 100 + static_cast<std::int64_t>(i), 0}});
+    const std::vector<topology_record> records(links, {"stairs", vertical_link{{}, {}, {}, {}, lines}});
+    surface_patch_view patch{};
+    patch.key = {"floor", 0, 0};
+    patch.records = records;
+    const auto captured = scene_generation::capture(*map, test_folder::models_of("river"));
+    const auto& source = std::get<std::shared_ptr<const scene_generation>>(captured);
+    scene_native_ground scene;
+    scene.source = source.get();
+    const scene_acquisition_admission admission{scene_acquisition_limits{}};
+    auto workspace = admission.begin();
+    const auto none = [](patch_key_view) -> const surface_patch_view* { return nullptr; };
+    scene_reach reach(scene, *source->ground(), none, &workspace);
+
+    const auto before = khaoz::test::live_bytes();
+    REQUIRE_FALSE(reach.counts(patch));
+    const auto held = static_cast<std::uint64_t>(khaoz::test::live_bytes() - before);
+    CHECK(held >= links * owners * 24);
+    CHECK(held <= workspace.bytes());
+    // C# charges this much for the same links.
+    CHECK(workspace.bytes() <= links * (64 + 24 * owners));
 }
 
 TEST_CASE("measure a thousand selected native keys" * doctest::test_suite("map_scene_native_probe")) {

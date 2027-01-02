@@ -98,7 +98,7 @@ public class ContactDropPersistenceTests(ITestOutputHelper output)
         Assert.Equal(bytes, Write(loaded));
         Assert.Equal(0, loaded.GetProfile("zero").MaxDropMetres);
         Assert.Equal(0, loaded.GetProfile("legacy").MaxDropMetres);
-        Assert.DoesNotContain(loaded.GetProfile("zero").Space.Links, link => link.Kind == NavLinkKind.Drop);
+        Assert.DoesNotContain(loaded.GetProfile("zero").Graph.Space.Links, link => link.Kind == NavLinkKind.Drop);
     }
 
     [Theory]
@@ -113,7 +113,7 @@ public class ContactDropPersistenceTests(ITestOutputHelper output)
         var profile = ContactDropIdentityTests.Profile();
         var nav = fixture.Capture.BuildProfile(profile.Tuning, profile.Areas,
             new GroundProfileOptions { MaxDropMetres = 6 });
-        int count = nav.Space.Links.Count, bitBytes = (count + 7) / 8;
+        int count = nav.Graph.Space.Links.Count, bitBytes = (count + 7) / 8;
         Assert.NotEqual(0, count);
         byte[] bytes = Write(GroundNavigationBake.Create(fixture.Capture, Sources(), [profile]));
         int start = bytes.Length - bitBytes;

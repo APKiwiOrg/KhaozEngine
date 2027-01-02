@@ -130,7 +130,7 @@ public sealed partial class MapSceneAcquisitionTraceTests
         var trace = new StringBuilder();
         foreach (bool withTheFloor in new[] { false, true })
             Assert.All(Beside(trace, "yard", MapScenesPorch.Build(unpacked: false, withTheFloor).Document,
-                [.. MapScenesPorch.Places.Select(p => (p.Name + (withTheFloor ? "WithTheFloor" : ""), MapScenesPorch.At(p.X, p.Z))), ("BesideEverything", MapScenesPorch.At(5, 11))], full: true),
+                [.. MapScenesPorch.Places.Select(p => (p.Name + (withTheFloor ? "WithTheFloor" : ""), MapScenesPorch.At(p.X, p.Z))), (nameof(MapScenesPorch.BesideEverything), MapScenesPorch.BesideEverything)], full: true),
                 status => Assert.Equal(MapSceneStatus.CompleteForScope, status));
         Compare("scene-windows-porch.tsv", trace);
     }
@@ -163,6 +163,30 @@ public sealed partial class MapSceneAcquisitionTraceTests
         Compare("scene-windows-seats.tsv", trace);
     }
 
+    /// <summary>What a window asks for by the slots of a moved floor or ceiling. Four of the maps are there as tiles too, with the text of each file in the row.</summary>
+    [Fact]
+    public void Scene_windows_over_the_slots_of_moved_ground()
+    {
+        var trace = new StringBuilder();
+        foreach (var slot in Enum.GetValues<SlotCase>())
+        {
+            var (document, assets) = MapScenesMovedSlots.Build(slot);
+            Assert.Equal(MapSceneStatus.CompleteForScope, Beside(trace, MapScenesMovedSlots.Assets(slot), slot.ToString(), document, MapScenesMovedSlots.Window, full: true));
+            if (slot is not (SlotCase.StairsOnAFloor or SlotCase.WallOnAFloor or SlotCase.StairsOnACeiling or SlotCase.StairsOnACeilingOfABuilding)) continue;
+            DirectoryInfo folder = Directory.CreateTempSubdirectory("khaoz-moved-slots-");
+            try
+            {
+                MapDocumentFile.SaveTiled(document, folder.FullName);
+                Row(trace, ["F", MapScenesMovedSlots.Assets(slot), .. folder.GetFiles("*.json", SearchOption.AllDirectories).OrderBy(f => f.FullName, StringComparer.Ordinal).SelectMany(f => new[]
+                    { Path.GetRelativePath(folder.FullName, f.FullName).Replace('\\', '/'), File.ReadAllText(f.FullName).Replace("\\", "\\\\").Replace("\n", "\\n") })]);
+                using var source = MapDocumentSource.OpenTiled(folder.FullName);
+                Assert.Equal(MapSceneStatus.CompleteForScope, Window(trace, "tiled", slot + "AsTiles", MapScenesWindow.Open(source, assets), MapScenesMovedSlots.Window, full: true).Status);
+            }
+            finally { folder.Delete(recursive: true); }
+        }
+        Compare("scene-windows-slots.tsv", trace);
+    }
+
     static MapSceneStatus Beside(StringBuilder trace, string map, string label, MapDocument document, MapSceneScope scope, bool full = false, IReadOnlyList<MapSurfaceScope>? seats = null) =>
         Beside(trace, map, document, [(label, scope)], full, seats).Single();
 
@@ -177,7 +201,9 @@ public sealed partial class MapSceneAcquisitionTraceTests
         {
             var roles = window.Scope.Surfaces.Roles;
             if (roles.Count != Enum.GetValues<MapSurfaceRole>().Length) Row(trace, "R", string.Join(',', roles.Select(role => (int)role)));
-            if (window.Scope.Surfaces.Limits is { MaxPageReads: var pages } && pages != new MapQueryLimits().MaxPageReads) Row(trace, "P", pages.ToString(CultureInfo.InvariantCulture));
+            MapQueryLimits limits = window.Scope.Surfaces.Limits, usual = new();
+            if ((limits.MaxPageReads, limits.MaxCandidatePatches) != (usual.MaxPageReads, usual.MaxCandidatePatches))
+                Row(trace, "P", limits.MaxPageReads, limits.MaxCandidatePatches);
             if (i == 0) Row(trace, "M", map, json);
             return Window(trace, map, window.Label, MapScenesWindow.Open(source, assets), window.Scope, full, seats: seats).Status;
         })];

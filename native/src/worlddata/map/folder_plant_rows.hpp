@@ -18,7 +18,7 @@ class folder_plant_rows {
   public:
     /// All of them outlive this. The budget keeps the charge for what is made here.
     folder_plant_rows(folder_scene_rows& ground, folder_scene_owners& owners, const folder_plant_chunks& chunks,
-                      folder_reading& reading, folder_budget& budget) noexcept
+                      folder_reading& reading, folder_budget& budget)
         : ground_(ground), owners_(owners), chunks_(chunks), reading_(reading), budget_(budget) {}
     folder_plant_rows(const folder_plant_rows&) = delete;
     folder_plant_rows& operator=(const folder_plant_rows&) = delete;

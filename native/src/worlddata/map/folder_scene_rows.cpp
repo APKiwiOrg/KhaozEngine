@@ -559,19 +559,52 @@ row_answer<std::vector<square_place>> folder_scene_rows::turned_beside(const sce
     return settled(std::move(wanted), std::move(missing));
 }
 
+void folder_scene_rows::add_squares(const row_answer<std::vector<square_place>>& more,
+                                    std::vector<square_place>& squares, not_loaded& missing) {
+    if (const auto* unread = std::get_if<not_loaded>(&more)) {
+        list_room(square_lists_, list_bytes<square_place>(squares.size() + missing.places() + unread->places()));
+        missing.add(*unread);
+        return;
+    }
+    const auto& found = std::get<std::vector<square_place>>(more);
+    list_room(square_lists_, list_bytes<square_place>(squares.size() + missing.places() + found.size()));
+    squares.insert(squares.end(), found.begin(), found.end());
+}
+
+row_answer<std::vector<const folder_patch*>> folder_scene_rows::patches_in(std::string_view id,
+                                                                           std::span<const surface_slot_rect> slots) {
+    const auto floor = surface(id);
+    if (const auto* unread = std::get_if<not_loaded>(&floor))
+        return *unread;
+    std::vector<const folder_patch*> found;
+    const auto* row = std::get<const map_surface*>(floor);
+    if (row == nullptr)
+        return found;
+    not_loaded missing;
+    std::vector<square_place> squares;
+    for (const auto& window : slots)
+        add_squares(present(homes_of(*row, window), patch_parts), squares, missing);
+    if (missing.any())
+        return missing;
+    each_once(squares);
+    std::size_t patches = 0;
+    for (const auto square : squares)
+        if (const auto* here = ground(square)) {
+            patches += here->patches.size();
+            list_room(patch_lists_, list_bytes<const folder_patch*>(patches));
+            for (const auto& patch : here->patches)
+                if (const auto key = patch->key();
+                    key.surface_id == id &&
+                    std::ranges::any_of(slots, [&](const auto& slot) { return slot.contains(key.slot_x, key.slot_z); }))
+                    found.push_back(patch.get());
+        }
+    return found;
+}
+
 row_answer<std::vector<const folder_patch*>> folder_scene_rows::searched(const scene_ground_search& window) {
     not_loaded missing;
     std::vector<square_place> squares;
-    const auto add = [&](const row_answer<std::vector<square_place>>& more) {
-        if (const auto* unread = std::get_if<not_loaded>(&more)) {
-            list_room(square_lists_, list_bytes<square_place>(squares.size() + missing.places() + unread->places()));
-            missing.add(*unread);
-            return;
-        }
-        const auto& found = std::get<std::vector<square_place>>(more);
-        list_room(square_lists_, list_bytes<square_place>(squares.size() + missing.places() + found.size()));
-        squares.insert(squares.end(), found.begin(), found.end());
-    };
+    const auto add = [&](const row_answer<std::vector<square_place>>& more) { add_squares(more, squares, missing); };
     add(reached(window.own_box(), scene_channels::terrain));
     if (!window.placed()) {
         for (const auto& floor : settings_floors_) {

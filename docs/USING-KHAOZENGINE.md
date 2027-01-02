@@ -10558,7 +10558,7 @@ ground search, described in the
 half extent of zero asks for the levels of that cell alone. The places are feet positions, sorted by row, column and
 height, and a view from `ExcludingAreas` leaves out the ones its areas close. The list is cleared first, and a list
 that is kept allocates nothing once it is large enough. `GroundMapCoverage` says whether the whole map in that
-square is loaded. Every profile answers `Whole` today, and a game treats `Partial` as "ask again later".
+square is loaded. Every profile that a game can make answers `Whole` today, and a game treats `Partial` as "ask again later".
 
 `WholeSpace` is the baked topology for tools and tests. Every profile returns it today. The type allows null for a
 profile that does not hold a whole map, so a game asks `FindStands` instead. `NavWaypoint.Layer` names a level of the
@@ -10807,8 +10807,9 @@ player commands. Supported preparation remains reversible. Certified descent, in
 route through the lower fringe until the actual body reaches the named raw landing within 1 mm and survives its
 ordinary supported Hold. No fringe node becomes ordinary walkable ground. `Blocked` with
 `RangeSteering.DropRefusal == ContactDropRuntimeRefusal.DependencyMissing` ends an attempt whose retained evidence
-is incomplete, without sharp fallback or an exception to the host. Certificates reconstruct under a shared lock,
-while each preview and follower owns its mutable corridor and policy state.
+is incomplete, without sharp fallback or an exception to the host. `ShapesChanged` there means that the live shapes are
+not the ones that the map was baked from: bake the map again with the engine that runs it. Certificates reconstruct
+under a shared lock, while each preview and follower owns its mutable corridor and policy state.
 
 Load needs no new movement proof. The identity covers the engine version, every capture option including
 `SampleWater`, the labelled digests, and each profile's name, area filter, `Aquatic` flag and every `MoveTuning` field except
@@ -10841,7 +10842,8 @@ Turned walk surfaces and collision boxes use the engine's portable trigonometry 
 Rebake when any input, option, probed tuning field or the engine pin
 changes, and keep a game test that loads the shipped bake and expects `Loaded`. Load also compares the normalized
 `KhaozEngine.Movement` assembly version. Any engine version change, a patch included, therefore requires
-regeneration and returns `EngineChanged`, even when the format and payload algorithm are unchanged. A backend fix
+regeneration and returns `EngineChanged`, even when the format and payload algorithm are unchanged. Bake the map again
+with the new engine then. A backend fix
 within the same engine version does not add another invalidation when the bake identity and payload remain unchanged.
 
 On the dev Mac a 36,864-column flat world wrote 664,689 bytes and loaded in about 20 to 23 ms, allocating
@@ -15050,16 +15052,13 @@ a global tile-corner height lattice in centimetre shorts, per-tile ground and ov
 objects and named markers. GPU-free, in the `Foundation` umbrella, so the client, the server and an editor all
 read one document through one path. TileWorld needs `khaoz_native` with the worlddata domain at run time, including
 on servers. The `KhaozEngine.Native` package supplies it for the four supported RIDs. Source-run heads must stage
-the matching host library. The [native tiles reader and publication API](../native/README.md#world-data-domain)
-also supports comparisons for streaming reconstruction, ordered catalog loads,
-scheme 2 world, catalog and combined identities, and the
-[derived products](../KhaozEngine.TileWorld/README.md#compared-products) such as heights, meshes, collision, paths,
-water and clearance.
-Games continue to read and edit the managed document, and every public query answers from it. The
+the matching host library. Games read and edit the managed document. The native library opens and saves world
+files and answers [derived queries](../KhaozEngine.TileWorld/README.md#compared-products) such as heights,
+collision, paths, water and clearance. The
 [layers](../KhaozEngine.TileWorld/README.md#layers) of its regions are memory of that library, so loading a world or
 allocating a layer needs it. See [placement and collection migration](#migrate-tile-world-placements-and-collections)
 and [migration from arrays](#migrate-tile-layers-from-arrays).
-[Native tile world reads](design/TILEWORLD-NATIVE-READS.md) gives the reason and the costs.
+[Native tile world reads](design/TILEWORLD-NATIVE-READS.md) describes the read paths and what remains in C#.
 
 ```csharp
 var doc = new TileWorldDocument { Id = "mygame", DisplayName = "MyGame", PlaneCount = 4 };
@@ -15345,18 +15344,15 @@ gives: the shortest walk wins, a tie falls to the lowest index in the list, and 
 because the pathfinder is a plain breadth-first search whose discovery order does not depend on which goal ends
 it. Both entry points share one expansion, so a multi-goal walk and a single-goal one can never disagree about a
 step. There is no nearest-reachable fallback here, unlike `FindPath`, because a goal set has no single tile to be
-near: an unreachable set answers a not-reached empty path and a `goalIndex` of -1. `TileReach.TryNearest` is built
-on it, so an interaction click against a walled-in target costs one window rather than one per reach tile.
+near: an unreachable set answers a not-reached empty path and a `goalIndex` of -1. The native reach query also
+searches one window for all candidates, including for a walled-in target.
 Both pathfinder entry points require the window's near and exclusive far edges to fit signed 32-bit tile
 coordinates. A start and radius that cross the boundary throw instead of wrapping to the opposite extreme.
 
-**A caller that paths on a tick hands `FindPath` a `TilePathfinderScratch`.** The search runs in C++. The default
-call allocates its `(2r + 1)^2` distances and parents every time, about 83 KB at radius 64, which is nothing for an
-editor click and is the steady-state Gen0 rate of a server walking every actor. A scratch owns those arrays, the queue
-and a step buffer and is reused across calls, so the search allocates only its result. `new TilePathfinderScratch(64)` pre-sizes it, a
-bigger radius later grows it once, and `Capacity` reports the window it currently holds. It is one mutable
-buffer set and NOT thread safe, so give each worker its own. The walk does not change: a scratch-fed path is byte
-identical to the allocating one.
+**Pass a `TilePathfinderScratch` when pathing on a tick.** The native search uses it to reuse its window arrays
+and result buffers. Construct it with the expected radius to pre-size the window. A bigger query can grow it,
+and `Capacity` reports the number of window cells it holds. Give each worker its own scratch. The returned path
+owns its steps and gives the same answer whether or not the caller supplied scratch.
 
 **Picking and prefabs.** `TileRaycast.Pick(doc, plane, origin, direction)` is the GPU-free ray against the
 lattice. It uses the canonical cut, authored diagonal split and lattice placement that the ground mesher shares. Document picking includes authored `NoDraw` ground when it has a
@@ -15402,8 +15398,8 @@ no `TileSettings.NoDraw`). Public `TryDescribe` keeps that exclusion, hands back
 `LatticePosition` places one lattice point, and `Build(doc, region, plane)` returns a `TileGroundMesh` of every
 full-detail triangle in a region-plane, three region-local positions per triangle with indices 0, 1, 2 and on.
 None of them takes catalogs: an overlay id that is not 0 cuts its tile whether or not the catalogs define it.
-`TileGroundHeight.TrySample(doc, worldX, worldZ, plane, out height)` samples the full-detail triangles in world
-metres and returns false where the tile draws no ground.
+The height of those triangles at a point comes from `TileDocumentGroundHeight` in `KhaozEngine.TileWorld.Netcode`. It
+takes tile units and gives the bilinear height where `IsDrawable` is false.
 `TileWaterBodies.Collect(doc, catalogs, region, plane)` returns each water body as a `TileWaterBody(Rects,
 SurfaceY)`, with world tile rects and the still surface `SurfaceDropMetres` under the body's rim, and `IsWater`
 answers for one tile. The mesher's full-detail positions and the water planes are built from these rules, so the
@@ -15440,7 +15436,7 @@ re-centre even within the same region ring. This offline settle completes the re
 frame-count waits or sleeps. With no reader or no opted-in layer there is no field. Unset options preserve
 existing capture output. Use `AlwaysVisible` and `AlwaysHidden` roof modes for before and after captures.
 
-`TileWorldInteriors` derives simple polygons from indoor tiles, safe wall boundaries and roof meshes.
+The native library derives simple polygons from indoor tiles, safe wall boundaries and roof meshes.
 A column keeps its lowest contiguous run of retained indoor planes, so no cut crosses an excluded storey or
 an outdoor gap. Roof triangles clipped to each cell supply its exact minimum top. Missing geometry uses the
 ceiling, and cells must be wholly inside
@@ -15455,7 +15451,7 @@ applied one. A moved window supersedes a build under way. An edit waits until th
 is edited in every frame shows its cut in steps, and a capture shows the newest world. `AppliedInteriorCut` and the
 scene field publish together. Before the first result both picture and picks are uncut. While re-centring they keep
 the previous field until its replacement arrives. Replacing `InteriorMeshes` or changing layers clears stale fields.
-A world that only the managed collector can read has no cut: a tile size outside 0.001 to 1,000 m, a region that
+A world that the native collector does not take has no cut: a tile size outside 0.001 to 1,000 m, a region that
 lacks a plane or has a short layer, or a roof on a plane that the world lacks.
 `TileWorldViewOptions.Log` receives each source issue once: `interior.wall-inner-edge`, `interior.diagonal-wall`, `interior.roof-mesh`,
 `interior.step`, `interior.room` for a room that is left out because its ceiling lies below its floor or two of its
@@ -17731,9 +17727,10 @@ Pursuit always sets `PathQueryBudget.WalkOnly`, which makes the grid planner ski
 Stair and ordinary accepted walking exits. The default is false for existing queries. The profile planner and
 its straightening preserve the option. Pursuit also refuses every non-Walk waypoint.
 Actual-to-route entry and shortcuts use the profile's supported-walk segment guard. Partial, unreachable, empty,
-non-walk and invalid endpoint or entry routes return NoPath with `GroundPursuitDetail`. Profile mismatch,
-airborne, swimming and incompatible commitment state return UnsupportedState. Malformed parameters throw BCL
-exceptions.
+non-walk and invalid endpoint or entry routes return NoPath with `GroundPursuitDetail`. `MapNotLoaded` says that the
+route needs a part of the map which is not loaded, and `MapChanged` that the map changed around each try, after which a
+game asks again on the next tick. No profile that a game can make gives either of them. Profile mismatch, airborne,
+swimming and incompatible commitment state return UnsupportedState. Malformed parameters throw BCL exceptions.
 
 An ability can refuse an area that ordinary movement permits by supplying
 `navigation.ExcludingAreas(wetSurfaceBit)`. Area bits come from the game's `NavAreaClassifier`.
@@ -19183,9 +19180,7 @@ leaves another free to reach, and a body inside its target is never in range. `S
 agentSize)` lists the in-range ANCHORS in the one-tile set's own order, and at size 1 it is that set element for
 element, so every one-tile tie break stays. `TryNearest(map, footprint, plane, from, agentSize, maxRadius, ...)`
 walks to the nearest of those anchors, so the tile it answers is one `Contains` at the same size answers true for.
-It runs ONE search over the whole anchor list through `TilePathfinder.FindPathToAny`, so a click on a 4x4 target
-nobody can reach costs one window rather than sixteen, and the tile it picks and the scan-order tie rule are the
-ones a search per anchor gave.
+The native reach query searches the whole anchor list in one window and uses candidate order to break ties.
 The same predicate is the follow's range test, the entity interaction's arrival and the combat roll, so a large
 body and a small one agree on reach whichever of them is attacking.
 
@@ -20057,13 +20052,11 @@ retaliating behaviour re-acquire the same attacker on the first tick it was back
 the actor is on just stands), the step in flight finishes on its own cadence, and the damage record is KEPT,
 because a standing actor is waiting for a fight rather than giving one up.
 
-Actors also carry their own pathfinder knobs. `TileWorldServerConfig.ActorMove` defaults to `MaxPathRadius = 12`
-against a player's 64, because a `TilePathfinder.FindPath` call with no scratch allocates `(2r+1)^2` window
-entries, about 83 KB of Gen0 at 64 and about 3 KB at 12, and the chase path is the one an actor runs most
-often (a caller holding a `TilePathfinderScratch` pays that once rather than per call). Size it against
-the LEASH, since an actor never legitimately paths further than that. `MaxActorsPerCell` (64 by default) is the
-per-REGION budget, since a cell is exactly a region, and `SpawnActor` answers 0 rather than throwing when a spawn
-is refused, so a spawner can never take a tick down with it.
+Actors carry their own pathfinder settings. `TileWorldServerConfig.ActorMove` defaults to `MaxPathRadius = 12`
+against a player's 64. A smaller radius bounds the work of a chase and the size of the cell's reusable search
+window. Size it against the leash, since an actor never legitimately paths further than that.
+`MaxActorsPerCell` (64 by default) limits each region. `SpawnActor` returns 0 on refusal so a spawner can
+continue the tick.
 
 ### Large actors
 

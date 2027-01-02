@@ -14,18 +14,28 @@ public sealed partial class MoveToRange
         if (command == Vector2.Zero) return false;
         MoveState predicted = context.Step(body, command, run, dt, tuning);
         // The actual shape at the core's predicted support height must intersect this tick's segment.
-        if (!AllowsStep(body, predicted, tuning, context) || !ReachGeometry.Within(Body(predicted, tuning), target, range))
+        if (!MovementBody.IsFinite(predicted.Position) || !ReachGeometry.Within(Body(predicted, tuning), target, range) ||
+            !AllowsStep(body, predicted, tuning, context))
             return false;
         command = StopAtRange(body, tuning, target, range, run, dt, context, command, predicted, _admits);
         MoveState accepted = context.Step(body, command, run, dt, tuning);
         return AllowsStep(body, accepted, tuning, context);
     }
 
+    // A body that was pushed off its route can stand beside a block that the route never needed.
+    private bool WaitsForGround(in MoveState body, in MoveState predicted, in MoveTuning tuning)
+        => _navigation is { Map.CanWait: true } && !_options.GoesWithoutMissingBlocks &&
+            _navigation.Map.WaitsFor(Feet(body, tuning), Feet(predicted, tuning));
+
     private bool AllowsStep(in MoveState body, in MoveState predicted, in MoveTuning tuning, GroundMoveContext context)
     {
-        bool canSteer = predicted.Swimming ? _options.SteerWhileSwimming : predicted.Grounded;
-        if (!canSteer || !MovementBody.IsFinite(predicted.Position) ||
-            !_allowsSegment(Feet(body, tuning), Feet(predicted, tuning))) return false;
-        return _options.SteerWhileSwimming || context.Medium is null || context.CanLandWithoutSwimming(predicted, tuning);
+        if (!CanStand(predicted) || !_allowsSegment(Feet(body, tuning), Feet(predicted, tuning))) return false;
+        return CanLand(predicted, tuning, context);
     }
+
+    private bool CanStand(in MoveState predicted)
+        => (predicted.Swimming ? _options.SteerWhileSwimming : predicted.Grounded) && MovementBody.IsFinite(predicted.Position);
+
+    private bool CanLand(in MoveState predicted, in MoveTuning tuning, GroundMoveContext context)
+        => _options.SteerWhileSwimming || context.Medium is null || context.CanLandWithoutSwimming(predicted, tuning);
 }

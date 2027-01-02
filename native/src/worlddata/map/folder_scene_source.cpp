@@ -108,6 +108,15 @@ std::vector<patch_key_view> folder_scene_source::patches_of(std::string_view sur
     return keys;
 }
 
+std::vector<patch_key_view> folder_scene_source::patches_in(std::string_view surface,
+                                                            std::span<const surface_slot_rect> slots) const {
+    std::vector<patch_key_view> keys;
+    for (const auto* patch : loads_->settled([&](folder_scene_rows& rows) { return rows.patches_in(surface, slots); }))
+        keys.push_back(patch->key());
+    std::ranges::sort(keys, surface_detail::key_less{});
+    return keys;
+}
+
 const map_surface* folder_scene_source::surface(std::string_view id) const {
     // No row names the home of a floor for the building that it stands in.
     if (loads_->owners().has({"Surface", id}))

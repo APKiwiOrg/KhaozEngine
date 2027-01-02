@@ -165,7 +165,7 @@ public class ContactNavigationBaselineTests(ITestOutputHelper output)
                 Assert.Equal(0.025f, Resting(nav, new(-0.075f, 0, 0.125f)));
                 break;
             case "deck-over-ground":
-                Assert.Equal(2, nav.Space.Layers.Count);
+                Assert.Equal(2, nav.Graph.Space.Layers.Count);
                 Assert.Equal(0f, Resting(nav, new(-0.075f, 0, 0.125f)));
                 Assert.Equal(2.1f, Resting(nav, new(-0.075f, 2.1f, 0.125f)));
                 break;
@@ -177,20 +177,20 @@ public class ContactNavigationBaselineTests(ITestOutputHelper output)
                 Assert.Equal(0.03125f, Resting(nav, new(-0.125f, 0, 0.125f)));
                 break;
             case "mixed-legacy-contact":
-                Assert.All(result.Bake.GetProfile("a-legacy").Space.Layers, grid => Assert.False(grid.HasRestingHeights));
-                Assert.All(nav.Space.Layers, grid => Assert.True(grid.HasRestingHeights));
+                Assert.All(result.Bake.GetProfile("a-legacy").Graph.Space.Layers, grid => Assert.False(grid.HasRestingHeights));
+                Assert.All(nav.Graph.Space.Layers, grid => Assert.True(grid.HasRestingHeights));
                 break;
             case "stair-accepted-refused":
                 Assert.NotEmpty(nav.Graph.Links);
-                Assert.Contains(nav.Space.Links, link => !nav.Graph.Links.Contains(link) &&
+                Assert.Contains(nav.Graph.Space.Links, link => !nav.Graph.Links.Contains(link) &&
                     nav.Graph.IsNodePassable(link.FromLayer, link.FromX, link.FromZ) &&
                     nav.Graph.IsNodePassable(link.ToLayer, link.ToX, link.ToZ));
                 break;
             case "multi-layer-row-bands":
-                Assert.True(nav.Space.Layers.Count > 1);
-                Assert.Equal(0.3f, nav.Space.Layers[0].CellSize);
-                Assert.True(nav.Space.Layers[0].Height >= 9);
-                for (int row = 1; row < nav.Space.Layers[0].Height; row++)
+                Assert.True(nav.Graph.Space.Layers.Count > 1);
+                Assert.Equal(0.3f, nav.Graph.Space.Layers[0].CellSize);
+                Assert.True(nav.Graph.Space.Layers[0].Height >= 9);
+                for (int row = 1; row < nav.Graph.Space.Layers[0].Height; row++)
                 {
                     Assert.Contains(nav.Graph.Links, link => link.FromZ == row - 1 && link.ToZ == row);
                     Assert.Contains(nav.Graph.Layers, layer => Enumerable.Range(0, layer.Width)

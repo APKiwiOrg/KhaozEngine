@@ -75,6 +75,9 @@ class folder_scene_rows {
     [[nodiscard]] row_answer<const prefab_storey*> storey(std::string_view id);
     /// Every patch of a floor that stands in a square as a whole.
     [[nodiscard]] row_answer<std::vector<const folder_patch*>> patches_of(std::string_view surface);
+    /// The patches of a floor whose slots lie in one of these.
+    [[nodiscard]] row_answer<std::vector<const folder_patch*>> patches_in(std::string_view surface,
+                                                                          std::span<const surface_slot_rect> slots);
     /// The squares of a window that have a row on the page of their region, damaged ones too.
     [[nodiscard]] row_answer<std::vector<square_place>> present(const square_window& window, square_parts parts);
     /// The squares that a box touches, and those of everything that reaches into one of them and touches the box too.
@@ -120,6 +123,9 @@ class folder_scene_rows {
     /// Visits the squares of a window that have a row on the page of their region, and notes that somebody has looked.
     template <typename Visit>
     void each_row(const square_window& window, square_parts parts, not_loaded& missing, const Visit& visit);
+    /// Adds the squares of an answer, or what it lacks.
+    void add_squares(const row_answer<std::vector<square_place>>& more, std::vector<square_place>& squares,
+                     not_loaded& missing);
     /// The squares of the turned floors that a window finds only because it is turned on them.
     [[nodiscard]] row_answer<std::vector<square_place>> turned_beside(const scene_box& box);
     [[nodiscard]] row_answer<const square_ground*> ground_named(thing_kind kind, std::string_view id);

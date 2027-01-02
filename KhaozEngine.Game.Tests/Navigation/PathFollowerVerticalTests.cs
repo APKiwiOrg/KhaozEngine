@@ -51,21 +51,36 @@ public class PathFollowerVerticalTests
         new NavWaypoint(new Vector2(10.5f, 0f), 1),
         new NavWaypoint(new Vector2(20f, 0f), 1));
 
-    [Fact]
-    public void Tick_AtTheFootOfAStair_DoesNotAdvancePastTheWaypointOnTheFloorAbove()
+    [Theory]
+    [InlineData(10f, 1f)]
+    [InlineData(10.5f, 0f)]
+    public void Tick_AtTheFootOfAStair_DoesNotAdvancePastTheWaypointOnTheFloorAbove(float x, float direction)
     {
         var planner = new FakePlanner();
         planner.Enqueue(StairPath());
         var follower = new PathFollower(planner, config: null, space: TwoFloors());
         Vector3 goal = new Vector3(20f, 4f, 0f);
 
-        // Standing on the lower waypoint, on layer 0. The upper waypoint is 0.5 away in XZ, inside the accept
-        // radius, so an XZ-only advance would consume it too and steer straight at (20, 0), skipping the climb.
-        PathFollowOutput output = follower.Tick(new Vector3(10f, 0.5f, 0f), goal, AgentRadius, 0.016f);
+        // On layer 0, at the lower waypoint or right below the upper one. Both are inside the accept radius, so an
+        // XZ-only advance would consume the upper one too and steer straight at (20, 0), skipping the climb.
+        PathFollowOutput output = follower.Tick(new Vector3(x, 0.5f, 0f), goal, AgentRadius, 0.016f);
 
         Assert.Equal(PathFollowState.Following, output.State);
+        Assert.Equal(new Vector2(direction, 0f), output.WorldDir);
         Assert.Equal(new Vector2(10.5f, 0f), output.ActiveWaypoint);
         Assert.Equal(1, follower.ActiveWaypointIndex);
+    }
+
+    [Fact]
+    public void Tick_WhereAPartialRouteEndsRightBelowTheGoal_HasNoDirection()
+    {
+        var planner = new FakePlanner();
+        planner.Enqueue(new NavPath(NavPathStatus.Partial, [new NavWaypoint(new Vector2(10f, 0f), 0)]));
+        var follower = new PathFollower(planner, config: null, space: TwoFloors());
+
+        PathFollowOutput output = follower.Tick(new Vector3(10f, 0.5f, 0f), new Vector3(10f, 4f, 0f), AgentRadius, 0.016f);
+
+        Assert.Equal((PathFollowState.Following, Vector2.Zero), (output.State, output.WorldDir));
     }
 
     [Fact]

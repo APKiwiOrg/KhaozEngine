@@ -456,6 +456,53 @@ TEST_SUITE("nav_world_handles") {
         }
     }
 
+    TEST_CASE("a stopped path to chosen cells starts over when their block is there in another version") {
+        // The path stops in the third square before it has read its goal in the first one.
+        level_map map(1100, 5);
+        map.fill(0, 0.0F);
+        const nav_test::loaded_world loaded(map);
+        const khaoz_nav_cell chosen{0, 30, 2, loaded.feet({0, 30, 2})};
+        for (const bool at_goal : {false, true}) {
+            auto edited = map;
+            for (int z = 0; z < 5; ++z)
+                for (int x = 0; x < 60; ++x)
+                    edited.at({0, at_goal ? x : 1099 - x, z}) = 0.25F;
+            const nav_test::loaded_world after(edited);
+            for (const bool cells : {false, true})
+                for (const bool closing : {false, true}) {
+                    CAPTURE(at_goal);
+                    CAPTURE(cells);
+                    CAPTURE(closing);
+                    const nav_test::world_token world(loaded.pieces);
+                    stream_question path(world.value(), loaded);
+                    path.input.question.start = loaded.feet({0, 600, 2});
+                    path.input.question.goal.anchor = chosen.feet;
+                    if (cells) {
+                        path.input.question.goal.kind = KHAOZ_NAV_GOAL_CELLS;
+                        path.input.question.goal.cell_count = 1;
+                        path.input.cells = &chosen;
+                        path.input.cell_count = 1;
+                    }
+                    path.input.question.work_limit = 4;
+                    REQUIRE(path.ask().answer.state == KHAOZ_NAV_STATE_WORK_LIMIT);
+                    std::array<khaoz_worldstore_token, 5> blocks{};
+                    for (int square = 0; square < 5; ++square)
+                        blocks[static_cast<std::size_t>(square)] =
+                            world_input(after.pieces).blocks(after.pieces, {square, 0}, 0xffff);
+                    khaoz_nav_refusal refusal{};
+                    REQUIRE(khaoz_nav_world_change(world.value(), blocks.data(), 5, nullptr, 0, &refusal) == KHAOZ_OK);
+                    REQUIRE(refusal.present == 0);
+                    for (const auto token : blocks)
+                        REQUIRE(khaoz_nav_blocks_release(token) == KHAOZ_OK);
+                    path.input.question.resume = 1;
+                    path.input.question.work_limit = 0;
+                    path.input.close_missing = static_cast<uint8_t>(closing);
+                    const auto found = path.ask().answer;
+                    CHECK(found.state == (cells && at_goal ? KHAOZ_NAV_STATE_CHANGED : KHAOZ_NAV_STATE_READY));
+                }
+        }
+    }
+
     TEST_CASE("a stopped path can close missing blocks and has a separate block limit") {
         const nav_test::loaded_world loaded(strip());
         const world_input input(loaded.pieces);
@@ -540,6 +587,9 @@ TEST_SUITE("nav_world_handles") {
         REQUIRE(route != 0);
         const std::array dropping{khaoz_nav_block_place{0, 0}, khaoz_nav_block_place{1, 0}};
         REQUIRE(khaoz_nav_drop_hold(route, dropping.data(), 2, &drop) == KHAOZ_OK);
+        khaoz_worldstore_token late = 1;
+        const khaoz_nav_block_place beside{1, 1};
+        CHECK(khaoz_nav_drop_hold(route, &beside, 1, &late) == KHAOZ_ERROR_INVALID_ARGUMENT);
 
         stream_question searching(world, loaded);
         searching.input.question.work_limit = 4;
@@ -555,6 +605,10 @@ TEST_SUITE("nav_world_handles") {
         uint8_t newest = 1;
         REQUIRE(khaoz_nav_route_step(route, &newest) == KHAOZ_OK);
         CHECK(newest == 0);
+        // A route that has let go has no blocks for a drop, which is no wrong call.
+        late = 1;
+        CHECK(khaoz_nav_drop_hold(route, dropping.data(), 2, &late) == KHAOZ_OK);
+        CHECK(late == 0);
         CHECK(change() == KHAOZ_NAV_PIECE_REASON_OLD_BLOCKS);
         CHECK(khaoz_nav_drop_release(drop) == KHAOZ_OK);
         CHECK(change() == KHAOZ_NAV_PIECE_REASON_NONE);
@@ -629,15 +683,17 @@ TEST_SUITE("nav_world_handles") {
             bool passes_closed;
         };
         // A passage of one column along the border and one of two, a wide body that also touches it from the second
-        // row, a way beside two blocks, a drop whose landing alone lies beside one, and a start from which the first
-        // line passes nearer to a corner than either of its ends lies.
+        // row, a way beside two blocks, a drop whose landing alone lies beside one, a start from which the first line
+        // passes nearer to a corner than either of its ends lies, and a passage in the second column, from where a body
+        // touches nothing beyond the border but its height at rest there still depends on it.
         const std::array cases{
             rim_case{0.2, {{0, 63, 6, 7}}, {58, 3}, {58, 9}, 0.0F, 0b0010, 1, false},
             rim_case{0.2, {{0, 62, 6, 7}}, {58, 3}, {58, 9}, 0.0F, 0b0010, 0, true},
             rim_case{0.38, {{66, 67, 0, 62}, {66, 67, 63, 90}}, {59, 60}, {72, 60}, 0.0F, 0b10'0000, 1, false},
             rim_case{0.2, {{0, 63, 58, 71}}, {60, 56}, {60, 73}, 0.0F, 0b10'0010, 2, false},
             rim_case{0.2, {}, {58, 30}, {58, 40}, 0.0F, 0b0010, 1, false},
-            rim_case{0.35705, {{0, 1, 0, 1}}, {62, 62}, {70, 62}, 0.1225F, 0b10'0000, 1, true}};
+            rim_case{0.35705, {{0, 1, 0, 1}}, {62, 62}, {70, 62}, 0.1225F, 0b10'0000, 1, true},
+            rim_case{0.3, {{0, 62, 6, 7}, {63, 64, 6, 7}}, {58, 3}, {58, 9}, 0.0F, 0b0010, 1, true}};
         for (std::size_t i = 0; i < cases.size(); ++i) {
             const auto& [radius, walls, start, goal, shift, absent, stops, passes_closed] = cases.at(i);
             CAPTURE(i);

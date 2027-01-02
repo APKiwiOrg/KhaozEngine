@@ -39,6 +39,7 @@ enum class question : std::uint8_t {
     owner,
     patch,
     patches_of,
+    patches_in,
     surface,
     record,
     pose,
@@ -56,7 +57,7 @@ enum class question : std::uint8_t {
     plant_seat,
     plant_rules
 };
-constexpr std::size_t question_kinds = 20;
+constexpr std::size_t question_kinds = 21;
 constexpr std::string_view lost_file = "pieces/s_7_7.things.jsonl";
 
 /// The two ends of a source that a question does not see coming: a damaged file and no memory.
@@ -166,6 +167,11 @@ class scene_that_ends final : public scene_on_ground {
     std::vector<patch_key_view> patches_of(std::string_view surface) const override {
         ask(question::patches_of);
         return scene_on_ground::patches_of(surface);
+    }
+    std::vector<patch_key_view> patches_in(std::string_view surface,
+                                           std::span<const surface_slot_rect> slots) const override {
+        ask(question::patches_in);
+        return scene_on_ground::patches_in(surface, slots);
     }
     const map_surface* surface(std::string_view id) const override {
         ask(question::surface);

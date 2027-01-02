@@ -31,7 +31,7 @@ internal sealed record RoutePublicationFixture(string Name, IIncrementalRegionPa
         var flat = Flat(24, 3, 0f);
         NavGrid upper = NavGrid.FromSurfaces(24, 3, 1f, 0f, 0f,
             static (_, _) => new NavSurfaceSample(true, 4f, float.PositiveInfinity), 0.5f, 1f);
-        var multiple = new NavSpace([flat.Space.Layers[0], .. Enumerable.Repeat(upper, layers - 1)]);
+        var multiple = new NavSpace([flat.Graph.Space.Layers[0], .. Enumerable.Repeat(upper, layers - 1)]);
         var graph = new NavTraversalGraph(multiple, flat.Graph.AgentRadius, flat.Graph.AgentHeight,
             Enumerable.Repeat(flat.Graph.Layers[0], layers).ToArray(), []);
         var layered = new GroundNavigation(graph, MoveTuning.Default with { CapsuleRadius = 0f }, flat.Footprint);

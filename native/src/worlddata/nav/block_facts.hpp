@@ -1,5 +1,6 @@
 #pragma once
 
+#include "descent_facts.hpp"
 #include "khaoz/khaoz_nav.h"
 #include "worlddata/common/sha256.hpp"
 
@@ -79,6 +80,9 @@ struct link_facts {
     uint8_t kind;
     uint8_t rank;
     bool terrain;
+
+    /// Whether the file has a record of it.
+    [[nodiscard]] bool descends() const noexcept { return kind == KHAOZ_NAV_LINK_DROP && terrain; }
 };
 
 /// What one view refuses, beside what the view of every question with exclusions refuses already.
@@ -98,6 +102,7 @@ struct body_facts {
     std::vector<float> resting;
     std::vector<link_facts> links;
     std::vector<refusal_facts> refusals;
+    descent_facts descents;
 };
 
 struct block_facts {
@@ -115,6 +120,13 @@ struct body_identity {
     khaoz_nav_body numbers;
     std::array<uint8_t, 32> source; ///< The caller's digest of everything that shaped the body's facts.
 };
+
+/// Whether a drop can be tried out with these numbers.
+[[nodiscard]] inline bool valid_trial(const khaoz_nav_drop_trial& trial) noexcept {
+    const auto counts = [](uint32_t count) { return count > 0 && count < 0x80000000U; };
+    return trial.slice_seconds > 0.0F && trial.slice_seconds < 0x1p31F && counts(trial.slices) &&
+           counts(trial.live_faces);
+}
 
 /// Where a path world ends. No footprint may pass it.
 struct world_edge {
@@ -138,6 +150,8 @@ struct square_facts {
     column_frame frame{};
     uint32_t rules{};
     std::vector<body_identity> bodies;
+    std::vector<khaoz_nav_drop_trial> trials; ///< One for each body, as the names are.
+    std::vector<descent_names> names;
     std::array<digest256, square_blocks> digests{};
     /// Blocks of other squares, by Z and X. A block without anything has a zero digest.
     std::vector<relied_block> relied;

@@ -348,22 +348,15 @@ because the serve is clever: the tile serve writes the viewer's WHOLE interest s
 [#680](https://github.com/APKiwiOrg/KhaozEngine/issues/680)). Actors make those two issues matter sooner. They do
 not make them worse per entity.
 
-**On the CPU, and this is the real cap driver.** `TilePathfinder.FindPath` allocates its scratch per call:
-`int[side*side]` plus `byte[side*side]` plus a queue plus the result list (`TilePathfinder.cs:61-66`), where
-`side = 2*maxRadius+1`. At the default radius of 64 that is 129 squared, about 83 KB of Gen0 per call
-([#669](https://github.com/APKiwiOrg/KhaozEngine/issues/669)). `TileReach.TryNearest` runs one of those PER
-CANDIDATE, up to eight (`TileReach.cs:112-115`, `:140-154`). An actor that re-paths every tick at the player's
-radius would churn most of a megabyte per second on its own.
-Shipped in 19.0.0 as ONE `TilePathfinder.FindPathToAny` per call, so the per-candidate multiplier is gone.
+**Path search cost.** The native search can visit a square of `(2 * maxRadius + 1)^2` cells around the start.
+The server reuses search buffers for each cell and actor traversal profile. `TileReach.TryNearest` searches all
+candidate anchors in one native call, so the window is searched once per reach request.
 
-Two knobs answer it, both in the design rather than in a later optimisation:
+Two rules bound the work:
 
-1. **Actors get their own `TileMoveSimulator` instance with actor-tuned `TileMoveOptions`.** The simulator is
-   stateless and shared by every entity that uses it (`TileMoveSimulator.cs:38-40`), so a second instance is free.
-   An actor's `MaxPathRadius` is sized to its leash rather than to a player's click: at radius 12 the scratch is
-   25 squared, about 3 KB, a 26-fold saving. `TileMovementSystem` holds both simulators and picks on
-   `world.Has<TileActor>(e)`, which keeps one pass and one place the `Ghost`/`Migrating` skip lives. The same
-   second instance is where a larger `AgentSize` would eventually go (section 12).
+1. **Actors use their own `TileMoveOptions`.** A radius sized to the actor's leash bounds both the search and
+   its retained workspace. `TileMovementSystem` selects the simulator for the actor's traversal profile in the
+   same pass that moves players.
 2. **The follow re-paths only when the target's committed tile CHANGED.** A stationary target costs zero
    pathfinding per tick. Section 6.2 has the rule.
 

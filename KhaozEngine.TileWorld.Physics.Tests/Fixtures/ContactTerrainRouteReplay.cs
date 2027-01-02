@@ -17,7 +17,7 @@ internal static class ContactTerrainRouteReplay
         {
             using var sharp = new ContactNavigationProof(capture, context, binding, navigation.Footprint,
                 maxDropMetres: navigation.MaxDropMetres);
-            return sharp.TryDrop(navigation.Space, link);
+            return sharp.TryDrop(navigation.Graph.Space, link);
         }
         var evidence = originalEvidence ?? navigation.Terrain.Evidence;
         var sources = originalEvidence is null ? navigation.Terrain.Sources : new ContactTerrainProfileEvidence(evidence, navigation);
@@ -30,6 +30,6 @@ internal static class ContactTerrainRouteReplay
         }
         using var terrain = new ContactTerrainDropProof(capture.Options, binding, frame, Acquire, navigation.Footprint,
             navigation.MaxDropMetres, true, evidence, sources, navigation.Terrain.SlopeCos, context.MovementRegistration);
-        return terrain.TryEdge(navigation.Space, link);
+        return terrain.TryEdge(navigation.Graph.Space, link);
     }
 }

@@ -56,8 +56,8 @@ order to put north at the top.
   Palette lookup uses that selected material id after resolving the overlay. An unknown underlay stays
   void even if the palette contains its id.
 - Surface height is the mean of the four corner heights on `surfacePlane`, in metres.
-- Water tiles are identified by `TileWaterBodies.IsWater`. Their water height is the covering body's
-  `TileWaterBody.SurfaceY`, already in world metres. Dry tiles have NaN water height. Water-coloured
+- The native sampler uses the same water rule as `TileWaterBodies`. Water height is the covering body's
+  surface in world metres. Dry tiles have NaN water height. Water-coloured
   overlays do not create a body. Bodies keep the TileWorld region-clipped surface rule.
 
 Parsed colours are cached per material id in C#. Native water bodies are collected lazily per region

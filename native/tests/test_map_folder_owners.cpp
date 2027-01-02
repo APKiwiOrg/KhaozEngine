@@ -186,11 +186,13 @@ TEST_CASE("a window of a map folder takes the same buildings and objects as one 
                      << counts.otherwise[box_cause::lone_group] << " by a lone group, "
                      << counts.otherwise[box_cause::floor_without_cells] << " by a floor without cells, "
                      << counts.by_place << " with a patch more because of a moved floor, " << counts.for_lines
-                     << " patches that only format 9 reads for the line of a wall, and " << counts.held_text());
+                     << " patches that only format 9 reads for the line of a wall, " << counts.read_along
+                     << " that another search of the folder reads, and " << counts.held_text());
     }
     all.require_every_kind();
     CHECK(all.unseen_walls == 0);
     CHECK(all.passed_walls == 0);
+    CHECK(all.read_along == 0);
     CHECK(all.otherwise[box_cause::hanging_light] > 0);
     CHECK(all.otherwise[box_cause::far_points] > 0);
     CHECK(all.otherwise[box_cause::no_box] > 0);

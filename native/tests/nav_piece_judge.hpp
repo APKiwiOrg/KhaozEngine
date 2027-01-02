@@ -1,5 +1,6 @@
 #pragma once
 
+#include "nav_slope_records.hpp"
 #include "nav_test_fixture.hpp"
 #include "worlddata/nav/block.hpp"
 #include "worlddata/nav/map_cut.hpp"
@@ -24,6 +25,8 @@ struct whole_map {
     nav::direction first{};
     /// The end of the path world, or of the capture when the maps are whole.
     std::optional<nav::world_edge> edge{};
+    /// The records of each body's drops down a slope. Without any the cut makes them up, the second body with drift.
+    mutable std::vector<std::shared_ptr<const slope_records>> slopes{};
 
     [[nodiscard]] nav::map_cut cut() const;
     [[nodiscard]] nav::ground_columns capture() const;

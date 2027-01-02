@@ -73,6 +73,9 @@ class scene_source {
     [[nodiscard]] virtual const scene_owner* owner(std::string_view id) const = 0;
     [[nodiscard]] virtual std::optional<scene_patch> patch(std::string_view id) const = 0;
     [[nodiscard]] virtual std::vector<patch_key_view> patches_of(std::string_view surface) const = 0;
+    /// The patches of a floor whose slots lie in one of these and that the source can read, in the order of their keys.
+    [[nodiscard]] virtual std::vector<patch_key_view> patches_in(std::string_view surface,
+                                                                 std::span<const surface_slot_rect> slots) const = 0;
     /// Null for a floor that is not the map's own.
     [[nodiscard]] virtual const map_surface* surface(std::string_view id) const = 0;
     /// The patch in which a record stands.

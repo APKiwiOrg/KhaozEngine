@@ -21,11 +21,13 @@ struct scene_owner_lists {
     std::span<const prefab_storey> storeys;
     std::span<const water_medium> water_media;
     std::span<const water_body> water_bodies;
+    /// Tells which floors are ground of the map. Null for a part of a map, which knows only its own.
+    const map_lease* ground = nullptr;
     /// No object has a higher number.
     std::int64_t high_water = 0;
 };
 
-[[nodiscard]] scene_owner_lists owner_lists_of(const map_root& root);
+[[nodiscard]] scene_owner_lists owner_lists_of(const map_lease& lease);
 
 class scene_owner_capture {
   public:
@@ -72,6 +74,7 @@ class scene_owner_capture {
     void add_light(const owned_light& light);
     /// Gives each light that it cannot place to the work.
     template <typename Missing> void patch_lights(const Missing& missing);
+    void place_footprints();
     [[nodiscard]] prefab_placement own_placement(prefab_placement value);
 
     std::shared_ptr<const map_root> root_;
@@ -90,6 +93,9 @@ class scene_owner_capture {
     std::map<std::string_view, std::vector<const standalone_transform*>, ordinal_less> poses_by_owner_;
     std::map<std::string_view, std::vector<const prefab_attachment_transfer*>, ordinal_less> attachments_;
     std::vector<owned_light> lights_;
+    std::vector<scene_owner*> with_footprints_;
+    // Floors of buildings whose cells differ from the usual ones.
+    std::map<std::string_view, ground_frame, ordinal_less> frames_;
     scene_roof_names roof_names_;
     std::set<std::string_view, ordinal_less> placements_;
     std::set<std::int64_t> numeric_;

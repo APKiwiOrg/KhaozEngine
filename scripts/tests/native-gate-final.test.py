@@ -38,6 +38,10 @@ class Final(GateCase):
             self.assertRegex("\n".join(self.first.summary["left to Product CI"]), line)
             self.assertRegex(self.first.output, line)
 
+    def test_lints_without_the_header_that_a_working_run_takes(self):
+        logs = [(self.fixture.root / step["log"]).read_text() for name, step in self.first.steps.items() if name.startswith("tidy ")]
+        self.assertEqual([True] * len(MAC_SOURCES | RENDERED), ["--without-header" in log for log in logs])
+
     def test_takes_no_receipt_of_a_working_run(self):
         self.assertLessEqual({"whitespace", "format"}, self.working.states("passed"), self.working.output)
         self.assertFalse(self.first.states("unchanged"), self.first.output)

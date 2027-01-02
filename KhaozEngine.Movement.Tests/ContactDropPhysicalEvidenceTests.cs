@@ -53,12 +53,13 @@ public class ContactDropPhysicalEvidenceTests(ITestOutputHelper output)
         navigation.PrepareTerrainDescents();
         Assert.Equal(terrainLinks.Length, source.Terrain.CertificateCountForTests);
 
-        var link = terrainLinks.Single(link => ContactDropProof.Feet(source.Space.Layers[link.FromLayer], link.FromX, link.FromZ) == fixture.From &&
-            ContactDropProof.Feet(source.Space.Layers[link.ToLayer], link.ToX, link.ToZ) == fixture.To);
+        var link = terrainLinks.Single(link => ContactDropProof.Feet(source.Graph.Space.Layers[link.FromLayer], link.FromX, link.FromZ) == fixture.From &&
+            ContactDropProof.Feet(source.Graph.Space.Layers[link.ToLayer], link.ToX, link.ToZ) == fixture.To);
         var traversal = new NavDropTraversal(link, fixture.From, fixture.To);
         var body = new MoveState { Position = fixture.From + Vector3.UnitY * tuning.CapsuleHalfHeight, Grounded = true, SpeedScale = 1 };
         Assert.Equal(RangeMoveStatus.Dropping, ContactDropPreview.Prove(navigation, traversal, body, tuning, false,
             1f / 30, fixture.Context, new()));
+        CutGroundMap.ExpectPieces(navigation);
         var move = new MoveToRange(navigation);
         var target = ReachTarget.Point(fixture.To + Vector3.UnitY * tuning.CapsuleHalfHeight);
         bool dropped = false, fringe = false;
@@ -95,12 +96,14 @@ public class ContactDropPhysicalEvidenceTests(ITestOutputHelper output)
         var navigation = source.ExcludingAreas(1);
         var control = source.ExcludingAreas(2).Planner.FindPath(fixture.From, fixture.To, tuning.CapsuleRadius, PathQueryBudget.Default);
         Assert.Equal(NavPathStatus.Complete, control.Status);
-        var link = source.Graph.Links.Single(link => ContactDropProof.Feet(source.Space.Layers[link.FromLayer], link.FromX, link.FromZ) == fixture.From &&
-            ContactDropProof.Feet(source.Space.Layers[link.ToLayer], link.ToX, link.ToZ) == fixture.To);
+        var link = source.Graph.Links.Single(link => ContactDropProof.Feet(source.Graph.Space.Layers[link.FromLayer], link.FromX, link.FromZ) == fixture.From &&
+            ContactDropProof.Feet(source.Graph.Space.Layers[link.ToLayer], link.ToX, link.ToZ) == fixture.To);
         var traversal = new NavDropTraversal(link, fixture.From, fixture.To);
         var body = new MoveState { Position = fixture.From + Vector3.UnitY * tuning.CapsuleHalfHeight, Grounded = true, SpeedScale = 1 };
         Assert.Equal(RangeMoveStatus.Dropping, ContactDropPreview.Prove(source, traversal, body, tuning, false, 1f / 30, fixture.Context, new()));
         Assert.Equal(RangeMoveStatus.Blocked, ContactDropPreview.Prove(navigation, traversal, body, tuning, false, 1f / 30, fixture.Context, new()));
+        CutGroundMap.ExpectPieces(source);
+        CutGroundMap.ExpectPieces(navigation);
         var path = navigation.Planner.FindPath(fixture.From, fixture.To, tuning.CapsuleRadius, PathQueryBudget.Default);
         Assert.Equal(NavPathStatus.Unreachable, path.Status);
         var move = new MoveToRange(navigation);
@@ -122,9 +125,9 @@ public class ContactDropPhysicalEvidenceTests(ITestOutputHelper output)
             new GroundProfileOptions { MaxDropMetres = 6 });
         Assert.True(nav.Footprint.Accepts(fixture.From));
         Assert.True(nav.Footprint.Accepts(fixture.To));
-        Assert.Empty(ContactDropCandidates.Generate(nav.Space.Layers, nav.Graph.Layers, ContactTerrainFixture.Tuning, 6));
-        var corridor = new NavDropFootprint(nav.Footprint, ContactTerrainFixture.Tuning, fixture.From, fixture.To, 6);
-        Assert.False(corridor.Certify());
+        Assert.Empty(ContactDropCandidates.Generate(nav.Graph.Space.Layers, nav.Graph.Layers, ContactTerrainFixture.Tuning, 6));
+        var corridor = new NavDropFootprint(ContactTerrainFixture.Tuning, fixture.From, fixture.To, 6);
+        Assert.False(corridor.Certify(nav.Footprint));
         Assert.DoesNotContain(nav.Graph.Links, link => link.Kind == KhaozEngine.Navigation.NavLinkKind.Drop);
     }
 

@@ -6,9 +6,6 @@
 #include <cmath>
 
 namespace khaoz::worlddata::nav {
-namespace {
-constexpr double infinity = std::numeric_limits<double>::infinity();
-}
 
 template <class Ground>
 endpoint_request<Ground>::endpoint_request(const Ground& ground, khaoz_nav_vector feet) noexcept
@@ -24,8 +21,7 @@ template <class Ground> uint32_t endpoint_request<Ground>::step(uint32_t columns
 }
 
 template <class Ground> uint32_t endpoint_request<Ground>::step_level() noexcept {
-    const auto [cell, resting] = ground_->on_level(feet_, level_);
-    const auto levels = ground_->level_count(feet_);
+    const auto [cell, resting, levels] = ground_->on_level(feet_, level_);
     if (ground_->waits())
         return 0;
     const double distance = std::abs(static_cast<double>(feet_.y) - resting);
@@ -91,10 +87,11 @@ template <class Ground> uint32_t segment_request<Ground>::step_endpoint(uint32_t
         finish(false);
     } else if (stage_ == stage::from) {
         cell_ = *result;
-        endpoint_ = endpoint_request<Ground>(*ground_, segment_.to);
+        endpoint_.restart(segment_.to);
         stage_ = stage::to;
     } else {
         to_ = *result;
+        sweep_.begin_where(endpoint_.footprint());
         stage_ = stage::sweep;
     }
     return taken;
@@ -119,7 +116,7 @@ template <class Ground> void segment_request<Ground>::step_crossing() noexcept {
         finish(ground_->stair(cell_, to_));
         return;
     }
-    const direction step{x_.next <= z_.next ? x_.direction : 0, z_.next <= x_.next ? z_.direction : 0};
+    const direction step{x_.step(z_), z_.step(x_)};
     const auto next = step.x == 0 && step.z == 0 ? std::nullopt : ground_->walked(cell_, step);
     if (ground_->waits())
         return;
@@ -134,20 +131,6 @@ template <class Ground> void segment_request<Ground>::step_crossing() noexcept {
     cell_ = *next;
     if (cell_.x == to_.x && cell_.z == to_.z)
         finish(cell_ == to_);
-}
-
-template <class Ground>
-void segment_request<Ground>::axis::start(int cell, int target, float from, float to, grid_axis grid) noexcept {
-    const double delta = static_cast<double>(to) - from;
-    direction = delta > 0.0 ? 1 : delta < 0.0 ? -1 : 0;
-    stride = direction == 0 ? infinity : grid.size / std::abs(delta);
-    next = cell == target || direction == 0
-               ? infinity
-               : (grid.origin + (cell + (direction > 0 ? 1.0 : 0.0)) * grid.size - from) / delta;
-}
-
-template <class Ground> void segment_request<Ground>::axis::crossed(int cell, int target) noexcept {
-    next = cell == target ? infinity : next + stride;
 }
 
 template <class Ground> void segment_request<Ground>::finish(bool accepted) noexcept {

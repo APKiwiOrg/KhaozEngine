@@ -529,6 +529,31 @@ TEST_CASE("the tables that say what touches a patch charge what they take") {
         CHECK(watch.uncharged() <= small_change);
     }
     {
+        // A floor of small cells has more patches in one square than small change holds. Everything is read before.
+        const map_copy fine("river");
+        std::vector<std::string> rows{
+            "settings\t" + changed(canonical_line(fine.read("map.json")),
+                                   {R"("id":"floor","frame":{"cellUnitMetres":{"numerator":1,"denominator":1})",
+                                    R"("id":"floor","frame":{"cellUnitMetres":{"numerator":1,"denominator":64})"})};
+        constexpr std::int32_t columns = 40, lines_of_patches = 33;
+        for (std::int32_t z = -lines_of_patches; z < 0; ++z)
+            for (std::int32_t x = 0; x < columns; ++x)
+                rows.push_back("patch\t0\t0\t" + patch_text(patch_key("floor", x, z), {28, 1}, {}));
+        write_with_pages(fine, std::vector<std::string_view>(rows.begin(), rows.end()));
+        folder_scene_loads fine_loads(fine.place(), models_of("river"), 1ULL << 40U);
+        bool read = false;
+        REQUIRE(fine_loads.settled([&](folder_scene_rows& rows_read) -> row_answer<const square_ground*> {
+            if (!std::exchange(read, true))
+                return not_loaded{.squares = {{0, 0}}, .reach = {{0, 0}}};
+            return rows_read.ground({0, 0});
+        }) != nullptr);
+        const std::array<surface_slot_rect, 1> slots{{{0, -lines_of_patches, columns, 0}}};
+        const charge_watch watch(fine_loads.budget());
+        CHECK(fine_loads.settled([&](folder_scene_rows& all) { return all.patches_in("floor", slots); }).size() ==
+              columns * lines_of_patches);
+        CHECK(watch.uncharged() <= small_change);
+    }
+    {
         // The patches of a window that asks for a room are looked up together. Everything is read before.
         const map_trace::scratch_folder place;
         const dense_world world(place.path, {12, 12, 0});
@@ -756,6 +781,70 @@ TEST_CASE("the buildings and objects of a window charge what they take") {
         }
         CHECK(refused == (halves == 6 ? std::nullopt : std::optional(scene_status::capacity_exceeded)));
     }
+}
+
+TEST_CASE("the rooms of a building that end at ground of the map charge what they take") {
+    // Both maps have the same rooms with the same cells. Only those of the first one end under a ceiling of the map,
+    // and so only they stay in a list.
+    std::string cells("[");
+    for (std::int64_t cell = 0; cell < slot_cells_per_side * slot_cells_per_side; ++cell)
+        cells.append(cell == 0 ? "" : ",").append(std::to_string(cell));
+    cells.append("]");
+    const auto stored = map_of_window({"fixtures/map/scene-windows-slots.tsv", "StairsOnACeilingOfABuilding"});
+    const auto instances = canonical_items(value_of(value_of(stored, "prefabs"), "instances"));
+    const auto cellar =
+        std::ranges::find(instances, R"("near-building")", [](auto row) { return value_of(row, "id"); });
+    REQUIRE(cellar != instances.end());
+    constexpr std::array<text_change, 4> open_rooms{
+        {{R"("lower":{"kind":0,"surfaceId":"cellar-floor",)", R"("lower":{"kind":3,"surfaceId":null,)"},
+         {R"("upper":{"kind":1,"surfaceId":"vault",)", R"("upper":{"kind":3,"surfaceId":null,)"},
+         {R"({"path":"/value/lower/surfaceId","target":{"scope":"Local","kind":"Surface","id":"cellar-floor"}},)", ""},
+         {R"(,{"path":"/value/upper/surfaceId","target":{"scope":"World","kind":"Surface","id":"vault"}})", ""}}};
+    const auto with_rooms = [&](bool under_the_map) {
+        auto building = std::string(*cellar);
+        for (const bool of_bindings : {true, false}) {
+            const auto items = canonical_items(of_bindings ? value_of(value_of(*cellar, "bindings"), "entries")
+                                                           : value_of(*cellar, "overrides"));
+            const auto room = std::ranges::find_if(items, [](std::string_view item) {
+                return value_of(value_of(item, "child"), "key") == R"("cellar-cells")";
+            });
+            REQUIRE(room != items.end());
+            auto one = std::string(*room);
+            if (!of_bindings) {
+                one = changed(std::move(one), {"[0]", cells});
+                if (!under_the_map)
+                    for (const auto& change : open_rooms)
+                        one = changed(std::move(one), change);
+            }
+            std::string many;
+            for (int n = 1'000; n < 1'040; ++n)
+                many.append(n == 1'000 ? "" : ",")
+                    .append(changed_everywhere(one, {"cellar-cells", "cellar-cells-" + std::to_string(n)}));
+            building = changed(std::move(building), {*room, many});
+        }
+        return with_floor_digests(changed(stored, {*cellar, building}));
+    };
+    struct taken {
+        std::ptrdiff_t live;
+        std::ptrdiff_t charged;
+        std::size_t rooms;
+    };
+    const auto models = models_of("yard");
+    const auto ask = [&](bool under_the_map) {
+        const map_trace::scratch_folder place;
+        const auto folder = both_formats::converted(with_rooms(under_the_map), place.path, models);
+        const auto before = counted::live_bytes();
+        folder_scene_loads loads(folder, models, 1ULL << 40U);
+        const auto* owner =
+            loads.settled([&](folder_scene_rows&) { return loads.owners().owner("Prefab:near-building"); });
+        REQUIRE(owner != nullptr);
+        return taken{counted::live_bytes() - before, static_cast<std::ptrdiff_t>(loads.budget().used()),
+                     owner->footprints.size()};
+    };
+    const auto ended = ask(true), open = ask(false);
+    REQUIRE(ended.rooms == 40);
+    REQUIRE(open.rooms == 0);
+    CHECK(ended.live - open.live <= ended.charged - open.charged + small_change);
 }
 
 TEST_CASE("the plants of a window charge what they take") {

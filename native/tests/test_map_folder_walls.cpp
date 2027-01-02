@@ -3,7 +3,6 @@
 #include "map_loose_pieces.hpp"
 #include "map_open_folder.hpp"
 #include "map_prefab_inventory_trace.hpp"
-#include "map_session_folder.hpp"
 #include "map_test_folder.hpp"
 #include "map_window_comparison.hpp"
 
@@ -71,29 +70,16 @@ std::string with_wall_on_third_floor(std::string map) {
     return changed(std::move(map), {R"(],"supportRecipe")", pose + R"(],"supportRecipe")"});
 }
 
-/// The map in front of a window that a test of format 9 stores.
-std::string map_of_window(const std::vector<std::string>& lines, std::string_view label) {
-    std::string stored;
-    for (const auto& line : lines) {
-        if (line.starts_with("M\t"))
-            stored = line;
-        else if (line.starts_with("W\t") && map_prefab_inventory_trace::columns<51>(line, '\t')[2] == label)
-            return canonical_line(map_prefab_inventory_trace::columns<3>(stored, '\t')[2]);
-    }
-    FAIL("no window " << label);
-    return {};
-}
-
 } // namespace
 
 TEST_SUITE_BEGIN("map_folder_walls");
 
 TEST_CASE("a window over a row of houses on moved floors reads no more of a longer row") {
     // The houses stand 8 m apart, and each shares a wall with the next one.
-    const auto lines = map_session::lines_of("fixtures/map/scene-windows-rows.tsv");
     const auto squares_read = [&](std::string_view label, int house) {
         const map_trace::scratch_folder place;
-        const both_formats map(map_of_window(lines, label), place.path, models_of("shore"));
+        const both_formats map(map_of_window({"fixtures/map/scene-windows-rows.tsv", label}), place.path,
+                               models_of("shore"));
         const auto source = map.ten();
         const auto x = 512.0 + 8 * house;
         auto scope = scope_of({x + 0.5, -1.5, x + 1.5, -0.5}, scene_channels::all);

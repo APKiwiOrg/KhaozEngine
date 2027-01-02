@@ -16,7 +16,8 @@ public enum BorderCase
     RowFarBefore, RowJustBefore, TurnedFarBefore, TurnedJustBefore, TurnedAndScaled, TurnedAcross, ScaledBeside,
     FloorFarBefore, FloorJustBefore, FloorFarOut, FineFloorFarOut, TurnedFloorFarOut,
     Cave, CaveByItsFloors, CaveFarOut, CaveFarOutByItsFloors,
-    RingOfTheNextPatch, SeatBesideTheWindow, StripUnderATree, TwoPaintedBuildings,
+    RingOfTheNextPatch, SeatBesideTheWindow, StripUnderATree, TwoPaintedBuildings, PaintedBuildingByTheDoor,
+    DistantWindow, LessDistantWindow, TurnedBuildingBeside,
 }
 
 /// <summary>Windows that end beside a patch. The search of a window looks one cell further than the window, so it finds some of these patches.</summary>
@@ -27,7 +28,7 @@ internal static class MapScenesBorders
 
     internal static (string Map, MapDocument Document, MapAssetClosure Assets, MapSceneScope Window) Build(BorderCase border)
     {
-        var (document, assets, _) = MapScenesBuilder.Build(border == BorderCase.TwoPaintedBuildings ? "yard" : "shore");
+        var (document, assets, _) = MapScenesBuilder.Build(OverTheYard(border) ? "yard" : "shore");
         MapSceneScope window = border switch
         {
             BorderCase.WallFarBefore => Walled(document, 1, -1.5f, 1278.5f, -.25f),
@@ -54,10 +55,54 @@ internal static class MapScenesBorders
             BorderCase.RingOfTheNextPatch => MovedRing(document),
             BorderCase.SeatBesideTheWindow => Seat(document),
             BorderCase.StripUnderATree => Strip(document),
-            _ => Paints(document),
+            BorderCase.TwoPaintedBuildings => Paints(document),
+            BorderCase.PaintedBuildingByTheDoor => PaintedRow(document),
+            BorderCase.DistantWindow => Distantly(document, 58),
+            BorderCase.LessDistantWindow => Distantly(document, 52),
+            BorderCase.TurnedBuildingBeside => BesideTheTower(),
+            _ => throw new ArgumentOutOfRangeException(nameof(border), border, null),
         };
         MapScenesBuilder.Seal(document);
-        return (border == BorderCase.TwoPaintedBuildings ? "yard" : "shore", document, assets, window);
+        return (OverTheYard(border) ? "yard" : "shore", document, assets, window);
+    }
+
+    static bool OverTheYard(BorderCase border) => border is BorderCase.TwoPaintedBuildings or BorderCase.PaintedBuildingByTheDoor or BorderCase.TurnedBuildingBeside;
+
+    /// <summary>The western corner of the tower lies half of its cell beside the window.</summary>
+    static MapSceneScope BesideTheTower()
+    {
+        var (x, z) = MapScenesPorch.Real(0, 4);
+        return MapScenesWindow.Create(x - 4.6f, z - 2, x - .6f, z + 2);
+    }
+
+    /// <summary>A line of a window, far to the south of a turned floor that lies 23 metres beside the box of its turned window. At 2^58 a double steps 64 metres, and rounding puts the corner of that box on the floor.</summary>
+    static MapSceneScope Distantly(MapDocument document, int power)
+    {
+        WaterFixtures.Surface(document.Surfaces, Distant, MapSurfaceRole.Ceiling, WaterFixtures.Frame, 31, -33, 32, -32, (_, _) => 300);
+        document.NativeResourceTransforms = [Pose(MapPrefabChildKind.Surface, Distant, 0, Math.PI / 4, 1, -24)];
+        float end = MathF.ScaleB(1, power);
+        return MapScenesWindow.Create(-end, end, end, end) with { DrawBounds = new(-1, -64, -1, 1, 64, 1) };
+    }
+
+    /// <summary>A window over one painted building alone. The ground under the building goes on for 24 patches, and its first one names a space of the last. A window that asked that ground
+    /// for more than cells and heights would read on to there, which the limit does not allow.</summary>
+    static MapSceneScope PaintedRow(MapDocument document)
+    {
+        MapSurfaceSet set = document.Surfaces;
+        MapSurfacePatch first = set.Patches[new(Painted, 0, 0)];
+        foreach (int slot in System.Linq.Enumerable.Range(1, 24))
+        {
+            MapSurfacePatch next = first.Clone();
+            next.Key = new(Painted, slot, 0);
+            next.Records.Clear();
+            set.Patches.Add(next.Key, next);
+        }
+        var last = new MapPatchKey(Painted, 24, 0);
+        set.Patches[last].Records.Add(MapScenesFarPatch.Exterior("remote"));
+        first.Records.Add(MapScenesFarPatch.Exterior("named") with { Parent = new("remote", last) });
+        document.Bounds.MaxX = 6500;
+        MapSceneScope window = MapScenesWindow.Create(-2, -6, 4, -1);
+        return window with { Surfaces = window.Surfaces with { Limits = new(MaxCandidatePatches: 16) } };
     }
 
     /// <summary>A wall on a floor that the window reads for the space around the outdoor space.</summary>

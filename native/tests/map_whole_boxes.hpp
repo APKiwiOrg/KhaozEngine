@@ -51,16 +51,17 @@ class scene_with_whole_boxes final : public scene_on_ground {
                 everything.max_z = std::max(everything.max_z, row->bounds->max_z);
             }
         auto scope = scope_of(everything, static_cast<scene_channels>(47));
-        scope.surfaces.limits = {.candidate_patches = 4096,
+        scope.surfaces.limits = {.candidate_patches = 32'768,
                                  .inspected_faces = 1'048'576,
                                  .support_intersections = 4096,
-                                 .page_reads = 4096,
+                                 .page_reads = 32'768,
                                  .record_reads = 4096,
                                  .record_depth = 64,
                                  .refinement = std::nullopt};
         auto world = acquire_scene(*map.map, map.nine, scope, {{.selected_resources = 65'536}, 4096, 4'194'304});
         CAPTURE(static_cast<int>(world.status));
         CAPTURE((world.detail ? reason_text(*world.detail) : std::string()));
+        CAPTURE((world.capacity ? std::string(world.capacity->budget().view()) : std::string()));
         REQUIRE(world.scene);
         const auto source = world.scene->product().context().source();
         const auto& contents = map.nine->contents();

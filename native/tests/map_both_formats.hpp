@@ -143,6 +143,25 @@ class both_formats {
     }
 };
 
+struct stored_window {
+    std::string_view file;
+    std::string_view label;
+};
+
+/// The map in front of a window that a test of format 9 stores.
+inline std::string map_of_window(const stored_window& window) {
+    const auto table = read_bytes(std::string(window.file));
+    std::string_view stored;
+    for (const auto line : split(table, '\n')) {
+        if (line.starts_with("M\t"))
+            stored = line;
+        else if (line.starts_with("W\t") && map_prefab_inventory_trace::columns<51>(line, '\t')[2] == window.label)
+            return canonical_line(map_prefab_inventory_trace::columns<3>(stored, '\t')[2]);
+    }
+    FAIL("no window " << window.label);
+    return {};
+}
+
 struct ground_box {
     double min_x;
     double min_z;

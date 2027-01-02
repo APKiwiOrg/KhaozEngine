@@ -36,6 +36,25 @@ def refused_calls(workflows, name, granted=None, called=False):
 
 
 class WorkflowPermissionTests(unittest.TestCase):
+    def test_artifacts_and_caches_use_paths_without_parent_segments(self):
+        actions = WORKFLOWS.parent / "actions"
+        paths = [path for folder in (WORKFLOWS, actions) for path in folder.rglob("*.y*ml")]
+        uploads_and_caches = {"actions/upload-artifact", "actions/cache", "actions/cache/restore", "actions/cache/save"}
+        checked = {action: set() for action in uploads_and_caches}
+        for path in paths:
+            document = Document(path.name, path.read_text(encoding="utf-8")).read()
+            jobs = [*document.get("jobs", {}).values(), document.get("runs", {})]
+            for job in jobs:
+                for step in job.get("steps", []):
+                    action = step.get("uses", "").split("@", 1)[0]
+                    if action in checked:
+                        for pattern in step["with"]["path"].splitlines():
+                            checked[action].add(path)
+                            with self.subTest(workflow=path.name, action=action, pattern=pattern):
+                                self.assertNotIn("..", pattern.strip().lstrip("!").replace("\\", "/").split("/"))
+        for action in uploads_and_caches - {"actions/cache"}:
+            self.assertTrue(checked[action], action)
+
     def test_no_call_asks_for_more_than_its_caller_grants(self):
         workflows = {path.name: Document(path.name, path.read_text(encoding="utf-8")).read()
                      for path in WORKFLOWS.glob("*.yml")}

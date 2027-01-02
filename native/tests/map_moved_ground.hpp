@@ -274,6 +274,10 @@ class scene_on_ground : public scene_source {
     std::vector<patch_key_view> patches_of(std::string_view surface) const override {
         return scene_->patches_of(surface);
     }
+    std::vector<patch_key_view> patches_in(std::string_view surface,
+                                           std::span<const surface_slot_rect> slots) const override {
+        return scene_->patches_in(surface, slots);
+    }
     const map_surface* surface(std::string_view id) const override { return scene_->surface(id); }
     std::optional<patch_key_view> record(std::string_view id) const override { return scene_->record(id); }
     const standalone_transform* pose(scene_dependency_key key) const override { return scene_->pose(key); }

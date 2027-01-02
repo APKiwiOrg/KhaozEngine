@@ -9,7 +9,7 @@ public sealed partial class MoveToRange
         => new(planner, navigation, follow);
 
     private MoveToRange(IRegionPathPlanner planner, GroundNavigation navigation, PathFollowConfig? follow)
-        : this(planner, navigation.Space, navigation.AllowsSegment, follow, RouteApproachOptions.Default, navigation)
+        : this(planner, navigation.Map.Routes, navigation.AllowsSegment, follow, RouteApproachOptions.Default, navigation)
     {
     }
 

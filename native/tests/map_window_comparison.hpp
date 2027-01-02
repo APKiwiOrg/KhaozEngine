@@ -114,6 +114,9 @@ struct tally {
     std::size_t passed_walls = 0;
     /// The patches beside a window that only format 9 searches around, for the line of a wall.
     std::size_t for_lines = 0;
+    /// The patches of moved floors that only format 9 searches around, because a search of the folder reads them for a
+    /// wall that it finds where the wall really stands.
+    std::size_t read_along = 0;
 
     void add(const tally& other) {
         windows += other.windows;
@@ -125,6 +128,7 @@ struct tally {
         unseen_walls += other.unseen_walls;
         passed_walls += other.passed_walls;
         for_lines += other.for_lines;
+        read_along += other.read_along;
         for (const auto& [cause, many] : other.otherwise)
             otherwise[cause] += many;
     }
@@ -360,11 +364,21 @@ class window_comparison {
         const map_walls walls(corrected_->world(), plain);
         const auto missed = walls.missed(scope, {made.whole, old.seen, read});
         const auto beside = walls.lines_beside(scope, read);
+        std::size_t read_along = 0;
         for (const auto& place : fewer) {
             CAPTURE(text_of(place));
-            CHECK(beside.contains(place));
+            if (beside.contains(place))
+                continue;
+            CHECK(pose_of(place.floor));
+            CHECK(std::ranges::any_of(ten, [&](const auto& search) { return search.second.contains(place); }));
+            ++read_along;
         }
-        counts_.for_lines += fewer.size();
+        counts_.for_lines += fewer.size() - read_along;
+        counts_.read_along += read_along;
+        if (read_along == fewer.size() && more.empty() && missed.patches.empty()) {
+            CHECK(made.seen == old.seen);
+            CHECK(made.whole == old.whole);
+        }
         bool by_place = false;
         for (const auto& place : more) {
             CAPTURE(text_of(place));
@@ -377,10 +391,15 @@ class window_comparison {
         counts_.by_place += by_place ? 1 : 0;
         counts_.unseen_walls += missed.unseen;
         counts_.passed_walls += missed.passed;
-        const auto wanted = product_of(old_map, plain, scope, acquire_scene(old_map, plain, scope, {})).lines;
+        auto wanted = product_of(old_map, plain, scope, acquire_scene(old_map, plain, scope, {})).lines;
         auto found = product_of(no_map, folder, scope, acquire_scene(no_map, folder, scope, {})).lines;
         if (!missed.patches.empty())
             std::erase_if(found, [&](const std::string& line) { return names_wall(line, wanted, missed, walls); });
+        // A window lists its floors in the order in which its searches met them.
+        if (read_along > 0) {
+            const auto here = moved_floors_of(wanted), there = moved_floors_of(found);
+            CHECK(difference(here, there) == "");
+        }
         CHECK(difference(wanted, found) == "");
         return !more.empty() || !missed.patches.empty();
     }
@@ -410,6 +429,16 @@ class window_comparison {
             return std::nullopt;
         const auto& pose = given->pose;
         return std::array<double, 5>{pose.x, pose.y, pose.z, pose.yaw_radians, pose.scale};
+    }
+
+    /// Takes the lines about moved floors out and puts them in the order of their names.
+    std::vector<std::string> moved_floors_of(std::vector<std::string>& lines) const {
+        std::vector<std::string> taken, rest;
+        for (auto& line : lines)
+            (pose_of(line.substr(0, line.find(' '))) ? taken : rest).push_back(std::move(line));
+        lines = std::move(rest);
+        std::ranges::sort(taken);
+        return taken;
     }
 
     /// What just opens in format 9 opens in a folder. A window that takes other things there, or that gets a moved

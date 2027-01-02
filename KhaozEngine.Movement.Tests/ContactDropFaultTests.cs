@@ -26,7 +26,7 @@ public class ContactDropFaultTests
         Assert.True(water.Generation > 0);
         hooks.Dispose();
         Assert.NotEmpty(fixture.Capture.BuildProfile(ContactDropFixture.Tuning, default,
-            new GroundProfileOptions { MaxDropMetres = 6 }, new NavBakeExecution(degree)).Space.Layers);
+            new GroundProfileOptions { MaxDropMetres = 6 }, new NavBakeExecution(degree)).Graph.Space.Layers);
     }
 
     [Theory]
@@ -58,7 +58,7 @@ public class ContactDropFaultTests
     {
         using var fixture = new ContactDropFixture();
         var ground = fixture.Capture.BuildProfile(ContactDropFixture.Tuning, default);
-        var candidates = ContactDropCandidates.Enumerate(ground.Space.Layers, ground.Graph.Layers,
+        var candidates = ContactDropCandidates.Enumerate(ground.Graph.Space.Layers, ground.Graph.Layers,
             ContactDropFixture.Tuning, 6).Select((link, index) => (link, index)).ToDictionary(row => row.link, row => row.index);
         Assert.NotEmpty(candidates);
         using var hooks = ContactNavigationBuildHooks.Install(new()

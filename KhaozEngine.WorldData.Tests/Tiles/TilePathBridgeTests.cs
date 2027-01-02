@@ -13,7 +13,7 @@ using static KhaozEngine.Tests.WorldData.TilePathWireParityTests;
 
 namespace KhaozEngine.Tests.WorldData;
 
-/// <summary>Runs native searches in managed scratch and compares them with the oracle and with the shipping TilePathfinder.</summary>
+/// <summary>Runs native searches in managed arrays and compares them with the oracle and with the shipping TilePathfinder.</summary>
 [Collection("AllocSensitive")]
 public sealed class TilePathBridgeTests
 {
@@ -30,20 +30,20 @@ public sealed class TilePathBridgeTests
         return map;
     }
 
-    private static TilePath Native(TileCollisionMap map, Query query, TilePathfinderScratch? scratch, out int goalIndex)
+    internal static TilePath Native(TileCollisionMap map, Query query, TilePathWorkspace? scratch, out int goalIndex)
     {
         using var read = TileMapReads.Read(map);
         return Native(read, query, scratch, out goalIndex);
     }
 
-    internal static TilePath Native(in TileMapRead read, Query query, TilePathfinderScratch? scratch, out int goalIndex) =>
+    internal static TilePath Native(in TileMapRead read, Query query, TilePathWorkspace? scratch, out int goalIndex) =>
         TilePathAdapter.Search(read, query.Plane, query.Start, query.Goals, query.Ordered, query.BodySize, query.Radius, scratch, out goalIndex);
 
-    /// <summary>The arrays and the record of a scratch, for a read outside the adapter.</summary>
-    private static LentScratch Lend(TilePathfinderScratch scratch) => new()
+    /// <summary>The arrays and the record of a workspace, for a read outside the adapter.</summary>
+    private static LentScratch Lend(TilePathWorkspace scratch) => new()
     {
-        Distances = scratch.Dist, Parents = scratch.Parent, Queue = scratch.Native!.Queue, GoalCells = scratch.Native.GoalCells,
-        Active = scratch.Native.Active, Used = scratch.Native.Used,
+        Distances = scratch.Distances, Parents = scratch.Parents, Queue = scratch.Queue, GoalCells = scratch.GoalCells,
+        Active = scratch.Active, Used = scratch.Used,
     };
 
     [NativeFact]
@@ -52,7 +52,7 @@ public sealed class TilePathBridgeTests
         var map = Ground((22, 19), (22, 20));
         using var before = TileMapReads.Read(map);
         var original = before.Copy();
-        var scratch = new TilePathfinderScratch(3);
+        var scratch = new TilePathWorkspace { Distances = new int[49], Parents = new byte[49], Queue = new int[49] };
         List<(IReadOnlyList<TileCoord> Tiles, TileCoord[] Expected)> returned = [];
         long expanded = 0;
         int searches = 0, capacity = 49;
@@ -73,9 +73,6 @@ public sealed class TilePathBridgeTests
         foreach (var query in queries)
         {
             Check(after, map, query);
-            // The shipping search takes its turn in the same scratch.
-            Count(query, map, out var expected, out _);
-            Assert.Equal(expected.Tiles, query.Live(map, scratch, out _).Tiles);
             Check(before, original, query);
         }
         Assert.NotEqual(returned[0].Expected, returned[queries.Length].Expected);
@@ -116,15 +113,15 @@ public sealed class TilePathBridgeTests
         {
             using var payload = new BinaryReader(new MemoryStream(command.Payload));
             Query[] queries = Open(payload, out var map, out bool sized);
-            var scratch = new TilePathfinderScratch();
+            var scratch = new TilePathWorkspace();
             List<TileRow> fresh = [], reused = [];
             while (payload.BaseStream.Position < payload.BaseStream.Length)
             {
                 TileMapParityTests.Apply(payload, map);
                 foreach (var query in queries)
                 {
-                    fresh.AddRange(sized ? Grown(map, query) : LiveRows(Native, map, new(), query));
-                    if (!sized) reused.AddRange(LiveRows(Native, map, scratch, query));
+                    fresh.AddRange(sized ? Grown(map, query) : AdapterRows(map, new(), query));
+                    if (!sized) reused.AddRange(AdapterRows(map, scratch, query));
                 }
             }
             TileOracleTests.AssertRows(command, [.. fresh]);
@@ -136,7 +133,7 @@ public sealed class TilePathBridgeTests
         {
             // The largest window takes 604 MB here, so its search runs in the default one and only its cells are counted.
             bool counted = query.Radius == LargestRadius;
-            var scratch = new TilePathfinderScratch();
+            var scratch = new TilePathWorkspace();
             TileRow[]? failure = null;
             try
             {
@@ -146,10 +143,8 @@ public sealed class TilePathBridgeTests
             {
                 failure = TileOutcomeRows.Failure(error);
             }
-            // A search that never got past its window has no workspace.
-            var workspace = scratch.Native ?? new();
-            int cells = scratch.Capacity, goals = workspace.GoalCells.Length;
-            Assert.Equal((cells, cells), (scratch.Parent.Length, workspace.Queue.Length));
+            int cells = scratch.Capacity, goals = scratch.GoalCells.Length;
+            Assert.Equal((cells, cells), (scratch.Parents.Length, scratch.Queue.Length));
             if (failure is null) return Sizes((uint)(counted && cells != 0 ? (2 * LargestRadius + 1) * (2 * LargestRadius + 1) : cells), (uint)goals);
             Assert.Equal((0, 0), (cells, goals));
             return failure;
@@ -160,16 +155,15 @@ public sealed class TilePathBridgeTests
     public void SearchesWithoutAWindowTakeANewIdAndRefusedOnesChangeNothing()
     {
         var map = Ground();
-        var scratch = new TilePathfinderScratch();
+        var scratch = new TilePathWorkspace();
         Query home = Walk with { BodySize = 0, Radius = LargestRadius, Goals = [Start] }, nowhere = home with { Ordered = true, Goals = [] };
         Native(map, home, scratch, out _);
         Native(map, nowhere, scratch, out _);
-        var workspace = scratch.Native!;
-        Assert.Equal((0, 0, 0, 0), (scratch.Capacity, scratch.Parent.Length, workspace.Queue.Length, workspace.GoalCells.Length));
+        Assert.Equal((0, 0, 0, 0), (scratch.Capacity, scratch.Parents.Length, scratch.Queue.Length, scratch.GoalCells.Length));
 
         TileCoord[] steps = [.. Native(map, Walk with { Ordered = true, Goals = [new(900, 900, 0), Goal] }, scratch, out _).Tiles];
         var held = Held();
-        var walked = (new khaoz_tiles_path_result { path = workspace.Active }, steps);
+        var walked = (new khaoz_tiles_path_result { path = scratch.Active }, steps);
         AssertRead(Lend(scratch), walked);
         foreach (bool ordered in (bool[])[false, true])
         {
@@ -202,21 +196,15 @@ public sealed class TilePathBridgeTests
 
         foreach (var query in (Query[])[home, nowhere])
         {
-            var last = workspace.Active;
+            var last = scratch.Active;
             Native(map, query, scratch, out _);
             AssertUnread(KHAOZ_ERROR_STALE_HANDLE, Lend(scratch), new() { path = last });
-            AssertRead(Lend(scratch), (new() { path = workspace.Active }, []));
+            AssertRead(Lend(scratch), (new() { path = scratch.Active }, []));
         }
         Assert.Equal(held, Held());
 
-        // Neither can a walk be read any more once the shipping search has used its arrays.
-        Native(map, Walk, scratch, out _);
-        var native = workspace.Active;
-        Walk.Live(map, scratch, out _);
-        AssertUnread(KHAOZ_ERROR_STALE_HANDLE, Lend(scratch), new() { path = native });
-
         (int[], byte[], int[], int[], long, int) Held() =>
-            (scratch.Dist, scratch.Parent, workspace.Queue, workspace.GoalCells, scratch.CellsExpanded, scratch.SearchesRun);
+            (scratch.Distances, scratch.Parents, scratch.Queue, scratch.GoalCells, scratch.CellsExpanded, scratch.SearchesRun);
 
         void AssertHeld()
         {
@@ -229,7 +217,7 @@ public sealed class TilePathBridgeTests
     public void FailedReadsReleaseTheArraysAndTheNextSearchStartsClean()
     {
         var map = Ground();
-        var scratch = new TilePathfinderScratch();
+        var scratch = new TilePathWorkspace();
         var first = Native(map, Walk, scratch, out _);
         TileCoord[] steps = [.. first.Tiles];
         long expanded = scratch.CellsExpanded;
@@ -241,13 +229,12 @@ public sealed class TilePathBridgeTests
         AssertSame(first, 0, Native(map, Walk, scratch, out int next), next);
 
         // What a search that fails in the middle leaves: no id and arrays in any state.
-        var workspace = scratch.Native!;
-        workspace.Active = default;
-        Array.Fill(scratch.Dist, 7);
-        Array.Fill(scratch.Parent, (byte)9);
-        Array.Fill(workspace.Queue, -5);
+        scratch.Active = default;
+        Array.Fill(scratch.Distances, 7);
+        Array.Fill(scratch.Parents, (byte)9);
+        Array.Fill(scratch.Queue, -5);
         AssertSame(first, 0, Native(map, Walk, scratch, out next), next);
-        Assert.NotEqual(0UL, workspace.Active.search);
+        Assert.NotEqual(0UL, scratch.Active.search);
 
         var abandoned = Abandon(map);
         GC.Collect();
@@ -258,26 +245,24 @@ public sealed class TilePathBridgeTests
         [MethodImpl(MethodImplOptions.NoInlining)]
         static WeakReference[] Abandon(TileCollisionMap map)
         {
-            var scratch = new TilePathfinderScratch();
+            var scratch = new TilePathWorkspace();
             Native(map, Walk with { Ordered = true }, scratch, out _);
             FailRead(map, scratch);
-            var workspace = scratch.Native!;
-            return [new(scratch.Dist), new(scratch.Parent), new(workspace.Queue), new(workspace.GoalCells)];
+            return [new(scratch.Distances), new(scratch.Parents), new(scratch.Queue), new(scratch.GoalCells)];
         }
 
-        static void FailRead(TileCollisionMap map, TilePathfinderScratch scratch)
+        static void FailRead(TileCollisionMap map, TilePathWorkspace scratch)
         {
             // One step short of the goal, in a window of nine by nine tiles.
             const int cell = 4 * 9 + 4 + 2;
-            var workspace = scratch.Native!;
             long idle = PinnedObjects(), pinned = 0;
-            workspace.BeforeReadForTests = () =>
+            scratch.BeforeReadForTests = () =>
             {
                 pinned = PinnedObjects();
-                scratch.Parent[cell] = (byte)TileDirections.All.Count;
+                scratch.Parents[cell] = (byte)TileDirections.All.Count;
             };
             Assert.Throws<InvalidOperationException>(() => Native(map, Walk, scratch, out _));
-            workspace.BeforeReadForTests = null;
+            scratch.BeforeReadForTests = null;
             // The window arrays and the queue are three. One less leaves room for a pin that the test host drops meanwhile.
             Assert.True(pinned - idle >= 2, $"{pinned} objects were pinned before the read, {idle} without a search");
         }
@@ -296,7 +281,7 @@ public sealed class TilePathBridgeTests
         var map = Ground((22, 19), (22, 20), (22, 21));
         var far = new Query(false, new(5, 5, 0), 0, 1, 64, [new(40, 40, 0)]);
         Query[] queries = [far, far with { Ordered = true, Goals = [new(900, 900, 0), .. far.Goals] }];
-        var scratch = new TilePathfinderScratch(64);
+        var scratch = new TilePathWorkspace();
         foreach (var query in queries)
         {
             Native(map, query, null, out _);
@@ -307,7 +292,7 @@ public sealed class TilePathBridgeTests
         Assert.True(fresh > calls * 64 * 1024, $"new scratch allocated {fresh} bytes, expected the window arrays");
         Assert.True(pooled * 10 < fresh, $"one scratch allocated {pooled} bytes against {fresh} in new scratch");
 
-        void Run(TilePathfinderScratch? held)
+        void Run(TilePathWorkspace? held)
         {
             using var read = TileMapReads.Read(map);
             for (int i = 0; i < calls; i++) Native(read, queries[i % 2], held, out _);

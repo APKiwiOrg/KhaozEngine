@@ -83,20 +83,4 @@ public sealed partial class TileWorldDocument
         _foliageLayers.AddRange(staged);
         Touch(TileWorldPart.Foliage);
     }
-
-    internal void ValidateFoliageLayers()
-    {
-        var ids = new HashSet<string>(StringComparer.Ordinal);
-        foreach (TileFoliageLayer layer in _foliageLayers)
-        {
-            if (!ids.Add(layer.Id))
-                throw new TileFoliageArgumentException(TileWorldRefusal.FoliageLayerDuplicate,
-                    TileFoliageLayer.InvalidMessage($"layer '{layer.Id}' is listed twice"), null)
-                { LayerId = layer.Id };
-            if ((uint)layer.Plane >= (uint)PlaneCount)
-                throw new TileFoliageArgumentException(TileWorldRefusal.FoliagePlaneOutsideWorld,
-                    TileFoliageLayer.InvalidMessage($"layer '{layer.Id}' uses plane {layer.Plane}, the world has planes 0 through {PlaneCount - 1}"), null)
-                { LayerId = layer.Id, Plane = layer.Plane, PlaneCount = PlaneCount };
-        }
-    }
 }

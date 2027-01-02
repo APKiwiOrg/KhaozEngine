@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using KhaozEngine.Tests.Native;
+using KhaozEngine.Tests.TileWorld;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Editing;
 using Xunit;
@@ -221,7 +222,7 @@ public sealed partial class TileNativeWorldTests
             JsonSerializer.Serialize(actual.Markers.OrderBy(row => row.Name, StringComparer.Ordinal)));
 
         static string Foliage(TileWorldManifest manifest) => JsonSerializer.Serialize(manifest.FoliageLayers?
-            .Select(row => TileWorldFile.FoliageToDto(TileWorldFile.FoliageFromDto(row))));
+            .Select(row => TileWorldFile.FoliageToDto(TileFoliageRows.Layer(row))));
     }
 
     private static RegionCoord Coordinate(TileWorldManifestRegion region) => new(region.Rx, region.Rz);

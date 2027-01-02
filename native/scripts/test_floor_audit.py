@@ -1,5 +1,6 @@
 """Ship baseline and refusal cases for the production ISA and ELF note checks."""
 
+import contextlib
 from pathlib import Path
 import struct
 import sys
@@ -75,6 +76,11 @@ class FloorAuditTests(unittest.TestCase):
         consumer = entry("library.cpp", (*baseline, *compiled, *header))
         consumer.update(directory=str(directory), output=str(target / "library.cpp.o"))
         audit_target_flags("osx-arm64", [generator, consumer])
+        for folder, accepted in (("native_header_1.dir", True), ("other_header_1.dir", False), ("native_header_1.dir/CMakeFiles/native.dir", False)):
+            with self.subTest(folder):
+                moved = [str(argument).replace("native.dir/cmake_pch", f"{folder}/cmake_pch") for argument in consumer["arguments"]]
+                with contextlib.nullcontext() if accepted else self.assertRaises(ValueError):
+                    audit_target_flags("osx-arm64", [generator, {**consumer, "arguments": moved}])
         consumer["arguments"][consumer["arguments"].index(header_path)] = str(directory / "external.hpp")
         with self.assertRaises(ValueError):
             audit_target_flags("osx-arm64", [generator, consumer])
@@ -92,6 +98,16 @@ class FloorAuditTests(unittest.TestCase):
             generator = entry(str(target / "cmake_pch.hxx.cxx"), (*baseline, "-Xclang", "-emit-pch", *header))
             generator.update(directory=str(real), output="CMakeFiles/native.dir/cmake_pch.hxx.pch")
             audit_target_flags("osx-arm64", [generator])
+
+    def test_accepts_the_apple_clang_timestamp_option_for_jolt_only(self):
+        directory = Path(__file__).resolve().parent / "build"
+        baseline = CASES["osx-arm64"][0]
+        row = entry("library.cpp", (*baseline, "-Xclang", "-fno-pch-timestamp"))
+        row.update(directory=str(directory), output="CMakeFiles/Jolt.dir/library.cpp.o")
+        audit_target_flags("osx-arm64", [row])
+        row["output"] = "CMakeFiles/native.dir/library.cpp.o"
+        with self.assertRaises(ValueError):
+            audit_target_flags("osx-arm64", [row])
 
     def test_requires_baseline_evidence_for_each_production_rid(self):
         for rid in CASES:

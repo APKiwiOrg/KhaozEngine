@@ -76,8 +76,9 @@ class product_writer {
         auto merged = merge_scene_owners(source_, demand.owners);
         REQUIRE(std::holds_alternative<scene_merge_result>(merged));
         scene_native_work work;
-        auto native = acquire_scene_native(source_->ground(), *source_->root(), demand.native_patches,
-                                           {scope_.surfaces.limits, 1000}, work);
+        auto native = acquire_scene_native(
+            source_->ground(), *source_->root(), demand.native_patches, {scope_.surfaces.limits, 1000}, work, nullptr,
+            nullptr, nullptr, {demand.windows, false, source_.get(), demand.native_surfaces, demand.footprints});
         REQUIRE(std::holds_alternative<scene_native_input>(native));
         const auto input =
             make_scene_effective_input(source_, std::get<scene_merge_result>(std::move(merged)),

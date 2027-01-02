@@ -10,7 +10,7 @@ internal sealed class ContactTerrainAdmittedIndex
     readonly int _width;
     internal ContactTerrainAdmittedIndex(GroundNavigation navigation)
     {
-        var grid = navigation.Space.Layers[0];
+        var grid = navigation.Graph.Space.Layers[0];
         _width = grid.Width;
         var present = new bool[checked(grid.Width * grid.Height)];
         foreach (var layer in navigation.Graph.Layers)

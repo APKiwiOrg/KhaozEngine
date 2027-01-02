@@ -80,8 +80,6 @@ internal static unsafe class TileLiveReach
             int status = held is null
                 ? map.Live.FindReach(&call, &answer, &needs)
                 : held.Live.FindReach(map, call, &answer, &needs);
-            // A search with a window rewrites the arrays that an older walk is read from.
-            if (needs.cells != 0) held?.Native?.Active = default;
             if (status == (int)KHAOZ_OK)
             {
                 Check(footprint, answer);

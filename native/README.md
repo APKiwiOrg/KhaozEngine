@@ -87,7 +87,8 @@ The `gpu-driver` tests also run in this build. They need `KHAOZ_NATIVE_VULKAN_LO
 | `linux-x64-asan` | The sanitizer job and the lint jobs |
 
 A precompiled header gives a source file includes that it does not name, so the file builds here and fails in a shipping
-build. The machine code is the same, so a final gate builds with this preset and takes the missing check from
+build. Every calculation is the same (see [Strict header check](#strict-header-check)), so a final gate builds with this
+preset and takes the missing check from
 `Build: native-osx-arm64` of Product CI, which compiles that commit without the headers, in a pull request as its merge
 into main. See [Include check](../docs/CONTRIBUTOR-RULES.md#native-gate). Only the preset sets
 `KHAOZ_NATIVE_PRECOMPILED_HEADERS`, and no other build reads the headers in `cmake/precompiled`. Shipping, hosted and
@@ -101,13 +102,14 @@ The local working and final gates can [reuse SDL compiler and SDK probe answers]
 between Mac worktrees. For a fresh probe from an existing folder, configure it directly with `--fresh`. CMake then deletes
 the objects of the top folder as well, so the next build compiles them again.
 
-[`PrecompiledHeaders.cmake`](cmake/PrecompiledHeaders.cmake) gives a precompiled header to each first-party target with
-more than seven C++ sources that share their compile options. Targets that link the GPU dependencies also get Vulkan,
-volk and VMA. Below that size the header costs more to build than it saves. C and Objective-C++ sources build without
-one.
+[`PrecompiledHeaders.cmake`](cmake/PrecompiledHeaders.cmake) gives a precompiled header to each group of more than seven
+C++ sources that share their compile options in a first-party target. Targets that link the GPU dependencies also get
+Vulkan, volk and VMA. Below that size the header costs more to build than it saves. C and Objective-C++ sources build
+without one, and so does a C++ source with the property `SKIP_PRECOMPILE_HEADERS`. CMake makes one header for each
+target, so a second group takes the header of a helper target, `<target>_header_1`, which compiles nothing else.
 
-The header is parsed with the options, flags and definitions its users share, and a source with others builds
-without it. Clang marks a function for strict floating point when it parses it. With a header parsed without
+A header is parsed with the options, flags and definitions its users share. Clang marks a function for strict floating
+point when it parses it. With a header parsed without
 `-frounding-math`, `std::isnan` compiles to other instructions in the world data sources and fewer library calls are
 inlined. Contraction options are read at each use, so a source that only adds `-ffp-contract=off` keeps the header.
 [`check-native-fp-scope.py`](scripts/check-native-fp-scope.py) refuses that option on the generated header, so give it
@@ -145,19 +147,77 @@ SDK. `--database-only` skips the parse:
 ```sh
 python3 -B scripts/check-native-dev-sources.py --database-only
 CLANG_TIDY=/opt/homebrew/opt/llvm/bin/clang-tidy \
-  sh scripts/clang-tidy.sh -p out/build/macos-arm64-dev/lint src/gpu/vulkan/device.cpp
+  python3 -B scripts/tidy-source.py -p out/build/macos-arm64-dev/lint src/gpu/vulkan/device.cpp
 ```
 
-`scripts/clang-tidy.sh` starts it with our configuration and with our own rules, which need a switch that clang-tidy
+`scripts/tidy-source.py` starts it with our configuration and with our own rules, which need a switch that clang-tidy
 calls experimental. Without the switch they are left out in silence. `test_tidy_rules.py` goes red when a new version no
 longer knows the switch or a rule.
+
+With this database [`lint_header.py`](scripts/lint_header.py) gives each source a precompiled header of the standard
+library, when at least eight sources parse it with the same options. The `clang` beside clang-tidy makes it once from
+the C++ library of the SDK, which clang-tidy reads too. It stays in the `lint` folder, about 20 MB for each set of
+options. One source then reads about 90 headers and not 1,000. Without a `clang` there, as with the Python package of
+clang-tidy, the lint parses each header.
+
+The header brings all names and macros of these headers into the source, as in the dev build. A name of our own can
+clash with one of them, so a lint that finds something runs again without the header, and only that counts. What the
+header turns right in silence stays hidden: a missing include, an `#ifdef` branch that a macro of the library turns off,
+or a call that an overload of the library takes over. `--without-header` leaves the header out. A final gate lints that
+way, because nobody else lints what only a Mac compiles, and `Test: native-tidy` of Product CI never gets a header.
+`test_lint_header.py` lints with and without one, which Product CI skips because it has no `clang` beside clang-tidy.
 
 `custom-size-into-fewer-bits` finds a `size_t` that goes into fewer bits without a cast. MSVC refuses it (C4267), also
 for a constant such as the size of a `std::array`, where `-Wshorten-64-to-32` keeps silent. Write the cast. Where a size
 can really be too large, check it first.
 
+`custom-noexcept-takes-memory` finds a `noexcept` that ends the program on Windows when memory runs out. There an empty
+`std::map`, `std::set`, `std::list` or unordered container takes memory in its constructor and in its move constructor.
+On the Mac and on Linux it does not. So a constructor of a class that holds one is not `noexcept`, and neither is a
+function that makes one or returns one by value without catching the failure. The class can hold it through members of
+our own, a base class, `std::pair` or `std::array`. For a move constructor write `= default` without `noexcept`, then
+each compiler decides. `std::deque` takes memory there only in a debug build.
+
+A move assignment of these containers takes no memory. A `std::optional` that holds one does, because it makes a new
+container when it was empty. The rule finds that in a move constructor and in a move assignment that is
+`noexcept = default`, for an optional that is a member of the class itself.
+
+It stays silent for an assignment, an `emplace` or a `std::swap` in the body of a function, a `catch` handler, a lambda
+capture, a default argument, a lambda in a default argument or in a written type, a destructor without a written
+`noexcept`, a `noexcept` from a macro, a C array, `std::variant`, `std::tuple`, an optional in a member of a member, and
+a container more than four classes deep. It also reports a container in a `requires` expression or a `typeid`, which
+never runs.
+
 `cmake --build` does not need `--clean-first`. Warnings are errors in every first-party target, so a file with a
 warning has no object, and the next build compiles it again.
+
+#### Strict header check
+
+Most sources with `-frounding-math` share a header that is parsed with that option. It saves each of them about half a
+second of processor time. The time that a source waits for its compile fell by between 1 and 11 seconds, measured over 32
+sources on a busy Mac, because it opens far fewer files.
+
+With a header Clang drops the strict mark of some library functions that hold no floating point value, and then optimizes
+them differently, mostly by inlining. So these sources calculate the same as in a shipping build, but their machine code
+is not the same byte for byte. Use `macos-arm64` for a comparison of bytes and for times that stand for the shipped
+library.
+
+[`check-native-strict-header.py`](scripts/check-native-strict-header.py) holds that to such functions. It compiles every
+such source with and without its header and compares what Clang hands to its optimizer. Every function, constant, type
+and attribute has to be the same. Their order counts only among those that name a section or hold a directive of inline
+assembly, because code can read a section by position. Only a function that holds no floating point value may have
+another strict mark. The check takes the sources from the compile commands of the build, so a source that gets the
+option later is compared too, and it lists those that have the option and no header. It runs for every domain in the
+[nightly Mac run](../docs/CROSS-PLATFORM.md#nightly-mac-run). By hand it takes a configured dev build. All sources take
+several minutes there, so name those that you changed:
+
+```sh
+python3 -B scripts/check-native-strict-header.py src/worlddata/map/scene_foliage_capture.cpp
+```
+
+When it names a function and a source, take that source out of the header with
+`set_source_files_properties(<source> PROPERTIES SKIP_PRECOMPILE_HEADERS ON)` in its `CMakeLists.txt`, and never ignore
+the finding, because the local tests could then calculate something other than the library that ships.
 
 ### Deliberate faults
 
@@ -2829,15 +2889,15 @@ replays. The merge looks a vertex up in a fixed number of probes and then in a t
 quadratic.
 
 The three `khaoz_producers_tile_interiors` calls make the interior height field of one window, with the same texels
-as `InteriorHeightFieldBuilder.Build` over `TileWorldInteriors.Collect`, from the rows of
+as `InteriorHeightFieldBuilder.Build` over the C# reference `TileWorldInteriors.Collect`, from the rows of
 [`read_world_interiors`](#world-interiors). Roof meshes stay with the host, so a build is two calls.
 `khaoz_producers_tile_interiors_meshes` builds the interiors and names the mesh keys, and its token keeps both.
 `khaoz_producers_tile_interiors` takes that token and the geometry of the meshes, so the interiors of a world are built
 once for each build. It refuses another number of meshes than names. `khaoz_producers_tile_interiors_generation`
-builds nothing and is what a frame asks first. A world that needs the managed collector is an answer of that call and
+builds nothing and is what a frame asks first. A world that the collector does not take is an answer of that call and
 not a refusal. A mesh is checked and sampled once per call. The sums of a placed vertex are fused when `fused_transforms` says that the caller's `Vector3.Transform`
 fuses them. The raster is written for rectangles: a room fills the cells that lie whole inside it, and each roof
-triangle visits only the cells of its own bounds. Where the result differs from the managed path is listed in the
+triangle visits only the cells of its own bounds. What it leaves out is listed in the
 [package README](../KhaozEngine.TileWorld.Render3D/README.md#static-interior-cuts).
 `render.Cpu.ProducersInteriors` runs the planner and the raster on rows built by hand.
 
@@ -3136,8 +3196,8 @@ Two checks hold that nothing is left out:
 - [`check-checkpoint-reads.py`](scripts/check-checkpoint-reads.py) checks the primary sources from the compile database
   and the headers Ninja records. It requires the dependency from `checkpoint.cpp` to the identity header and refuses
   headers from `/usr/local/include` and generated inputs other than that header and the CMake precompiled-header files
-  for the three targets. Every
-  qualified physics build runs it, as does the native gate.
+  for the three targets, those of a helper target `<target>_header_N` included. Every qualified physics build runs it,
+  as does the native gate.
 - The test program `khaoz_native_physics_allocation` links these objects and no others. A call from them into another
   source of ours does not link. Add the target of that source to the rules, the program and the check.
 
@@ -3279,8 +3339,8 @@ those of the whole path world or of a window of it.
 unit in memory. `khaoz_nav_blocks_facts` reads a block back, and a [path world](#path-worlds) answers questions
 over loaded blocks.
 
-**The version of the file is open.** It stays 1 while the format changes, until the sections for the inputs of
-a bake and for descents are filled. Do not keep files of today.
+**The version of the file is open.** It stays 1 while the format changes, until the section for the inputs of a bake is
+filled. Do not keep files of today.
 
 A block never names a layer, because layer numbers belong to a whole map:
 
@@ -3300,7 +3360,7 @@ A block never names a layer, because layer numbers belong to a whole map:
 | Ground | The captured columns with height, headroom and areas of each surface, and the water |
 | Body | Its numbers and the caller's digest of what shaped it, then where it stands, raw steps, notes, heights at rest, links and refusals |
 | Own columns | Only the columns in which the body does not have the captured ones |
-| Descents | Empty |
+| Descents | How the body tries a drop out before it leaves the edge, in 12 bytes: the seconds of a slice, the most slices, and the most faces that one look at the live shapes takes. Then the record of each drop down a slope, and nothing when the square has none |
 
 The last three repeat for each body. A height is the difference of its bits to a height before it, with the
 sign in the lowest bit, and the four byte positions of a number lie apart, so that Brotli finds what repeats.
@@ -3308,10 +3368,43 @@ The caller packs the file.
 
 **Digest of a block.** It covers the columns, where the bodies stand and rest, and the notes, steps and links
 that lead into another square. A block without anything has a zero digest, whether its square exists or not. The
-relied blocks are those around the square and every one on the way of a link that leaves it, because the
-refusals of a step or a link are read from the columns beside it. They are in no digest, so a change does not
-run on through the world. The reader works out both, the digests and which blocks the list has to name. Whether a
-rank in another square is there, and whether a relied digest still holds, only the other file can tell.
+relied blocks are those around the square and every one on the way of a link that leaves it, because the refusals of a
+step or a link are read from the columns beside it. Around a drop they reach twice the radius of the body that takes
+it, also where it stays in the square, because the bake proves its whole way over that width. They are in no digest,
+so a change does not run on through the world. The reader works out both, the digests and which blocks the list has to
+name. Whether a rank in another square is there, and whether a relied digest still holds, only the other file can
+tell.
+
+**Records of slopes.** A drop over an edge needs its link, the ground and the 12 bytes. A drop down a slope is proven
+over the shapes themselves, so a body compares the live shapes with what the bake saw. `khaoz_nav_square_desc` takes
+the records of each map as `khaoz_nav_descents`, in any order and with a face again for each drop that passes it. The
+file has them once for each block of the source, in the order of the links, so a record needs no name of its own:
+
+- **Names.** The owners of the faces, each as the bytes of two names in UTF-8, and whether the shapes drift, which means that
+  they can hold a corner off its authored place.
+- **Points.** Each corner once. One that floats hold exactly takes 12 bytes, every other one 24.
+- **Faces.** Each face once for each block. Ground comes first and goes by its address and part at its source and by
+  its owner. The name of the source is not in the file, because it ends in a digest over the ground of a whole world.
+  Every other face goes by the number of its solid in the block. With drift a face also says where the shapes hold it,
+  how far that is off, and for ground its three authored corners.
+- **Drops.** The rectangle of columns around both ends and twice the radius, a bit for each of them that says whether a
+  steep face is within the radius, and the faces with one byte each of what they are to this drop: on the way, above,
+  steep, landing, source and target. A face with none of them is the side of a solid that has another side on the way.
+
+The reader refuses a drop down a slope without a record and a record without such a drop as
+`KHAOZ_NAV_PIECE_REASON_DESCENT`. It also refuses a face, point or owner that nothing uses, two faces of one name, a
+set of a drop that is empty or does not fit its others, a rectangle without both ends, and a name that is no UTF-8 or
+holds nothing but what .NET counts as white space, which no owner there can have. Of every solid that a record
+has, a face lies on the way, and of one with flat sides it has all that the block has. Of a mesh of loose triangles it
+has those over its way alone. A block holds at most 4,096
+faces for a body, and a drop 1,024. The writer checks the same and refuses two faces of one name that differ. The
+records are in no digest, because no other square reads them. So an edit of the shapes that leaves every column as it is
+shows in no digest either. Until the file says what a bake read, whoever bakes has to write such a square again.
+
+All lists of a square come from one bake: the ground, the maps, the water and the records. The writer finds a record by
+the two ends of its drop, so it cannot tell one of another bake, just as it cannot tell heights and links of two bakes
+apart. What protects a body is the look at the live shapes. A record that fits them is right wherever it comes from, and
+a shape that no record knows stops a body on its way as it does on a whole map.
 
 **Windows and the edge.** A footprint may not pass the edge of the path world, and the stored refusals say so. The
 edge is a bound of its own, because the last column can be cut. A window ends where the bake cannot look further, so
@@ -3340,8 +3433,8 @@ of each body. A stair leads to a neighbour column, and a hop or drop at most 1,0
 less than its distance, so the search over blocks can keep a price bound of one.
 
 The writer refuses what would pass these limits. It also refuses maps of different frames, a window that is too
-small, an open cell that is not accepted, two stands of one height in a column, and an origin from which a cell
-centre rounds to another place than in the path world.
+small, an open cell that is not accepted, two stands of one height in a column, numbers with which no drop can be tried
+out, and an origin from which a cell centre rounds to another place than in the path world.
 
 Path world creation, writing and reading refuse a body whose height is less than its step, even with headroom
 checks disabled. `KHAOZ_NAV_PIECE_REASON_LOW_BODY` names the body by its zero-based index. The sections are
@@ -3362,15 +3455,19 @@ the associated budget. An update drains the queue outside the publication locks,
 | `khaoz_nav_world_view` | A view of the live world for a body and its excluded areas |
 | `khaoz_nav_world_path` | Starts or resumes a path world question, optionally retaining the route's blocks |
 | `khaoz_nav_route_step` | Checks the retained route before each step. A route that changed or that the budget called in releases its blocks |
-| `khaoz_nav_drop_hold` | Holds one or two blocks of a route independently until its body lands |
+| `khaoz_nav_world_read_drop` | What a body needs before it drops from one stand of its route to the next: both ends at rest, an edge or a slope, how to try it out, the columns under both feet, and the record of a slope |
+| `khaoz_nav_drop_hold` | Holds one or two blocks of a route independently until its body lands. Zero when the route has let go |
+| `khaoz_nav_world_check_levels` | Whether each body is on the level of the leg that it follows |
+| `khaoz_nav_world_stands_under` | The stand under each body |
 | `khaoz_nav_world_budget_counts` | Old bytes, distinct old blocks, holds by kind, changes that waited and bytes queued for disposal, for the default budget when passed zero |
 | `khaoz_nav_world_budget_drain` | Frees queued storage on the loader, using the default budget when passed zero |
 
-A retained route covers the blocks touched by the body's radius along its walking legs and at airborne endpoints.
-Those are the same blocks that a question asks for before it delivers the route. Ask `khaoz_nav_route_step` before each
-step all the same, also before the first: a change in between can have replaced a block, and one that the budget refused
-can have asked old searches and routes to let go. Then the search answers `CHANGED` and the route zero, although the
-published list is still the same.
+A retained route covers the blocks within the body's radius and half a cell along its walking legs and at airborne
+endpoints. The half cell on each axis is there because the height at which a body rests between the middle of a column
+and its border depends on the next column too. Those are the same blocks that a question asks for before it delivers the
+route, unless it closed missing blocks. Ask `khaoz_nav_route_step` before each step all the same, also before the first:
+a change in between can have replaced a block, and one that the budget refused can have asked old searches and routes to
+let go. Then the search answers `CHANGED` and the route zero, although the published list is still the same.
 
 Each view and hold has its own release call. A view of a path world also works with the start, segment, cell and
 column calls. The ordinary path batch can use it for a one-off question. Use `khaoz_nav_world_path` for a question that
@@ -3385,29 +3482,39 @@ A cross-block link is checked against the landing stand's rank and resting heigh
 
 A cell is a column of the path world with the rank of a stand in it. A step leads to the rank that the note of its
 direction names, and without a note to the same rank. Over the same bake a question gives the raw route of the whole
-map: the same cells, kinds, price bits, status and partial end. Three things can differ:
+map: the same cells, kinds, price bits, status and partial end. These things can differ:
 
 - Of two stands at the same distance from a point the lower one is taken. A whole map takes the layer with the
   smaller number.
 - The area check follows outgoing joins from the start and stops at an unavailable block, a shared label, 32,768
   stands or 64 block and label pairs. It proves that a goal cannot be reached only when walking the area and comparing
   its stands with the goal costs less than searching. Otherwise the search finds out, with the same status.
-- So `certified` and the number of opened cells can differ, and nothing else.
+- So `certified` and the number of opened cells can differ.
+- The work units can differ, and with them the call on which a sliced question is ready. A question looks at each
+  column once and not once for each layer of a map. It pays for the level of a point only where its column has several
+  stands, and it does not compare the area of the start with the goal when both are the same.
 
 A column beyond the edge or in a square that does not exist is empty. A streaming question that needs an unavailable
 block stops before committing that operation and returns its coordinates. Resume supplies the same question, body,
 areas and world. It continues where it stopped on the current list. If a block it read was replaced, removed or made
 unavailable, the result is `CHANGED`. This also applies when resuming a finished answer with a larger waypoint
-buffer. Its next resume starts the same question over.
+buffer. Its next resume starts the same question over. For a goal of chosen cells each loaded block of the goal's
+square counts as read from the start, because the caller read the cells there. After `CHANGED` it has to choose them
+again and ask a new question. A search that answered `CHANGED` holds no block.
 
-A search does not ask for a block that a step only touches. Before a route is delivered, each block that the body
-touches on its legs has to be there, and the question stops at the first one that is not. When it has come, the same
-route is delivered. A list notes for each block in which directions an existing block is missing, so a question asks only
-beside those.
+A search does not ask for a block that a step only touches. Before a route is delivered, each block within the body's
+radius and half a cell of its legs has to be there, and the question stops at the first one that is not. When it has
+come, the same route is delivered. A list notes for each block in which directions an existing block is missing, so a
+question asks only beside those. A goal with an extent needs the columns whose centres lie in its square, and not the
+blocks around them.
 
 The caller can turn on `close_missing` when a block will not come. A closed block has no ground for a stand or for a
 footprint. The question then takes no stand, step, landing or straightened line on which the body touches one, as on a map
 without that ground. A route can keep a column or two away from the border of the loaded blocks, or find no way there.
+It only keeps the footprint clear of a closed block, so beside such a route the level of a body can still answer `BLOCK`.
+If no goal cell is usable, a region draws the search nearer only when a column centre in its square is in a closed
+block. A point draws the search nearer when its own column is closed, or when its column has a stand at that height
+and a closed block is the only obstacle to the body's footprint. The result then ends on the nearest reachable ground.
 Turning it on when resuming starts the question over, because its steps so far did not ask. The answer reports
 when a closed block decided something. If a block beside the route goes before it is delivered, the result is `CHANGED`.
 
@@ -3417,8 +3524,8 @@ Areas that lead into an unavailable block cannot certify that the goal is unreac
 
 The path world forms of the start, segment and rest calls name the unavailable block of each item that needs one.
 The world cell and column calls report the first unavailable block and write no rows for that request.
-Starts, segments, rests, cells and columns take the current list for one call without charging the hold budget. The shared
-map forms keep their existing layout and status values.
+Starts, segments, rests, levels, cells and columns take the current list for one call without charging the hold budget. The
+shared map forms keep their existing layout and status values.
 
 Each server can create a budget and share it across its worlds. Worlds without an explicit budget share the process's
 32 MiB default. An update that would exceed the limit marks the oldest affected searches changed first and then marks
@@ -3462,6 +3569,83 @@ same values, so the height does not jump there. A wall, a drop or the edge of a 
 stairs or steps climb around one corner until they come back over their beginning, one side of it can still differ.
 `khaoz_nav_find_rests` finds the level nearest to a height that the caller gives, and whether the footprint fits there.
 Both tell how deep the water in the column of the point stands over the feet. They allocate nothing.
+
+**The level of a leg.** Ranks of two columns say nothing about each other, so a mover cannot compare the rank of a
+waypoint with the rank under a body: a footbridge has rank 1 and its ramps rank 0. `khaoz_nav_world_check_levels`
+[follows the level](src/worlddata/nav/leg_level.cpp) of the waypoint where the leg ends, by the notes, along the leg to
+its point nearest to the feet and from there to the side to them. When the leg stays on one level, it begins at the
+nearer end. There are three ways to the side, the straight one and one around either corner. One of them that says yes
+is enough, so the answer does not depend on how the map lies.
+
+| In the column of the feet | Answer |
+| --- | --- |
+| The level has a stand, and the feet rest on it: it is the nearest one to them, the lower of two, and the body is not under it | `YES` |
+| The level has a stand, and the feet do not rest on it | `NO` |
+| The level has a stand, and only the unknown slope of another floor leaves it open | `UNSURE` |
+| The level has none, and another stand lies within a step of the feet | `NO`, the body is on another level |
+| The level has none, and no other stand is that near | `UNSURE` |
+| The world has no such column | `UNSURE` |
+
+A wrong yes takes a waypoint on another floor. So only a stand says yes. Without one, beside a wall, over an edge or
+behind a hole, a height alone cannot tell floors close above each other apart, however the level got there. The
+creature goes on towards the waypoint, which always lies on a stand, and asks again. In the middle of that column the
+answer is yes for feet within half the body's height of the height at rest, less half the millimetre below, so a body
+that stops there loses a few ticks. One that cannot stop takes the walk to the next waypoint as the answer, or it
+turns back to this one again and again.
+
+*Heights.* The stands are compared by the height at which the body would rest at the very point of its feet, the one of
+`khaoz_nav_rest_heights`. The height in the middle of a column is not enough: towards a corner a level can rise or fall
+by a step and a half, which is more than the room between two floors of a low body. So a body at its very height at rest
+on the stand of a waypoint is on the level of the leg in the whole column.
+
+*Other floors.* A body is under a level that lies at least its height over the feet. It is on another floor when it fits
+between the level and a captured surface that the feet are nearer to, whether or not anybody may stand there. Any other
+body below a level is on its way up to it. A height is at least twice the radius here, and a step at least a
+millimetre, or a body without one would lose its own level to rounding. Floors just the body's height apart can lie a
+millimetre closer. Two rounded heights stay within that up to 16,384 m above or below zero, so the ground has to lie
+there. Along X and Z the answers are the same 30 km out.
+
+Only the height in the middle of its column is known of a surface. Towards the feet it can rise or fall by a step for
+each cell, and on a slope a capsule rests above the floor straight under it, by up to
+`radius * (sqrt(1 + 2 * (step / cell)^2) - 1)`. Where the feet could be on such a slope the answer is `UNSURE`. Under
+the level a body needs its own height below it, right at the feet too, so the ground under a low floor is no question.
+In the middle of a column only feet about half the body's height off the height at rest, or more, leave anything open,
+so a creature that goes on gets its answer there. Ground nearer above a stand than the body's height is no floor
+either, because a stand has that room free. A stand with steps to all sides rests as its floor slopes, and its height
+at the feet says it. Between the middles of the columns that a step joins the ground counts as even: the bake has no
+hollow or hump between them, and neither does a route.
+
+*Rims.* The column under the middle of the feet decides, as it does for the start of a search and on a whole map. So a
+body that hangs on the rim of a deck, with its middle beyond the edge, is on the level below. It goes on, comes down and
+follows its route. `UNSURE` would hold it there when the waypoint lies right under it.
+
+*Holes.* A level never goes on behind a hole: what stands there may be another deck behind a rail.
+
+*Cost.* The heights at the feet take the neighbour columns, about as much work as all the rest. A block therefore stores
+for each stand [how far its height can be from the middle one](src/worlddata/nav/rest_spread.cpp) within its column, and
+the exact heights are only worked out where that range leaves the answer open. The range comes from the block alone. A
+stand at the border of its block has none, so no neighbour can make it wrong and the order in which blocks come does not
+matter. It takes four bytes for each surface and body, and nothing in a level block.
+
+Ask for a body that something carries, or that has come down in the column where it lands. In the air over a deck the
+answer can be yes. On the way to the first waypoint `from.rank` is `KHAOZ_NAV_NO_RANK`, and a greater one is refused as a
+wrong argument. A leg gets `NO` when the list does not have the stand from which its level is followed: the one at its
+nearer end, or where it ends when the level changes on the way.
+
+The stand under a body has the rank that `khaoz_nav_find_rests` names when both can answer. It reads the column of the
+feet alone, so it also answers where a block that the rest question needs around them is not loaded.
+
+A view answers from the newest list. A route's ranks count in that list as long as `khaoz_nav_route_step` calls the
+route current. `BLOCK` says that no way gave a yes and that one needs a block that exists and is not loaded. Every
+column on the three ways lies within the body's radius of the leg when the feet do, the columns beside the feet lie
+within half a cell more, and a current route holds the blocks of all of these, so such feet never get it. A question
+that closed missing blocks is the exception: its route can pass closer to one. Ask with `close_missing` for the bodies
+on such a route. A missing block then counts as one without any ground, the heights end level towards it as towards a
+wall, and `BLOCK` never comes. A follower that takes a waypoint early stands farther from its next leg for some ticks.
+It can get `BLOCK` or `UNSURE` there, and steers on until it comes closer. During a drop the route may be old. Pass the
+drop then: the blocks that it holds answer, also when the newest list has others in their place, and every other block
+that exists counts as missing. A landing in the last column before a block that the drop does not hold gets `BLOCK`
+between its middle and that border, unless the body closes missing blocks.
 
 **What a list checks.** A file cannot know which stands another square has. So a new list follows each step, note and
 link that leaves one of its blocks, and refuses it with the column where the stand is missing. It looks again only at the
@@ -3796,7 +3980,7 @@ lease and compares it with `TileGroundTriangles.Build`.
 
 Steps 15200 to 15207 replay the [drawn ground sample](src/worlddata/tiles/ground_height.hpp) with the payload of steps
 15001 to 15015 and two more operations. The native side calls the kernels. The managed side calls the C exports and
-compares them with `TileGroundHeight.TrySample` and `HeightAt`.
+compares the bilinear height with `HeightAt`.
 
 | Operation | Query | Result fields |
 | --- | --- | --- |
@@ -4404,8 +4588,9 @@ direct and the captured build of the renderer.
 Steps 24100 to 24112 build [world interiors](#world-interiors) and take the
 [five steps of a reader](#from-the-rows-to-an-interior-cut) on their rows. Those steps are in
 [tiles_interior_steps.hpp](tests/tiles_interior_steps.hpp), one function each, over the public headers alone. They are the
-worked example for a renderer. The oracle calls `TileWorldInteriors.Collect` itself, and the generator refuses a checkout
-whose collector is not the pinned one. `Collect` throws as soon as a region stands at an end of the coordinate range, so
+worked example for a renderer. The oracle calls `TileWorldInteriors.Collect` itself, which stands
+[beside it](../KhaozEngine.WorldData.Tests/Tiles/Oracle/TileWorldInteriors.cs) as the reference and in no package. The
+generator refuses a checkout whose collector is not the pinned one, apart from its namespace. `Collect` throws as soon as a region stands at an end of the coordinate range, so
 only native tests cover rooms there.
 
 Steps 24113 to 24116 ask the [indoor fill](#indoor-fill). `TileInteriorFill` is internal to the renderer, which this test
@@ -4773,13 +4958,17 @@ for the fade and none of its faces. A scene keeps the same list for each patch t
 
 Before a scene reads anything, [`scene_ground_search`](src/worlddata/map/scene_ground_search.hpp) asks the index of the
 scene for every patch that one of its windows will find, by the rule of the search that finds it: the main window, the
-two metres around each seat on the ground, and the windows of plants. `search_reach` says for one floor how far beside a
-window its search can find a patch, and the scene asks as far as its widest floor needs. So each patch that a view meets
-is whole. A patch with a list is read again when it stores a ring over the scene (`scene_native_ground`). A view that
-meets a patch which its scene did not read whole is incomplete with `unloaded` (`acquisition_window::holds_whole`) and
-takes nothing from it. `window_expansion::whole` is the only way by which a patch becomes one that the window meets. The
-window over painted buildings asks for cells and heights alone (`acquisition_request::ground_alone`). A list of names is
-charged before it is made and stays charged in the inventory of the product that keeps it (`held_bytes`).
+two metres around each seat on the ground, and the windows of plants. `search_reach` says for one floor how far beside
+a window its search can find a patch, and the scene asks as far as its widest floor needs. So each patch that a view
+meets is whole. A view also asks for patches by their slots alone, on each moved support floor and on the floor and the
+ceiling of each footprint under it (`effective_bound_slots`). Their ground may lie beside the window, so
+[`scene_slots`](src/worlddata/map/scene_slots.hpp) asks for the same slots, also for the footprints of placed buildings
+that end at ground of the map (`scene_built_footprint`), and the scene reads the patches in them that it does not have
+yet. A patch with a list is read again, as a whole, when any of its records lies over the scene (`scene_reach`). A view
+that meets a patch which its scene did not read whole is incomplete with `unloaded` (`acquisition_window::holds_whole`)
+and takes nothing from it. `window_expansion::whole` is the only way by which a patch becomes one that the window
+meets. The window over painted buildings asks for cells and heights alone (`acquisition_request::ground_alone`). A list
+of names is charged before it is made and stays charged in the inventory of the product that keeps it (`held_bytes`).
 
 The acquisition captures the surfaces used by geometry and follows paint targets iteratively. Footprint bounds preflight every fresh slot before any of their patches are
 read. Bound slots are visited by footprint ID, cell, lower then upper bound, and slot Z then X.
@@ -4800,13 +4989,14 @@ windows across six maps in both forms, including 108 membership queries through 
 **Effective windows**
 
 An [effective context](src/worlddata/map/effective_source_input.hpp) supplies authored surfaces,
-borrowed local patches, digests, record poses and storey owners. The generated source pins that
-context, indexes transformed patch and incident bounds, and refuses a present cell that collapses
-after freezing its turned corners. A generated payload consumes its authored record count only on
-its first read in a session. Incident lookup charges the same metadata inspections as a full
-traversal before querying the index. The index holds a wall by the box around both of its chains, and a
-link by the box around its owners, openings and portals. Without one of them the record has no place
-there, and only a window over its own patch says what is missing.
+borrowed local patches, digests, record poses and storey owners. The generated source pins that context,
+indexes transformed patch and incident bounds, and refuses a present cell that collapses after freezing
+its turned corners. A generated payload consumes its authored record count only on its first read in a
+session. Incident lookup charges the same metadata inspections as a full traversal before querying the
+index. The index holds a wall by the box around both of its chains, and a link by the box around its
+owners, openings and portals. Without one of them the record is not in the index and comes only when its
+patch is read for another record. A wall that still has one chain stands where that one lies, and only a
+window there says what is missing.
 
 A composed source groups native descriptors by pose in encounter order and visits the generated
 source last. Each posed group uses an inverse-turned discovery rectangle with a freeze-quantum
@@ -5877,10 +6067,9 @@ markers in unloaded regions can survive. The [fixture inventory](tests/fixtures/
 names the public inputs, migration callbacks, expected rows and save checks. Standalone prefab
 files stay in the managed tests.
 
-The streaming comparison also asks both worlds for every [compared product](../KhaozEngine.TileWorld/README.md#compared-products)
+The streaming comparison asks both worlds for every [compared product](../KhaozEngine.TileWorld/README.md#compared-products)
 after each edit, save, unload, failed load, deletion, restore and catalog repair. It publishes the control through a second
-document, so the control itself never gets a native counterpart. The two worlds have to give the same native rows, and each has to match
-its own managed answers. Only the deck rows have their managed comparison elsewhere, in the tile physics tests.
+document and checks that the native rows agree. The fixtures also check relevant public answers and frozen reference rows.
 [TileProductCheckpointTests](../KhaozEngine.WorldData.Tests/Tiles/TileProductCheckpointTests.cs) does the same on a world with
 a ramp, water, decks, boxes and a clearance overlap. It holds one borrow while the world is edited, published again and saved,
 and it reads a finished bake and a prepared clearance check after the document's counterpart has closed.
@@ -5892,8 +6081,8 @@ tree. The diagnostic writes the compared trees and a `receipt.json` with relativ
 bytes, hashes, decoded rows, validation findings and identities. Keep that output with the input's
 private evidence. The normal test runs exclude diagnostics.
 
-The diagnostic [TileReadWorkloadTests](../KhaozEngine.WorldData.Tests/Tiles/TileReadWorkloadTests.cs) times each managed
-tile read beside its native counterpart, on a generated world or on the world folder in `M5_WORLD`. Run it in Release
+The diagnostic [TileReadWorkloadTests](../KhaozEngine.WorldData.Tests/Tiles/TileReadWorkloadTests.cs) times public C#
+entry points and direct native reads on a generated world or on the world folder in `M5_WORLD`. Run it in Release
 with `DOTNET_TieredCompilation=0`. Its rows go to the test output, or to the folder that `M5_WORKLOAD_OUT` names, which
 must not hold a finished run. There they get the name `tile-reads.tsv` only after every answer of both sides has matched,
 so a failed run leaves `tile-reads.tsv.partial`. The columns are the case, the side, the part, the calls, the total
@@ -5905,6 +6094,8 @@ which on the native side also opens the read. With thousands of questions such a
 them. It finds a current copy of the world, with two exceptions. The rebake opens the first read after an edit, so it
 publishes the edited region. The clearance check starts without a copy, makes one and ends it. Any other operation that
 finds no copy also pays the `open` row for the first of a document. A case that managed code cannot call says `not there`.
+The diagnostic label `managed` identifies the C# entry point, which can itself call C++. The snapshot path timing uses
+a copied flag map. Production path searches read the live map.
 
 The rows after the clearance check come from [TileEditWorkload](../KhaozEngine.WorldData.Tests/Tiles/TileEditWorkload.cs) and
 have no counterpart to compare with. They are what a change costs: a value of a layer by index and through `foreach`, the
@@ -6257,7 +6448,8 @@ into a range inside them. An extent past the bounds stops at them, and NaN takes
 
 Three exports repeat [TileGroundTriangles](../KhaozEngine.TileWorld/TileGroundTriangles.cs) through one
 [native kernel](src/worlddata/tiles/ground_triangles.hpp). `khaoz_tiles_is_drawable` answers `IsDrawable`.
-`khaoz_tiles_describe_cell` answers `TryDescribe`, or `TryDescribeIncludingNoDraw` when `include_no_draw` is 1. The
+`khaoz_tiles_describe_cell` answers `TryDescribe`. With `include_no_draw` 1 it also describes a tile with an underlay
+that is marked `NoDraw`, as a pick sees it. The
 order of the reads is part of the contract, because the first one that fails decides the outcome. A tile that stops
 early never reaches a short layer behind that point.
 
@@ -6296,7 +6488,7 @@ A region that is missing or draws nothing is a mesh with both counts zero. The f
 mesh with an outcome and zero counts. When either array is too short, the call reports both required counts and fills
 neither, so two null arrays with zero capacities ask for the sizes.
 
-`khaoz_tiles_sample_ground` answers `TileGroundHeight.TrySample` and shares its records with
+`khaoz_tiles_sample_ground` answers the height of the drawn triangles at a point and shares its records with
 `khaoz_tiles_sample_bilinear`. Its [kernel](src/worlddata/tiles/ground_height.hpp) takes the triangles of the tile under
 the point from `describe_ground`, so the height follows the split and the effective cut that the ground is drawn with.
 The bilinear height crosses both. They also part ways where there is no ground to stand on:
@@ -6570,8 +6762,8 @@ the walk needs them and the arrays as that search left them. It needs no lease.
 - `khaoz_tiles_read_path` checks the chain before it looks at the capacity of the output, so a required count always
   belongs to a walk that can be read. A short output stays as it is.
 
-Only comparison tests call the two exports, directly and through the internal
-[path adapter](../KhaozEngine.TileWorld/README.md#path-search-comparison).
+Comparison tests exercise these snapshot exports directly and through the internal
+[path adapter](../KhaozEngine.TileWorld/README.md#path-search-comparison). Public searches use the live map below.
 
 `khaoz_tiles_map_create` owns a live collision map. Each region retains one block of 16-bit flags, with every
 4096-cell plane stored consecutively. `khaoz_tiles_map_set_regions` changes the region table as a batch. A block
@@ -7837,6 +8029,10 @@ it, and no ring of squares is read in advance: on three made-up maps every fifth
 index, in the window made wider by the longest search of any floor. A folder has no such number. It takes the squares
 of the window with everything whose row reaches there, the slots that the search looks at on each floor of `map.json`,
 and further out only the rows of turned floors, which have a mark. The rule itself is the same class for both.
+`patches_in` names the patches of a floor in some slots, for what views ask for by their slots alone. A folder looks in
+the squares that these slots cover, and for a moved floor in its home square. They count like all squares of the window,
+so a damaged one ends it. The capture of a square does not know whether the floor above a room of a building is ground of
+the map. It keeps every name that no building of the square has, and `scene_slots` leaves out those that are not.
 Every file goes through that class, and it ends a window in one place: a damaged file is `corrupt`, a save that ran is
 `stale`, too little room is `capacity_exceeded` with `MaxFolderBytes`, and no memory is `out_of_memory`. From then on
 every question gets the same end, because something can have been kept in part. After `end_reading` every load is
@@ -7980,9 +8176,9 @@ channels are built in [height_channel.cpp](src/worlddata/tiles/height_channel.cp
 [materials_channel.cpp](src/worlddata/tiles/materials_channel.cpp), and the Objects and Archetypes channels in
 [objects_channel.cpp](src/worlddata/tiles/objects_channel.cpp) and
 [archetypes_channel.cpp](src/worlddata/tiles/archetypes_channel.cpp). The world description is built in
-[world_description.cpp](src/worlddata/tiles/world_description.cpp). Only tests call the reads so far. There
-is no renderer C export or change to the managed TileWorld routes.
-[Native tile world reads](../docs/design/TILEWORLD-NATIVE-READS.md) has the reasons behind this shape and the costs.
+[world_description.cpp](src/worlddata/tiles/world_description.cpp). The native
+[render producers](#producers-area) call this reader for ground and cover and read world interiors for the cut.
+[Native tile world reads](../docs/design/TILEWORLD-NATIVE-READS.md) explains the callers, read costs and table rules.
 
 The two channels of [ground cover](#ground-cover) are built in
 [cover_channel.cpp](src/worlddata/tiles/cover_channel.cpp) and the rows of [world interiors](#world-interiors) in
@@ -8020,8 +8216,8 @@ record empty. Each step runs only when the ones before it pass:
 The first row that applies gives the reason and the key, so a foliage layer that stops the batch comes before an
 unreadable region.
 
-An unreadable region has the reason `ManagedOnlyInputs`, because only the managed read may still answer there.
-A resident region is readable for a channel when all of these hold:
+The region reader uses `ManagedOnlyInputs` for inputs outside its contract. A resident region is readable for a
+channel when all of these hold:
 
 - It holds plane zero and the requested plane.
 - Each layer that the channel reads on the requested plane is absent or has at least 4,096 values. So are the heights
@@ -8032,10 +8228,8 @@ planes count.
 
 The region and generation reads check this before any build, for every region that a requested channel depends on.
 If one is not readable, the whole read is refused with the key of the first such region by signed `rx`, then `rz`.
-So one bad region never hides behind a partial result, and nothing of that read is cached. The managed read is less
-strict and throws only when it reaches the bad value. No load produces such a region. Only code that changes the
-managed document directly can make one, with a higher `PlaneCount` after the regions exist. A layer that is too short
-comes from native code alone.
+So one bad region never hides behind a partial result, and nothing of that read is cached. Public document queries
+also refuse a region plane-count mismatch during hand-over. Set `PlaneCount` before adding regions.
 
 `KHAOZ_OK` means every requested slot in the caller's fixed `tile_region_products` aggregate
 is filled and the refusal reason is `None`. A semantic refusal returns
@@ -8517,7 +8711,8 @@ measured in 64 bits, so one that ends past the last tile is cut there, while the
 
 #### World interiors
 
-`read_world_interiors` returns what `TileWorldInteriors.Collect` derives from the document, for the whole world. It
+`read_world_interiors` returns what the C# reference `TileWorldInteriors.Collect` derives from the document, for the
+whole world. It
 knows no window and no mesh, because both belong to the renderer. It is no channel of a region, since an empty world
 has no region to ask for. Such a world gives a product without rows. `read_world_interiors_generation` returns the
 generation without a build, as `read_region_generations` does.
@@ -8534,9 +8729,9 @@ order, and the first that applies wins:
 | `ManagedOnlyInputs` | The tile size is outside 0.001 to 1,000 metres. | The geometry block |
 | `ManagedOnlyInputs` | A region lacks a plane of the world, has a height layer with fewer than 4,096 values or a settings layer with any other number than 4,096, or stores a roof on a plane that the world lacks. | The first such region |
 
-Settings are stricter than for a region, because the managed collector walks the whole layer. It puts surplus values
+Settings are stricter than for a region, because the C# reference walks the whole layer. It puts surplus values
 on the tiles north of the region. The limits of the tile size are those of [the bound of Cover](#the-bound-of-cover),
-and the managed collector has none.
+and the reference has none.
 
 | Table | Order and how a reader finds its rows | Empty |
 | --- | --- | --- |
@@ -8551,7 +8746,7 @@ and the managed collector has none.
   is the smaller one. Use them for outlines and for the touch test. A tile times the tile size is another float for
   sizes such as 1.2 m. A footprint with a negative size keeps its raw edges, so its `west_x` or `north_z` is the greater
   one, and the touch test takes them like that.
-- `cell_metres` is `CellSizeFor` of the tile size. A window takes it as its cell size.
+- `cell_metres` is the largest cell of at most 25 cm that divides the tile size. A window takes it as its cell size.
 - A volume runs from `lowest_plane` through `top_plane`. `ceiling_y_metres` can be below `floor_y_metres`, when an
   authored upper plane dips under the lower one.
 - `archetype_key` is what the object stores. `archetype_id` is the id inside the record that the key resolves to. A
@@ -8587,13 +8782,13 @@ pays for it. A version that fails is looked at again by every read.
 
 These steps give a renderer the result of `Collect` on the live catalog, except for the broken rooms of step 3. The
 view's [producer](#producers-area) follows them. Line numbers are those of
-[TileWorldInteriors.cs](../KhaozEngine.TileWorld/TileWorldInteriors.cs) unless another file is named.
+[TileWorldInteriors.cs](../KhaozEngine.WorldData.Tests/Tiles/Oracle/TileWorldInteriors.cs) unless another file is named.
 
-1. **Check the window** (line 51). It needs a finite corner, a finite and positive cell size, 1 to 4,096 cells and a
+1. **Check the window** (line 53). It needs a finite corner, a finite and positive cell size, 1 to 4,096 cells and a
    far corner that is finite and beyond the first. Its cell size is for sampling the meshes (step 2). A row touches the
    window when `west_x` and `north_z` are at most its far corner and `east_x` and `south_z` are at least its near one,
-   so an edge that only touches counts (lines 266 to 271). `InteriorLattice.Corner` gives the far corner.
-2. **Load each mesh key once per collection** (lines 166 to 189), for all roofs in order. Ask the mesh source again in
+   so an edge that only touches counts (lines 268 to 273). `InteriorLattice.Corner` gives the far corner.
+2. **Load each mesh key once per collection** (lines 168 to 191), for all roofs in order. Ask the mesh source again in
    every collection, because a file can be exported again without an edit of the document, and no generation shows
    that. Sample a mesh at half the cell size of the window. A roof is unreadable when its key is absent or blank, when
    the source has no mesh, when `validate_mesh` refuses the mesh (no triangle, a partial one, a position that is not
@@ -8602,18 +8797,18 @@ view's [producer](#producers-area) follows them. Line numbers are those of
    samples. The highest point of a readable roof is its highest sample plus `local_to_world.rows[3][1]`. Take the
    samples and not the vertices, because a sample between two vertices can round above both. Keep the checked mesh with
    its samples. The field clips the triangles of the roofs, and a second load could give another export.
-3. **Take the encoding from all volumes of the world** (lines 57, 66 to 74 and 85 to 96). Leave broken rooms out first
+3. **Take the encoding from all volumes of the world** (lines 59, 68 to 76 and 87 to 98). Leave broken rooms out first
    and log one line for each, for which the example lists them: a ceiling below its floor, or two opposite `sides` that
    round to the same value far from zero. `Collect` keeps them, and the [field
    builder](../KhaozEngine.Primitives/InteriorCut/InteriorHeightFieldBuilder.cs) then throws in the frame (lines 26 to
    28). The base is the lowest floor. The top is the highest of each ceiling and of its own readable roofs. A tall roof
    that no volume names does not count, and a distant room without a roof does. No volume gives 0 and 0. The step is
    0.01 m up to a range of 655.35 m, and the range divided by 65,534 above it. A top below the base has no encoding, and
-   neither has a world in which one of these heights is not finite, a roof with a broken matrix included. The managed
-   collector throws there.
-4. **Only then cut by the window** (lines 75 to 82 and 251 to 257). Keep the volumes whose `sides` touch it, in order,
+   neither has a world in which one of these heights is not finite, a roof with a broken matrix included. The
+   reference throws there.
+4. **Only then cut by the window** (lines 77 to 84 and 253 to 259). Keep the volumes whose `sides` touch it, in order,
    each with its readable roofs in order. The outline is southwest, southeast, northeast, northwest.
-5. **Report in this order** (lines 97 to 102, 157 to 159 and 181 to 182): each touching unsafe wall, then the first
+5. **Report in this order** (lines 99 to 104, 159 to 161 and 183 to 184): each touching unsafe wall, then the first
    touching unreadable roof per `archetype_id`, then an encoding step above 0.01 m. Test the touch before the id, or a
    distant roof hides a near one.
 
@@ -8868,11 +9063,13 @@ header bytes, including system headers, to the data that [ccache compares](https
 The compiler audits remove only the configured ccache launcher.
 
 The receipt and RID inventory report `reused_objects` from that build's ccache statistics.
+The receipt also reports `cache_misses`, the compiled objects that went into the cache, forced compiles included.
 A build without an object cache reports zero. Unavailable statistics prevent qualification.
 Host tests and GPU test suites can pass `--allow-reused-objects` to accept a stage with reused objects or
 an older stage without a count. GPU qualification records carry the count from the selected stage.
 The local feed, releases, packaged GPU qualification and GPU qualification that requires an exact
-Product CI dispatch require an explicit zero count. Gate 3 also requires zero in its stage records and feed inventory.
+Product CI dispatch require an explicit zero count. The feed, releases and packaged GPU stages also require
+all four RIDs to have been built by the run itself. Gate 3 requires zero in its stage records and feed inventory.
 
 ### Object cache of Product CI
 
@@ -8881,7 +9078,22 @@ or merge group restore the objects that the last build on `main` saved and compi
 The key is `native-objects-v1-<build or worlddata>-<rid>-<hash>-<run id>`, restored by prefix. The hash
 covers the build recipe, the manylinux Dockerfile, its package lists and their install script. A failed
 restore compiles everything without the cache. Every other event compiles everything, and no pull request
-or merge group saves. Windows and macOS have no object cache.
+or merge group saves.
+
+An explicit qualified Mac build can use the recipe ccache with `--objects`. It runs the launcher for
+C, C++, Objective-C and Objective-C++, with direct mode disabled. The compiler check hashes the
+actual Apple Clang drivers and macOS SDK identity. A cached build verifies that CMake selected those drivers
+or their Xcode stubs. Mac builds remove `CCC_OVERRIDE_OPTIONS`. The preprocessor wrapper hashes flags and the
+raw bytes of dependency files, including SDK headers. Qualified Mac builds record the toolchain in their
+build receipt. A clean library run builds the Mac without ccache. Apple Clang builds of Jolt
+omit timestamps in its precompiled header, including builds without ccache. The engine's own
+precompiled headers remain disabled in qualified builds. Before each Mac cache lookup, ccache runs the preprocessor
+for the translation unit, so `Build: native-osx-arm64` still catches missing includes with warm objects.
+A same-repository PR or merge group restores the newest main archive matching the Xcode and SDK digest
+when the Mac verdict permits it. A miss, failed restore or changed archive compiles from nothing. The cache folder
+is the ignored `native/out/mac-native-objects`. When the build produces new cache entries, the job uploads the
+objects used by the build for three days. The summary records size, upload time, reuse, total objects and build time.
+The producing jobs warn and summarize when an upload, promotion or save fails.
 
 A library run is Product CI dispatched with `native-library`. It builds the native library alone: the four
 `Build: native-<rid>` jobs, the world data jobs, `Package: native`, the Linux package smokes, `Test: secrets`
@@ -8910,9 +9122,10 @@ compiled objects are kept, or dispatch a new library run.
 gh workflow run product-ci.yml --ref main -f native-library=true
 ```
 
-Windows and macOS build on a Linux runner in a library run when a stage with zero reused objects exists whose
-source has the same repository tree and native inputs as this commit, whatever its commit and whatever the
-event of its run. The same tree means every source and script is byte for byte the same, and a merge group that
+The command compiles all four platforms from nothing. The separate library run started by a push to `main`
+can take over Windows and macOS stages on a Linux runner when a stage exists whose source has the same
+repository tree and native inputs as this commit. The Windows stage requires zero reused objects. A Mac stage
+keeps its verified count, including a positive one, through `Package: native`. A merge group that
 reused its pull request run leaves no other stage. A stage of another tree is built again, even with the same
 native inputs. `Scope` looks first at the runs of this commit and of its parents. A search that takes over
 six minutes ends with no stage. The build job checks the tree again, names this commit in the
@@ -8925,7 +9138,25 @@ never cancelled, and a newer one replaces a waiting one, since it contains the o
 group of its ref and replaces a waiting run too, so rerun a job when none waits, or dispatch a new library run.
 
 [`native-library.yml`](../.github/workflows/native-library.yml) holds everything that needs write rights, and
-GitHub takes it from `main`. A push to `main` that changes `native/` dispatches the library run.
+GitHub takes it from `main`. A push to `main` that changes `native/` dispatches the library run with takeover.
+Before dispatch, Ubuntu can promote the Mac object folder from the successful same-repository PR or merge
+group that tested the exact landing tree. It checks the producing job's upload digest and build receipt against
+the qualified stage. A refusal leaves the previous archive available and the dispatch continues. The Mac archive
+key includes the Xcode and SDK digest. The next cache maintenance run keeps the newest generation. Promotion
+takes no Mac runner time.
+At 18:10 UTC the same workflow dispatches a clean run unless the newest finished Mac comparison covers the current
+native tree and is `different`, or `equal` and at most four days old. The artifacts of a landing live seven days, so
+a refresh after four days still finds its partner. An `unreadable` comparison starts a run, and a replaced, carried
+or partnerless run is no finished comparison. The three-hour lead leaves room for builds, comparisons and typical
+queueing before Nightly Mac at 21:10 UTC.
+`Test: native-object-bytes-osx-arm64` compares the shipping object digests with those in the authenticated
+landing build's `shipping-objects.txt`. The linker output and precompiled headers are outside the comparison.
+Another Xcode or SDK is `no-partner`. Mac reuse requires an equal comparison at most seven days old with no
+later red comparison. Both `different` and `unreadable` are red. A red comparison still counts when its run or a
+rerun of it was cancelled, an equal one does not. While a clean run is being rerun its verdict is open, so the
+Mac reuses nothing. Only dispatches titled `Product CI native library clean` can give a Mac verdict.
+Nightly Mac reports the last passing comparison and its age, reuse status and the reason it is off. It also warns
+when the newest native landing has no Mac cache entry.
 
 The end of a library run wakes nothing, because the token of a workflow started it and GitHub sends no event for
 such a run. The second job, `Deploy: native object caches`, wakes when Product CI or Shader stage cache completes.
@@ -8933,8 +9164,9 @@ It takes nothing from the run that woke it. It asks GitHub for the finished libr
 artifact `native-library-done-<run>-<attempt>`, with which the job marks each one it is done with. It takes the
 oldest one after the last mark. A rerun counts only while no newer one is done. One job works at a time.
 
-Maintenance keeps the newest archive on `main` for each Linux object job and platform, each shader runner OS
-and architecture, and the sanitizer objects, even when no library is due. An incomplete or failed cache listing
+Maintenance keeps the newest archive on `main` for each Linux object job and platform, the Mac build,
+each shader runner OS and architecture, and the sanitizer objects. It trims even when no library is due.
+An incomplete or failed cache listing
 leaves the archives alone. If the pages disagree, maintenance logs the deferral and exits successfully unless a
 difference purge is due. A failed list request leaves the job red. An archive already removed counts as deleted.
 A due library run also supplies its `native-object-compare-<rid>` artifacts as data. When a `status` says
@@ -8948,7 +9180,7 @@ no difference. When GitHub lets the job down it leaves no mark, and the next one
 The repository budgets 8.5 GB for lasting caches and 10 GB during fills. The budget uses the measured Linux
 archives before higher compression, around 2.50 GB for one generation of the four jobs. Sanitizer objects use
 around 0.45 GB for their newest generation, shader stages use 0.12 GB, Windows NuGet uses 1.29 GB and the other
-caches use 0.84 GB. The planned macOS generation has 0.65 GB of room and brings the projected lasting total
+caches use 0.84 GB. One Mac object archive is budgeted at 0.65 GB and brings the projected lasting total
 to 5.86 GB. With one replacement each for the native, sanitizer and shader archives, simultaneous fills
 are projected at 9.58 GB using the measured Linux sizes before level 9 compression. Trimming waits for the
 end of the next Product CI or Shader stage cache run. A second library run can save archives before then
@@ -8959,13 +9191,14 @@ Make room before adding a cache family and check both budgets. Windows caching w
 
 Three things turn reuse off, and `Scope` reads them in each pull request and merge group run.
 
-- The newest library run on `main`. A platform reuses only when its byte check there ended in success, or was
+- The newest comparison verdict on `main`. Linux reuses only when its byte check in the latest library run succeeded, or was
   skipped in a run where nothing failed. A red check, a check skipped because a build or a world data job failed,
   and a cancelled run offer no reuse. While a run is being rerun it offers none either, since its verdict is open.
   A run that has not finished its first attempt is passed over, and so is a waiting run that a newer one replaced,
-  which has no job. Without any library run there is no cache, so reuse stays allowed.
+  which has no job. Without any library run there is no Linux cache, so reuse stays allowed. Mac reuse starts
+  once a clean comparison with a partner succeeds and follows the Mac verdict described above.
 - An open issue with the label `native-object-cache-off`, for the platforms its title names, such as `linux-x64`.
-  A title that names none turns off both. Only people with write access can set the label.
+  A title that names none turns off every platform. Only people with write access can set the label.
 - An entry under `native-objects-` on the run's own ref or, for a pull request, on its base branch when that is not
   `main`. A pull request that changes the workflow can save one, and GitHub restores it before one of `main`. Other
   runs cannot read it and go on reusing. The summary names the ref. Reuse returns when the entry is deleted or
@@ -8976,8 +9209,8 @@ its closing. After a real difference, every library run for the same native inpu
 the landing exists, whatever other pull requests build. Reuse then stays off until a later native landing has a
 green comparison. The pull request run of that landing compiled everything, since reuse was off, so it is an
 honest partner. Once the artifact of the landing has expired, after seven days, the wrong library can no longer be
-compared. A library run then takes another run or finds no partner, can end green and allows reuse again. The
-issue still holds reuse off until someone closes it.
+compared. A Linux comparison can then take another run or find no partner and allow Linux reuse again.
+The Mac requires a successful clean comparison with a partner. The issue also holds reuse off until someone closes it.
 
 The first and the last need no write right and do not wait for the job of `native-library.yml`. The switch issue is a
 record and a message. Only the trimming and that message depend on that job, so they come with the next Product CI
@@ -9118,7 +9351,7 @@ enumerated. Core queries exercise library loading without initializing any domai
 a macOS 15 arm64 runner and also checks the portable publish layout. The Linux musl smoke requires
 the typed unsupported RID refusal.
 `Test: native-lint` checks declaration and export guard fixtures, vendoring, compile-command
-includes, formatting, generated bindings and the pack contract. `Test: native-tidy` runs `scripts/clang-tidy.sh` in
+includes, formatting, generated bindings and the pack contract. `Test: native-tidy` runs `scripts/tidy-source.py` in
 three parts, each on every third source. [`Test: native-sanitized-linux-x64`](#sanitizer-cache) builds the
 same preset with ASan and UBSan and runs CTest.
 The include guard and clang-tidy share source selection. A CMake-generated Clang precompiled-header

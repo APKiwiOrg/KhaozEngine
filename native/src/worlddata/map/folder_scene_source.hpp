@@ -49,6 +49,8 @@ class folder_scene_source final : public scene_source {
     [[nodiscard]] const scene_owner* owner(std::string_view id) const override;
     [[nodiscard]] std::optional<scene_patch> patch(std::string_view id) const override;
     [[nodiscard]] std::vector<patch_key_view> patches_of(std::string_view surface) const override;
+    [[nodiscard]] std::vector<patch_key_view> patches_in(std::string_view surface,
+                                                         std::span<const surface_slot_rect> slots) const override;
     [[nodiscard]] const map_surface* surface(std::string_view id) const override;
     [[nodiscard]] std::optional<patch_key_view> record(std::string_view id) const override;
     [[nodiscard]] const standalone_transform* pose(scene_dependency_key key) const override;

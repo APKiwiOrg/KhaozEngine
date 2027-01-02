@@ -34,11 +34,6 @@ public class TileGroundMesherSlotTests
         doc.SetUnderlay(39, 41, 0, Stone);
         doc.SetUnderlay(41, 41, 0, Wood);
 
-        Assert.Equal(Grass, TileGroundMesher.CornerMaterial(doc, 40, 40, 0));
-        Assert.Equal(Dirt, TileGroundMesher.CornerMaterial(doc, 41, 40, 0));
-        Assert.Equal(Stone, TileGroundMesher.CornerMaterial(doc, 40, 41, 0));
-        Assert.Equal(Wood, TileGroundMesher.CornerMaterial(doc, 41, 41, 0));
-
         List<ModelVertex> tile = TileVertices(Build(doc), doc, 40, 40);
         Assert.Equal(6, tile.Count);
         foreach (ModelVertex v in tile)
@@ -77,7 +72,8 @@ public class TileGroundMesherSlotTests
         Assert.Equal(new Vector2(SlotOf(Grass), SlotOf(Dirt)), sw.Uv);
         Assert.Equal(SlotOf(Stone), sw.Tangent.X);
         Assert.Equal(SlotOf(Wood), sw.Tangent.Y);
-        Assert.Equal(TileGroundMesher.CornerJitter(doc, 40, 40, 0), sw.Tangent.Z, 1e-6f);
+        // The mean of the two tiles that touch this corner, (39, 39) and (40, 40).
+        Assert.Equal(0.9984204f, sw.Tangent.Z);
         Assert.Equal(0f, sw.Tangent.W);
     }
 
@@ -95,7 +91,7 @@ public class TileGroundMesherSlotTests
         doc.SetUnderlay(39, 40, 0, north);
         doc.SetUnderlay(40, 40, 0, north);
 
-        Assert.Equal(Dirt, TileGroundMesher.CornerMaterial(doc, 40, 40, 0));
+        Assert.Equal(SlotOf(Dirt), CornerSlot(doc, 40, 40));
     }
 
     [Fact]
@@ -109,7 +105,7 @@ public class TileGroundMesherSlotTests
         doc.SetUnderlay(39, 40, 0, Road);
         doc.SetUnderlay(40, 40, 0, Dirt);
 
-        Assert.Equal(Road, TileGroundMesher.CornerMaterial(doc, 40, 40, 0));
+        Assert.Equal(SlotOf(Road), CornerSlot(doc, 40, 40));
     }
 
     [Fact]
@@ -118,12 +114,8 @@ public class TileGroundMesherSlotTests
         TileWorldDocument doc = VoidWorld();
         doc.SetUnderlay(40, 40, 0, Road);
 
-        // Three of the four tiles at this corner are void. Counting void would give it a three to one majority
-        // and the corner would come back 0.
-        Assert.Equal(Road, TileGroundMesher.CornerMaterial(doc, 40, 40, 0));
-        // A corner with nothing around it at all has no material, which is the only way 0 is ever the answer. No
-        // drawn tile can reach it, because a tile that draws shares all four of its own corners.
-        Assert.Equal((ushort)0, TileGroundMesher.CornerMaterial(doc, 10, 10, 0));
+        // Three of the four tiles at this corner are void. Counting void would give it a three to one majority.
+        Assert.Equal(SlotOf(Road), CornerSlot(doc, 40, 40));
     }
 
     [Fact]
@@ -143,8 +135,6 @@ public class TileGroundMesherSlotTests
         doc.SetSettings(39, 40, 0, TileSettings.NoDraw);
         doc.SetUnderlay(40, 40, 0, Grass);
 
-        Assert.Equal(Dirt, TileGroundMesher.CornerMaterial(doc, 40, 40, 0));
-
         // The grass tile is the only one that draws, and its south west corner names the dirt slot at full weight.
         ModelVertex sw = At(TileVertices(Build(doc), doc, 40, 40), doc, 40f, 40f);
         Assert.Equal(SlotOf(Dirt), Slot(sw.Uv.X));
@@ -160,8 +150,6 @@ public class TileGroundMesherSlotTests
         doc.SetOverlay(39, 40, 0, Wood);
         doc.SetOverlayShape(39, 40, 0, TileOverlayShape.Full);
 
-        Assert.Equal(Road, TileGroundMesher.CornerMaterial(doc, 40, 41, 0));
-
         List<ModelVertex> road = TileVertices(Build(doc), doc, 40, 40);
         ModelVertex northWest = At(road, doc, 40f, 41f);
         Assert.Equal(SlotOf(Road), OneHotSlot(northWest));
@@ -174,8 +162,6 @@ public class TileGroundMesherSlotTests
         // grass. Both regions have to say so: the west mesh reaches the corner as the east side of its last tile
         // and the east mesh as the west side of its first, which are different lanes of different tiles' slots.
         TileWorldDocument doc = BorderWorld();
-        Assert.Equal(Grass, TileGroundMesher.CornerMaterial(doc, TileRegion.Size, 10, 0));
-
         GltfMesh? westMesh = TileGroundMesher.Build(doc, TileRenderTestData.Catalogs, new RegionCoord(0, 0), 0);
         GltfMesh? eastMesh = TileGroundMesher.Build(doc, TileRenderTestData.Catalogs, new RegionCoord(1, 0), 0);
         Assert.NotNull(westMesh);
@@ -191,7 +177,8 @@ public class TileGroundMesherSlotTests
         foreach (ModelVertex v in east) Assert.Equal(SlotOf(Grass), OneHotSlot(v));
 
         // The jitter has to agree there too, or the two regions meet at a visible brightness step.
-        float jitter = TileGroundMesher.CornerJitter(doc, TileRegion.Size, 10, 0);
+        float jitter = west[0].Tangent.Z;
+        Assert.NotEqual(1f, jitter);
         foreach (ModelVertex v in west) Assert.Equal(jitter, v.Tangent.Z);
         foreach (ModelVertex v in east) Assert.Equal(jitter, v.Tangent.Z);
     }
@@ -229,7 +216,8 @@ public class TileGroundMesherSlotTests
         foreach (ModelVertex v in south) Assert.Equal(SlotOf(Grass), Slot(v.Uv.X));
 
         // And its jitter is the mean of the two corners it lies between, the same averaging the weights get.
-        float expected = (TileGroundMesher.CornerJitter(doc, x, z, 0) + TileGroundMesher.CornerJitter(doc, x + 1, z, 0)) * 0.5f;
+        float expected = (AtCorner(mesh, doc, x, z)[0].Tangent.Z + AtCorner(mesh, doc, x + 1, z)[0].Tangent.Z) * 0.5f;
+        Assert.NotEqual(1f, expected);
         foreach (ModelVertex v in south) Assert.Equal(expected, v.Tangent.Z, 1e-6f);
     }
 
@@ -287,9 +275,9 @@ public class TileGroundMesherSlotTests
         // ground under it has, so its corners carry four different jitters rather than one flat multiplier.
         ModelVertex sw = At(tile, doc, x, z);
         ModelVertex ne = At(tile, doc, x + 1, z + 1);
-        Assert.Equal(TileGroundMesher.CornerJitter(doc, x, z, 0), sw.Tangent.Z, 1e-6f);
-        Assert.Equal(TileGroundMesher.CornerJitter(doc, x + 1, z + 1, 0), ne.Tangent.Z, 1e-6f);
-        Assert.NotEqual(sw.Tangent.Z, ne.Tangent.Z);
+        // Each corner has the mean of its two grass tiles, because the painted ones hide what is under them.
+        Assert.Equal(0.98834515f, sw.Tangent.Z);
+        Assert.Equal(0.9893645f, ne.Tangent.Z);
     }
 
     [Fact]
@@ -297,14 +285,8 @@ public class TileGroundMesherSlotTests
     {
         TileWorldDocument doc = GrassRegion();
 
-        // Hand-computed: the four tiles meeting at the corner each hash their own multiplier, and the corner
-        // carries their mean, which is what keeps the variation soft instead of stepping at every tile edge.
-        float expected = (TileColors.Jitter(39, 39, 0) + TileColors.Jitter(40, 39, 0)
-            + TileColors.Jitter(39, 40, 0) + TileColors.Jitter(40, 40, 0)) / 4f;
-        Assert.Equal(expected, TileGroundMesher.CornerJitter(doc, 40, 40, 0), 1e-6f);
-
         GltfMesh mesh = Build(doc);
-        Assert.Equal(expected, At(TileVertices(mesh, doc, 40, 40), doc, 40f, 40f).Tangent.Z, 1e-6f);
+        Assert.Equal(1.0071571f, At(TileVertices(mesh, doc, 40, 40), doc, 40f, 40f).Tangent.Z, 1e-6f);
 
         // The jitter is a MULTIPLIER, so it is never 0: a vertex carrying 0 renders black however bright the
         // material under it is. The default amplitude keeps it within four percent of 1.
@@ -317,7 +299,6 @@ public class TileGroundMesherSlotTests
         TileWorldDocument doc = GrassRegion();
         var options = new TileGroundMesherOptions { JitterAmplitude = 0f };
 
-        Assert.Equal(1f, TileGroundMesher.CornerJitter(doc, 40, 40, 0, 0f));
         foreach (ModelVertex v in Build(doc, options).Vertices) Assert.Equal(1f, v.Tangent.Z);
     }
 
@@ -332,7 +313,6 @@ public class TileGroundMesherSlotTests
         // value the packing cannot carry: 0, which renders black. Refusing it at the door leaves every jitter the
         // mesher writes inside (0, 2), which is what the never-zero promise rests on.
         Assert.Throws<ArgumentOutOfRangeException>(() => new TileGroundMesherOptions { JitterAmplitude = amplitude });
-        Assert.Throws<ArgumentOutOfRangeException>(() => TileGroundMesher.CornerJitter(GrassRegion(), 40, 40, 0, amplitude));
     }
 
     [Fact]
@@ -341,7 +321,8 @@ public class TileGroundMesherSlotTests
         float largest = MathF.BitDecrement(1f);
 
         Assert.Equal(largest, new TileGroundMesherOptions { JitterAmplitude = largest }.JitterAmplitude);
-        Assert.InRange(TileGroundMesher.CornerJitter(GrassRegion(), 40, 40, 0, largest), MathF.BitIncrement(0f), MathF.BitDecrement(2f));
+        GltfMesh mesh = Build(GrassRegion(), new TileGroundMesherOptions { JitterAmplitude = largest });
+        foreach (ModelVertex v in mesh.Vertices) Assert.InRange(v.Tangent.Z, MathF.BitIncrement(0f), MathF.BitDecrement(2f));
     }
 
     [Fact]
@@ -457,6 +438,10 @@ public class TileGroundMesherSlotTests
         Assert.NotEqual(-1, found);
         return Slot(lanes[found]);
     }
+
+    // The slot at the south west corner of a drawn tile, where the vertex puts all of its weight.
+    static int CornerSlot(TileWorldDocument doc, int localX, int localZ) =>
+        OneHotSlot(At(TileVertices(Build(doc), doc, localX, localZ), doc, localX, localZ));
 
     // Every triangle whose centroid falls inside the region-local tile, which identifies a tile without depending
     // on the mesher's emission order.

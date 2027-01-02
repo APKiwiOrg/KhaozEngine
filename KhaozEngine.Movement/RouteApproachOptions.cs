@@ -52,4 +52,8 @@ public sealed record RouteApproachOptions
     /// counted tick of zero travel and the raw replan moves, so the fallback alone never latches, while a raw step the
     /// guard keeps refusing latches within the window. Default null, which never returns Blocked.</summary>
     public RouteStallOptions? Stall { get; init; }
+
+    /// <summary>On a path world, whether a route goes as far as the loaded blocks allow. Otherwise the body waits for
+    /// the blocks that its route needs.</summary>
+    internal bool GoesWithoutMissingBlocks { get; init; }
 }

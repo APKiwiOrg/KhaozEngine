@@ -382,6 +382,22 @@ TEST_CASE("a map folder answers about its floors, patches and records as format 
             REQUIRE((moved == nullptr) == (found == nullptr));
             if (moved != nullptr)
                 CHECK(same_pose(moved->pose, found->pose));
+            // The slots of each patch alone, all of them with a border, and some where no patch lies.
+            const auto in_slots = [&](const std::vector<surface_slot_rect>& slots) {
+                const auto wanted = nine.patches_in(id, slots);
+                CHECK(map.ten()->patches_in(id, slots) == wanted);
+                return wanted.size();
+            };
+            const auto keys = nine.patches_of(id);
+            surface_slot_rect all{0, 0, 1, 1};
+            for (const auto& key : keys) {
+                const surface_slot_rect own{key.slot_x, key.slot_z, key.slot_x + 1, key.slot_z + 1};
+                CHECK(in_slots({own}) == 1);
+                all = {std::min(all.min_x, own.min_x), std::min(all.min_z, own.min_z), std::max(all.max_x, own.max_x),
+                       std::max(all.max_z, own.max_z)};
+            }
+            CHECK(in_slots({{all.min_x - 1, all.min_z - 1, all.max_x + 1, all.max_z + 1}, all}) == keys.size());
+            CHECK(in_slots({{all.max_x + 1, all.max_z, all.max_x + 3, all.max_z + 2}}) == 0);
         }
         const auto ten = map.ten();
         std::size_t records = 0;
@@ -1319,6 +1335,48 @@ TEST_CASE("asking a map folder again for the same place takes no more memory" *
         const auto first = ask();
         CHECK(ask() == first);
         CHECK(ask() == first);
+    }
+}
+
+TEST_CASE("the square that answers for some slots of a floor is read once, and its damage ends the source" *
+          doctest::test_suite("map_folder_window")) {
+    const auto assets = models_of("river");
+    const std::string ground = "pieces/s_0_-1.ground.jsonl";
+    const std::array<surface_slot_rect, 1> slots{{{0, 0, 1, 1}}};
+    const auto opened = [&](const std::string& place) {
+        auto source = folder_scene_source::open(place, assets, plenty);
+        REQUIRE(std::holds_alternative<std::shared_ptr<const folder_scene_source>>(source));
+        return std::get<std::shared_ptr<const folder_scene_source>>(std::move(source));
+    };
+    const auto reads_ground = [&](const folder_scene_source& source) {
+        const auto files = source.files();
+        return std::ranges::count_if(files.files, [](const auto& row) {
+            return row.file.kind == folder_kind::ground && row.file.place == square_place{0, -1};
+        });
+    };
+    const auto whole = opened("fixtures/map/format-10/river");
+    CHECK(reads_ground(*whole) == 0);
+    CHECK(whole->patches_in("floor", slots).size() == 1);
+    CHECK(reads_ground(*whole) == 1);
+    const auto squares = whole->read_squares().size();
+    const auto rounds = whole->loads().rounds;
+    CHECK(whole->patches_in("floor", slots).size() == 1);
+    CHECK(whole->read_squares().size() == squares);
+    CHECK(whole->loads().rounds == rounds);
+
+    for (const bool gone : {false, true}) {
+        CAPTURE(gone);
+        const map_copy copy("river");
+        if (gone)
+            REQUIRE(std::filesystem::remove(copy.path(ground)));
+        else
+            copy.write({ground, "x"});
+        const auto source = opened(copy.place());
+        CHECK_THROWS_AS(static_cast<void>(source->patches_in("floor", slots)), scene_refused);
+        REQUIRE(source->ended() != nullptr);
+        CHECK(static_cast<int>(source->ended()->status) ==
+              static_cast<int>(gone ? scene_status::missing : scene_status::corrupt));
+        CHECK(reason_of(source->ended()->detail).path().view() == ground);
     }
 }
 

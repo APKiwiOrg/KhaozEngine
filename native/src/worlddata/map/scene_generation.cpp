@@ -119,8 +119,8 @@ class scene_capture {
         auto registry = scene_value(prefab_identity_registry::start(root_));
         scene_foliage_capture foliage(root_.foliage(), output_.assets().graph(), output_.contents_, scan_,
                                       output_.foliage_);
-        scene_owner_capture owners(picture_.root, owner_lists_of(root_), output_.assets_, output_.root_digest_, world,
-                                   output_.contents_, scan_, foliage, observer_);
+        scene_owner_capture owners(picture_.root, owner_lists_of(output_.lease()), output_.assets_,
+                                   output_.root_digest_, world, output_.contents_, scan_, foliage, observer_);
         capture_native(owners, *registry, world, foliage, metadata.entries());
         std::vector<root_tile> tile_hashes;
         if (resident) {
@@ -281,6 +281,19 @@ std::vector<patch_key_view> scene_generation::patches_of(std::string_view surfac
     keys.reserve(found->second.size());
     for (const auto* entry : found->second)
         keys.push_back(entry->key.view());
+    return keys;
+}
+
+std::vector<patch_key_view> scene_generation::patches_in(std::string_view surface,
+                                                         std::span<const surface_slot_rect> slots) const {
+    std::vector<patch_key_view> keys;
+    const auto found = native_.by_surface.find(surface);
+    if (found == native_.by_surface.end())
+        return keys;
+    for (const auto* entry : found->second)
+        if (const auto key = entry->key.view();
+            std::ranges::any_of(slots, [&](const auto& slot) { return slot.contains(key.slot_x, key.slot_z); }))
+            keys.push_back(key);
     return keys;
 }
 

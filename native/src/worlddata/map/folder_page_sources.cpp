@@ -2,6 +2,7 @@
 
 #include "folder_child_links.hpp"
 #include "folder_homes.hpp"
+#include "folder_paint_homes.hpp"
 #include "map_json.hpp"
 #include "normal_form.hpp"
 #include "prefab_set.hpp"
@@ -139,10 +140,9 @@ void page_sources::keep(std::uint64_t bytes) {
 void page_sources::read_floor(std::string_view floor) {
     const canonical_object row(floor);
     const canonical_object frame(row.at("frame"));
-    if (const auto target = row.find("paintTargetSurfaceId");
-        row.find("role") == R"("PaintOverride")" && target && *target != "null") {
-        keep(node_bytes + row.at("id").size() + target->size());
-        paint_targets_.emplace(canonical_decoded(row.at("id")), canonical_decoded(*target));
+    if (const auto target = painted_floor_in(row); !target.empty()) {
+        keep(node_bytes + row.at("id").size() + target.size());
+        paint_targets_.emplace(canonical_decoded(row.at("id")), canonical_decoded(target));
     }
     keep(node_bytes + row.at("id").size());
     frames_.emplace(canonical_decoded(row.at("id")),

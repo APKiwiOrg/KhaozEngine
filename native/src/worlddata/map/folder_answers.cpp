@@ -70,7 +70,17 @@ std::string describe(const folder_failure& failure) {
         text.append(", found ").append(std::to_string(*failure.found_bytes)).append(" bytes");
     if (failure.found_sha256)
         text.append(" with SHA-256 ").append(hex_text(*failure.found_sha256));
+    if (const auto& most = failure.heaviest) {
+        append_thing(text.append(", most of them for "), {"surface", most->name});
+        text.append(" with ")
+            .append(std::to_string(most->floor_bytes))
+            .append(" bytes and its paint with ")
+            .append(std::to_string(most->paint_bytes))
+            .append(" bytes");
+    }
     text.append(".");
+    if (failure.heaviest)
+        text.append(" Make two floors out of it in two squares, or give its paint larger cells.");
     if (failure.fault == folder_fault::rebuild_needed)
         text.append(" Run `rebuild`.");
     else if (failure.fault == folder_fault::raster_start)

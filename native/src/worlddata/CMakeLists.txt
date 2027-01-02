@@ -2155,7 +2155,8 @@ target_sources(khaoz_native_worlddata_objects PRIVATE
     map/folder_link_texts.cpp map/folder_check_products.cpp map/folder_check_rows.cpp
     map/folder_check_squares.cpp map/folder_check_types.cpp map/folder_check_values.cpp
     map/folder_back_links.cpp map/folder_plant_geometry.cpp map/folder_plant_links.cpp
-    map/folder_reach_forms.cpp map/folder_reach_sources.cpp map/folder_paint_reach.cpp)
+    map/folder_reach_forms.cpp map/folder_reach_sources.cpp map/folder_paint_reach.cpp
+    map/folder_convert_paint.cpp map/folder_ground_weight.cpp map/folder_paint_homes.cpp)
 set_property(SOURCE map/folder_convert.cpp map/folder_check.cpp map/folder_links.cpp APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 
 target_sources(khaoz_native_worlddata_objects PRIVATE map/canonical_text.cpp map/folder_answers.cpp map/folder_areas.cpp map/folder_buildings.cpp map/folder_child_links.cpp map/folder_homes.cpp map/folder_page_set.cpp map/folder_page_sources.cpp map/folder_reach.cpp map/folder_wide_records.cpp map/folder_refusal.cpp

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "folder_ground_weight.hpp"
 #include "folder_names.hpp"
 #include "folder_plant_limits.hpp"
 
@@ -86,6 +87,8 @@ struct folder_failure {
     std::optional<plant_rule_work> rule_work{};
     /// Shared, so that an answer is copied without memory.
     std::shared_ptr<const failure_names> names{};
+    /// For the ground of a square that is over its limit.
+    std::shared_ptr<const heaviest_floor> heaviest{};
 };
 
 template <typename Value> using folder_answer = std::variant<Value, folder_failure>;

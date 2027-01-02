@@ -2,6 +2,7 @@
 
 #include "folder_child_links.hpp"
 #include "folder_numbers.hpp"
+#include "folder_paint_homes.hpp"
 #include "folder_refusal.hpp"
 #include "map_json.hpp"
 #include "map_text.hpp"
@@ -635,6 +636,7 @@ name_table find_names(const map_pieces& pieces, const verified_assets& models, f
 std::vector<name_entry> find_references(const map_pieces& pieces, const name_table& names, const page_sources& sources,
                                         folder_budget& budget) {
     budget_scope charged(budget);
+    require_paint_beside_floors(pieces, names, sources);
     const settings_links settings(pieces.settings, names, budget);
     std::vector<name_entry> references;
     const auto refer_from = [&](square_place square, const home_row& home) {

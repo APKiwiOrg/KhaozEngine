@@ -515,6 +515,37 @@ std::optional<check_failure> folder_places::compare_boxes(const map_links& links
     return first;
 }
 
+std::optional<check_failure> folder_places::compare_paint(const map_links& links, check_report& report) const {
+    auto& count = report.kinds[static_cast<std::size_t>(check_kind::surface)];
+    std::optional<check_failure> first;
+    for (const auto& [paint, floor, spans] : links.paints) {
+        const auto home = links.homes.find(floor);
+        const auto *own = find(paint), *under = home == links.homes.end() ? nullptr : find(home->second);
+        // Whoever compares the things and the names finds these.
+        if (own == nullptr || under == nullptr)
+            continue;
+        bool together = under->used_with ? own->used_with || spans : !own->used_with && own->square == under->square;
+        if (!own->used_with)
+            for (const auto& patch : std::ranges::equal_range(used_, paint, link_name_less{}, &used_square::by))
+                together = together && patch.square == own->square;
+        if (together) {
+            ++count.equal;
+            continue;
+        }
+        ++count.different;
+        if (!first)
+            first = failure_of({check_kind::surface,
+                                row_fault::other_square,
+                                paint.kind,
+                                std::string(paint.id),
+                                floor.kind,
+                                std::string(floor.id),
+                                own->square,
+                                under->square});
+    }
+    return first;
+}
+
 std::optional<check_failure> folder_places::compare_plants(const map_links& links, check_report& report) {
     const auto order = [](const cleared& a, const cleared& b) {
         if (a.layer != b.layer)
@@ -607,7 +638,8 @@ std::optional<check_failure> folder_places::compare(const map_links& links, chec
     }
     for (auto next : {compare_brought(links, report), compare_names(check_kind::link, names, names_, links, report),
                       compare_names(check_kind::back_link, backs, backs_, links, report), compare_boxes(links, report),
-                      compare_plants(links, report), compare_models(links, report), compare_entries(report)})
+                      compare_plants(links, report), compare_models(links, report), compare_entries(report),
+                      compare_paint(links, report)})
         if (!first)
             first = std::move(next);
     // Every name that a row gave comes out on one of the ways, and a name that leads nowhere is known as such.

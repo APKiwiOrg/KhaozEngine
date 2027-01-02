@@ -78,6 +78,7 @@ square_place rows::moved_position(const canonical_object& position, std::string_
 }
 
 void rows::add_prefabs() {
+    prefabs_ = block("prefabs", root.prefabs());
     if (prefabs_.empty())
         return;
     const canonical_object set(prefabs_);
@@ -294,10 +295,8 @@ void rows::add_foliage() {
 }
 
 void rows::route_things() {
-    prefabs_ = block("prefabs", root.prefabs());
     intent_ = block("buildingIntent", root.building_intent());
     foliage_ = block("foliage", root.foliage());
-    add_prefabs();
     add_water();
     add_intent();
     const auto transformations = block("nativeResourceTransforms", root.resource_transforms());

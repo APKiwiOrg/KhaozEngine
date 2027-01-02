@@ -7,6 +7,7 @@
 #include "folder_refusal.hpp"
 #include "prefab_set.hpp"
 #include "scene_capture_checks.hpp"
+#include "search_margin.hpp"
 #include "thing_digests.hpp"
 #include "water_block.hpp"
 
@@ -100,13 +101,14 @@ class reach_finder {
             if (extra_)
                 extra_->placement(object, row, pose, square_->place);
             const auto* parts = sources_.object(index_, at);
-            std::optional<scene_box> box;
+            searched_thing found;
             if (parts != nullptr) {
-                box = searched_box(scope_, *parts, places_);
+                found = searched_box(scope_, *parts, places_);
                 add_paint_links(*parts, thing_kind::placement, object.id);
             }
-            add({thing_kind::placement, canonical_object(row).at("id")},
-                widened_area(box ? *box
+            add({.kind = thing_kind::placement, .id = canonical_object(row).at("id"), .turned = found.turned},
+                widened_area(found.box
+                                 ? *found.box
                                  : buildings_.object({object.value, pose, own}, budget_, {extra_, square_->place, {}})),
                 [&] { return digests_->placement(row, parts != nullptr ? followed_by(*parts) : outside_things{}); });
         });
@@ -150,8 +152,8 @@ class reach_finder {
             const auto& parts = buildings[at];
             if (!parts.paints.empty())
                 add_paint_links(parts, thing_kind::instance, canonical_decoded(id));
-            if (const auto box = searched_box(scope_, parts, places_))
-                add({thing_kind::instance, id}, widened_area(*box),
+            if (const auto found = searched_box(scope_, parts, places_); found.box)
+                add({.kind = thing_kind::instance, .id = id, .turned = found.turned}, widened_area(*found.box),
                     [&] { return digests_->instance(row, followed_by(parts)); });
         });
     }
@@ -206,9 +208,12 @@ class reach_finder {
             const auto points = points_of(patch, frame, pose);
             add({thing_kind::surface, floor, anchor, true}, area_of(std::span(&points, 1)), digest);
         } else {
+            // Paint without a pose of its own lies where the painted floor stands.
+            const auto stands = pose || !target ? pose : target->pose;
             const auto cell = target ? painted_cell_metres(scope_, *target) : 0.0;
-            add({thing_kind::surface, floor, anchor, true, is_turned(pose)},
-                search_area(scope_, patch, frame, pose, cell), digest);
+            const auto cells = pose && target ? search_margin::posed_paint_cells : search_margin::turned_cells;
+            add({thing_kind::surface, floor, anchor, true, is_turned(stands) || (target && is_turned(target->pose))},
+                search_area(scope_, patch, frame, stands, cell, cells), digest);
         }
         const auto records = canonical_items(text.at("records"));
         for (std::size_t record = 0; record < records.size(); ++record)

@@ -3,6 +3,7 @@
 #include "folder_reach_forms.hpp"
 
 #include "folder_digests.hpp"
+#include "folder_ground_weight.hpp"
 #include "folder_lines.hpp"
 #include "folder_refusal.hpp"
 #include "patch_limits.hpp"
@@ -16,8 +17,11 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <initializer_list>
+#include <memory>
 #include <optional>
+#include <span>
 #include <utility>
 
 namespace khaoz::worlddata::map {
@@ -61,6 +65,15 @@ class file_writer {
         if (row.size() > limit)
             throw folder_refused({folder_fault::over_limit, file_, std::nullopt, row.size()});
         add({"{\"", name, "\":", row, "}"});
+    }
+    /// The bytes of the finished file when all these rows follow under the name of their list.
+    [[nodiscard]] std::uint64_t size_with(std::string_view name, std::span<const std::string_view> rows) const noexcept {
+        // Two quotes, the colon and the braces.
+        const auto around = gap_.size() + name.size() + 5;
+        std::uint64_t size = text_.size() + gap_.size() + folder_end_line.size() + around * rows.size();
+        for (const auto row : rows)
+            size += row.size();
+        return size;
     }
     /// Charges what a row with these names takes while it is built beside the file, and gives this room.
     [[nodiscard]] std::size_t row_room(std::initializer_list<std::string_view> names) {
@@ -179,8 +192,16 @@ std::string write_things(square_place square, std::string_view map_id, std::int3
 }
 
 std::string write_ground(square_place square, std::string_view map_id, std::span<const std::string_view> patches,
-                         folder_budget& budget) {
-    file_writer file({folder_kind::ground, square}, map_id, budget);
+                         folder_budget& budget, std::span<const std::string_view> floors) {
+    const folder_file name{folder_kind::ground, square};
+    file_writer file(name, map_id, budget);
+    if (const auto bytes = file.size_with("patch", patches); bytes > folder_limit(name.kind)) {
+        constexpr std::uint64_t room_for_a_floor = 512;
+        const budget_room room(budget, room_for_a_floor * (patches.size() + floors.size()));
+        folder_failure failure{folder_fault::over_limit, name, std::nullopt, bytes};
+        failure.heaviest = std::make_shared<const heaviest_floor>(find_heaviest_floor(patches, floors));
+        throw folder_refused(std::move(failure));
+    }
     for (const auto patch : patches)
         file.add_named("patch", patch, max_patch_encoded_bytes);
     return file.finish();

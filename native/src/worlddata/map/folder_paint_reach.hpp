@@ -21,6 +21,8 @@ struct paint_dependency {
 struct paint_search {
     scene_box box;
     searched_floor distance;
+    /// Whether the paint itself is turned.
+    bool turned;
 };
 
 [[nodiscard]] std::string_view painted_floor_of(const prefab_surface& surface) noexcept;

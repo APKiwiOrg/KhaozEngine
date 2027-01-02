@@ -66,7 +66,7 @@ Limit 16 MiB. Hash and length stand in `world.jsonl`.
 | 6 | `bounds` | `MapBounds` | never |
 | 7 | `playableBounds` | `MapBounds` | null |
 | 8 | `supportRecipe` | `MapSupportRecipe` | never |
-| 9 | `surfaces` | `MapSurfaceRef` without `semanticSha256`, in the list order of the map. Floors with an indoor span or a transform stand in `things` | never |
+| 9 | `surfaces` | `MapSurfaceRef` without `semanticSha256`, in the list order of the map. Floors with an indoor span or a transform stand in `things`, and so does paint whose floor has a square, see section 4 | never |
 | 10 | `water` | `{"media":[MapWaterMedium]}`, by key | the map has no water set |
 | 11 | `nativeAssets` | `MapAssetRef`, in list order | never |
 | 12 | `numericIdHighWaterMark` | decimal text, for the numbers of format 9 only. **It never changes, and a reader refuses 2^52 or more**. Below it is called the old mark | never |
@@ -107,12 +107,19 @@ A line is `{"<list>":{row}}`. The lists stand in this order, the rows inside in 
 | `roofLink` | `MapRoofLinkDoc` | id | its roof |
 | `roofGroup` | `MapRoofGroupDoc` | id | its first room in ordinal id order, else (0,0) |
 | `storey` | `MapStoreyDoc` | id | first prism that names it (patch order, then record id), else its instance, else (0,0) |
-| `surface` | `MapSurfaceRef` with an indoor span or a transform, without `semanticSha256` | id | position of its transform, else the slot of its first patch in patch-key order, else the square that owns the anchor patch of the parent room |
+| `surface` | `MapSurfaceRef` with an indoor span or a transform, or paint whose floor has a square, without `semanticSha256` | id | position of its transform, else for paint the square of the floor that it paints, else the slot of its first patch in patch-key order, else the square that owns the anchor patch of the parent room |
 | `water` | `MapWaterBody`, `MapWaterJson.WriteBody` | id | lower corner of its box, moved by its transform |
 | `plantOwner` | `layer` number, then `MapFoliageOwnerSupport` | layer, scope, kind, id | its owner, unless the binding stands in `map.json` |
 | `plantMask` | `layer` number, then `MapFoliageMask` | layer, id | its owner, or the square of the lower corner of its unpadded footprint for a surface of `map.json` |
 
 - **A floor in `things` keeps all its patches in its own square.** The patches of an unpacked building stand at slot (0,0) and are moved by a transform. By their slot they would all collect in the squares around (0,0).
+- **Paint without a transform lives with the floor that it paints,** when that floor has a square. Paint is a floor with the role `PaintOverride` and a `paintTargetSurfaceId`. Its row stands in `things` and all its patches stand in the `ground` of that square, so whoever loads the floor has its paint. It gets no transform for this. Paint of the map itself also follows a floor that a building or an object brings, into the square of that building or object.
+- **Paint that a building or an object brings has no row and no patch of its own in any piece,** so the square of the floor that it paints holds at most two page rows for it: the `in` row of that building or object, when its box touches this square, and its `back` row.
+- **A floor of `map.json` has no square.** Its paint without a transform stays in `map.json`, each patch in the square of its own slot. With an indoor span it stands in `things` by the rule for spans.
+- **Paint of paint asks on.** Each paint without a transform asks the floor that it paints, and that floor asks on when it is such paint too. Each floor is asked once, and its answer holds for everything that leads to it. A name on the way that nobody living has is `missing_target` with the paint that names it and the missing name, and no square is given in its place.
+- **A circle of paint** has the square of its first floor by id that has one through its indoor span. Without such a floor the whole circle, and all paint that leads to it, stays in `map.json`.
+- A floor with an indoor span and without a patch can have a parent room that is anchored in paint without a transform. It takes the slot of that patch and does not ask where the paint lives.
+- **Whoever makes pages refuses paint in another place than these sentences say** as `other_owner`, with the paint and the floor that it paints. A window would lose such paint without a word. In which square a circle stands is not checked, only that it stands together.
 - A child of a building stands where its building stands.
 - The footprint of a mask owned by a surface of `map.json` is in world coordinates. Its lower corner gives its home before widening or door clearance. The reach page names it from the other squares touched by its finished rectangle. A lower corner outside the square address range is refused at save and conversion, with the mask id.
 - **`area.order` is a number that people may leave gaps in.** It keeps the order of the areas, because that order breaks ties. No other list needs one: masks have no order, and owners are looked up by name.
@@ -151,6 +158,7 @@ number = 2^52 + (x + 32768) * 2^36 + (z + 32768) * 2^20 + count
 A line is `{"patch":<patch>}`. The patch is exactly the bytes of `MapSurfacePatchCodec`, so it has the same digest in both formats. Patches are sorted by surface, slot z, slot x (`MapPatchKey`).
 
 - A patch of a floor in `map.json` belongs to the square that holds the lower corner of its **slot**, not of its window. So a patch never moves when its window grows. For cells of 1 m and `PositiveZ`, slot z is square z. For `NegativeZ`, slot z is square `-z - 1`.
+- **A square over 32 MiB is refused before a file is written.** The answer `over_limit` names the square, the bytes of its ground, and the floor that takes the most, with the bytes of it and its paint. Make two floors out of it in two squares, or give its paint larger cells. A full patch has about 67 KB.
 - **A footprint stands in the patch of its own lattice slot.** So no patch grows with the world, because an outline almost always lies over ground. The patch is always there: an outline whose slot has no patch is refused (`MapTopologyReferenceValidator.Slots`). Every other record stays where it is anchored, the outdoors too.
 - **The conversion moves an outline of format 9 that stands elsewhere.** An attachment that captured it then names the new anchor. The `sourceDigest` in the attachment and in the transform of the record covers the anchor, so both are made again. An attachment whose digest did not fit before the move is refused with its name.
 - **The conversion refuses a floor whose digest in format 9 is not the one of its patches** (`changed_floor`). It gives every such floor at once, with the digest that the map states and the real one. Its rows were changed without a save then. Format 10 does not keep this digest, so this is the last moment in which the change shows. To accept it, let C# save the map, which writes the digest anew. A map in one file opens there as always. A tiled one does not open as a whole, so open one window of it and save that into the same folder. Such a save also deletes every file under `tiles` that `map.json` does not name, so run the check of section 6 before it.
@@ -182,6 +190,8 @@ Head: `{"formatVersion":10,"map":"<id>","piece":"plants","x":0,"z":-1,"layer":1,
 5. Each side goes out by `margin`, and then by one step more. See "How far a search finds a floor".
 6. Times 100, exactly, and outward to a whole number.
 
+**Paint without a transform takes the transform of the floor that it paints** for the third step, the margin and the mark `"turned"`. It takes only the one that this floor has itself. Its records do not: their rows stand where the lattice of the paint lies.
+
 Everything else that a transform moves takes the same steps without the fifth. What nothing moves has an exact box: the steps 1, 2 and 6, and no rounding before the last one. The floors of `map.json` belong to it.
 
 An example: cells of 1 m in `PositiveZ`, a patch in slot 0, 0 with `cellMinX` 4, `cellMinZ` 8, `width` 1 and `depth` 1, and a transform with x -69.57233669541195, z 0, `yawRadians` 0.7853981633974483 and scale 1.2. Its `minX` is -6399, and its first square is -1. Who scales before the turn gets -6400 and the square -2.
@@ -209,19 +219,21 @@ An example: cells of 1 m in `PositiveZ`, a patch in slot 0, 0 with `cellMinX` 4,
 ```
 ["in",x,z,kind,id,anchor,ownerX,ownerZ,minX,minZ,maxX,maxZ,digest]
 ["in",x,z,"patch",id,anchor,ownerX,ownerZ,minX,minZ,maxX,maxZ,digest,"turned"]
+["in",x,z,"instance",id,null,ownerX,ownerZ,minX,minZ,maxX,maxZ,digest,"turned"]
+["in",x,z,"placement",id,null,ownerX,ownerZ,minX,minZ,maxX,maxZ,digest,"turned"]
 ["ref",x,z,kind,id,ownerX,ownerZ]
 ["plant",x,z,layer,kind,id,homeX,homeZ,minX,minZ,maxX,maxZ,maskId]
 ["back",x,z,targetKind,targetId,sourceKind,sourceId,sourceX,sourceZ]
 ```
 
-- `in` is a thing of another square whose box touches this one. Only the patch of a turned floor has such a row in its own square too, see "How far a search finds a floor". Kinds are `placement`, `instance`, `light`, `water`, `patch`, `record`. `anchor` is `[surface,slotX,slotZ]` for a patch and a record, else null. For a patch, `id` is its surface.
+- `in` is a thing of another square whose box touches this one. Only a row with the mark `"turned"` stands in the square of its own thing too, see "How far a search finds a floor". Kinds are `placement`, `instance`, `light`, `water`, `patch`, `record`. `anchor` is `[surface,slotX,slotZ]` for a patch and a record, else null. For a patch, `id` is its surface.
 - The box is in whole centimetres, rounded outward on all four sides: the lower sides down, the upper sides up, below 0 too. So nothing stands beyond its box. Only squares inside the world range get reach rows. A box wholly outside it reaches no square, even when its slot lies billions of squares away.
 - **Every record has its row in every square that its real box touches, with ground or without.** A writer may not leave a row out because nothing lies in that square. Something that stands over a place without ground is found there by this row alone. The check after a conversion refuses a map that lacks one, and names the record and the square.
 - **A record over more than 256 squares is saved, and the save and the converter give a warning** with its name, the number of squares and the two corners. Each of these squares gets a row for it. A reader takes any number.
 - **A `record` counts both borders.** Its row stands in every square that the box in the row touches, and the borders on all four sides belong to a square for this. In these centimetres they lie at 6,400 x and 6,400 x + 6,400, the same for z. The `patch` of a floor in `things` counts them too. A wall that ends at x = 64 m has a row in the square that begins there, a wall that begins there has one in the square that ends there, and a wall that ends in a corner has one in all three others. Every other kind ends where the table says.
 - **Two kinds of records have no shape at a patch, and so no border brings them there.** A room has no row at all. A prism, the ring of a room, ends before its upper border, because format 9 never names it at a patch. With both borders a room that fills its square would name eight squares for nothing, and its row does not say that it is a prism.
 - **So a record of the map that touches a patch stands in a square that the patch touches, or has an `in` row there.** A reader needs no ring of squares around a patch to find a wall. What stands in a building or comes with an object is found through the box of the whole, as in format 9. **The box of a building or an object is also the box of each of its records,** because a record has none of its own. It holds the points of all of them and each light where it really stands.
-- **A window still opens squares beside its own, for two reasons that have nothing to do with records.** The search for ground goes one cell beyond the slot of each patch under the window, as in format 9, and so it also finds the patches behind the border. And the paint at the edge of a patch fades into the patch beside it, which is there only when that search or a name has brought it. Nothing opens a square for its paint alone.
+- **A window still opens squares beside its own, for two reasons that have nothing to do with records.** The search for ground goes one cell beyond the slot of each patch under the window, as in format 9, and so it also finds the patches behind the border. And the paint at the edge of a patch fades into the patch beside it, which is there only when that search or a name has brought it. Beyond that, only the row of a piece of paint opens a square for it.
 - **Every row can be checked by itself:** a box that does not touch the square of its row is `malformed`. A row that is missing can be seen only by whoever has the thing. `rebuild` finds each one. The reader of a window finds none, because it has the thing only when a row has led to it.
 - **A missing row fails without a word: the wall is simply not there.** So the check that finds it runs over every whole map before the map goes out, in the check command of the map tool and after a conversion. The converter compares its own finished pages with a second calculation and gives no map when a row is missing. That calculation starts from the old map. A saved folder has none, so the check of a save and of the map tool has to work every box out from the pieces. A save of the editor checks the squares that it has written, with everything that reaches into them or out of them.
 - **Every box covers the thing as it stands, with its transform.** `kemap/thing/1` in the last column says when a thing changed inside the same box.
@@ -263,16 +275,20 @@ paintedCell = the painted floor's cellUnitMetres * scale, or 0 when there is no 
 cell   = max(ownCell, paintedCell)
 far    = the largest cell number of this patch, without its sign, at its four corners
                                          without a transform: 0
-margin = max(1, 4 * far * cell / 8388608) + 3 * cell
+cells  = 4 for paint with a transform of its own and for paint out of a building or a model, else 3
+margin = max(1, 4 * far * cell / 8388608) + cells * cell
 ```
 
 - Each step is a binary64 number, in the order that stands there. `cellUnitMetres` is the numerator divided by the denominator.
 - The patch gets the box of a moved thing, also without a transform, and each side goes out by `margin`. All steps stand above under "How a position is computed", and none of them rounds inward.
 - **What the numbers stand for:** a search looks up to two cells beside its window, which is less than three to the side of a turned floor. It takes the window into the binary32 numbers of a floor with a transform, and the rounding of that is less than four of their steps, each at most 2^-23 of the number. The metre covers the rounding of the transform.
+- **Paint:** a search takes the cells of the painted floor under the window and 0.3125 m more, at least one cell. That is less than 0.3125 m and two cells, and less than 0.45 m and three cells to the side of a turned floor. For paint with a transform of its own it draws a second box around that one: less than 0.625 m and four cells. The metre covers both lengths and the rounding, as long as the window lies less than about 2,200 km from the origin of the painted floor. Beyond that a floor with fine cells can lose paint.
 - **These numbers belong to the format.** Old maps hold boxes that were made with them. A search that reached further would miss a floor in such a map without a word. So a test holds the search against them, and a longer reach needs a new format number.
 - **The box of a row depends on its own patch, its floor and that floor's transform.** For paint it also takes the cell size and transform of the painted floor. A new patch far away does not change the boxes of the others, although it makes the search of the whole floor longer. The square in `ownerX` and `ownerZ` can change with another patch: a floor without a transform stands in the square of its first patch. When a patch comes before that one, the floor moves to another square, and all its rows name the new one.
-- **A turned floor has a mark.** On such a floor the search takes the box of the turned window, which reaches at most half of the longer side of the window further on each side. When `yawRadians` is not 0, the row ends with one more element, `"turned"`. A window looks that much further out for the marked rows alone, so one turned floor makes no other window larger.
-- **A marked row stands in its own square too,** when its box touches it. Otherwise a turned floor that lies inside one square would have no row at all, and a window beside that square would never hear of it.
+- **A turned floor has a mark.** On such a floor the search takes the box of the turned window, which reaches at most half of the longer side of the window further on each side. When `yawRadians` is not 0, the row ends with one more element, `"turned"`. A paint patch has it also when the painted floor is turned. The row of a building or an object has it when a floor with cells that it brings paints, and that floor or the one that it paints is turned. A window looks that much further out for the marked rows alone, so one turned floor makes no other window larger.
+- **What a row leads to is only a candidate.** The window then asks the cells of the floor, for paint those of the painted floor, as format 9 does, and takes nothing else.
+- **Paint that covers ground in more than one square stands in one of them.** Each other square that its box touches has its `in` row. Cells of 4 m fill a slot of 256 m, so a patch can stand three squares away from what it paints.
+- **A marked row stands in its own square too,** when its box touches it. Otherwise a turned thing that lies inside one square would have no row at all, and a window beside that square would never hear of it.
 - **Paint can affect soft ground that the window sees through a cell of the painted floor.** A paint patch uses the search box even when its declaration stands in `map.json`. Its own corners set `far`. The size of the painted cell sets the margin when it is larger.
 - The floors of a building or of a model have no patch rows of their own. The writer widens each effective paint floor's box by its paint search margin, then includes it in the box of the building or placement. A paint floor without cells contributes no extent. The other children keep their usual extents.
 
@@ -283,7 +299,7 @@ margin = max(1, 4 * far * cell / 8388608) + 3 * cell
 - **Whether a whole window is still right is told by the files that it was made from, and not by the digests of its squares.** `kemap/reach/1` leaves the `back` rows out on purpose, so a building far away can give a house another roof, and no digest of a square in the list changes. The reader names every file with its hash, reach pages and pages of names too, and each page of names that the map does not have.
 - `ref` says in which square a name stands that has no square of its own in the row, when that is another square. These are: references of scope `World`, `spaceId` and `surfaceId` of a support, `storeyId`, `instanceId`, the children of an attachment, and every floor that is not in `map.json`, also one that another floor paints. A name that is only kept is no target.
 - **A building counts with all its living children after its own changes,** whether a child comes from its file, from a change or from a model, and the model of an object counts too. So does the list `roofs` in the file of a building, which belongs to no child. Each name that they hold and that is not inside of them is one of these names. A removed building and a child that a change has taken away name nothing, and neither does a parent room that no child needs.
-- **What a floor or a plant layer of `map.json` names** counts in every square that has a patch of that floor or a chunk of that layer. The names are the painted floor, and the support and the ordinals of a layer.
+- **What a floor or a plant layer of `map.json` names** counts in every square that has a patch of that floor or a chunk of that layer. For a layer these are the support and the ordinals. For a floor it is the `paintTargetSurfaceId` of one that is no paint, which a window of format 9 follows too. Paint in `map.json` names only floors of `map.json`.
 - **A record beside its anchor needs no row** when the record stands in that very patch, or when the building or the object that brings the record brings the floor of the anchor too. The slot of a floor in `map.json` says the square, and any other floor has a row of its own. In every other case the record gets a row, where such a name is allowed: a scene of format 9 finds the record by its name alone.
 
 | Who names it | What it may name |
@@ -355,7 +371,7 @@ A save or conversion refuses a rectangle touching more than 256 squares after cl
 | `buildingIntent` lists | `things`. The version number stays in `map.json` |
 | `nativeResourceTransforms` | `things`, `transform` |
 | `water.media`, `water.bodies` | `map.json`, `things` |
-| `surfaces` | `map.json`, or `things` with an indoor span or a transform |
+| `surfaces` | `map.json`, or `things` with an indoor span, with a transform, or as paint of a floor that has a square |
 | `surfaces[].semanticSha256` | not there. It needs all patches of the map |
 | `surfacePatches`, `surfaceStorage`, directory and index pages | `ground` |
 | index page `incidentRecords`, `spaceIds` | reach page, `in` rows |
@@ -394,7 +410,7 @@ An empty kind has no digest and no entry. Rows stand in the order of the pieces.
 | `kemap/lights/1` (16) | lights, light attachments, transforms of lights | drawing | all else |
 | `kemap/game/1` (16) | `[id,kind,tags,numericId]` of placements, `[id,removed,unpacked,bindings]` of all buildings, transfers, markers, spawns, player spawns, areas, `[id,name]` of storeys, transforms of markers | servers | shapes and looks |
 | `kemap/thing/1` (16) | the kind of the row, then the parts in the table below | reach page | looks, numbers |
-| `kemap/reach/1` (16) | `[kind,id,anchor,ownerX,ownerZ,digest]` of the `in` rows, without lights and without the rows of the square's own floors | path files | the box, lights, `ref`, `plant` and `back` rows, and the square's own floors, which are in its ground and its rooms |
+| `kemap/reach/1` (16) | `[kind,id,anchor,ownerX,ownerZ,digest]` of the `in` rows, without lights and without any row of the square's own things | path files | the box, lights, `ref`, `plant` and `back` rows, and the square's own things, which are in its other digests |
 | `kemap/walk-settings/1` | `supportRecipe`, `resolverIdentity` or null | path files | floors, water media, bounds, plant layers, models |
 | `kemap/surface-settings/1` | one surface row of `map.json` | path files, for each floor that their squares name | every other floor |
 | `kemap/water-medium/1`, **as in format 9** | one medium: the name, a zero byte, then the object | path files, for each medium that their water names | every other medium |
@@ -509,6 +525,7 @@ For every file, in this order:
 | page older than its piece | the same, reported at the piece |
 | region page wrong | its 64 squares are damaged, never empty |
 | a page gives a file a length over its limit | `over_limit` at that file |
+| paint stands in another square than the floor that it paints, or in `map.json` although that floor has a square | `other_owner`, with the paint and the floor. Whoever makes pages finds it, and so does `rebuild` |
 | `world.jsonl` missing, unreadable or with conflict marks | `rebuild_needed` |
 | `map.json` edited by hand | `wrong_length` or `wrong_hash` at `map.json` |
 | a model has another box than in `models` | `models_changed`, with its name and the line in `models` |
@@ -543,6 +560,7 @@ The same window of the same map gives the same in both formats, with these excep
 | A window searches around one patch more when a floor with a transform lies near it | Format 9 reads the patches of such a floor where they would lie without the transform, so the search around another floor can bring them along. Here they are found where they are, and need a search of their own. The window holds the same | format 10 |
 | A window does not search around a patch beside it that format 9 reads for the line of a wall alone | Format 9 has no place for a wall whose lines lie in other patches, so it reads those near the window to find out. Here the row of the wall has its real box. Around every other patch of format 9 a window searches here too, and it holds the same | format 10 |
 | A window has a record that format 9 misses | Format 9 finds a record only through the patches that its window reads, and its lists place the lines of a wall without the transforms of the floors. So it misses a wall or stairs on floors with a transform, and every record that lies over the window and touches no ground there: over a place without ground, or a room around the ground of another patch. Here the row of a record has the real box. Every record that touches a window comes with it, whatever lies under it, and a wall or stairs also with every patch that the window holds whole, as in format 9 on floors that stand still. The outline of a room counts with its transform, and a border that it only shares with the window brings nothing. The patch of such a record and the patches that it names come with it for this record alone. A point in such a room lies in it, a window with such a record does not say that it is empty, and nothing else differs | format 10 |
+| A window lacks paint that touches no cell which it searches on the painted floor | Only when the turn of the floor, the turn of the paint and the angle between them are all no multiple of 90 degrees. Format 9 draws a box around the turned window and a second one around that box, which is larger when floor and paint are turned differently. Such paint can colour only cells outside of the window, on a patch that is drawn whole | format 10 |
 | A window does not search around a patch of a floor with a transform that another of its searches reads | Format 9 does not find a wall on such a floor by its place. It reads the patch of the wall and those of its lines for a slot, each in a search of its own. Here the search around the ground under the wall finds it there and reads them already. The window holds the same | format 10 |
 
 ## 9. Saving, merging, growing

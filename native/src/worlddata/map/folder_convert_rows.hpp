@@ -156,8 +156,22 @@ class rows {
     std::pmr::vector<plant_chunk> plants{&memory};
 
   private:
+    /// A floor of the map by the exact bytes of its row and of its id, and by its plain id.
+    struct floor_row {
+        std::string_view text;
+        std::string_view id;
+        std::string_view quoted_id;
+    };
+
     [[nodiscard]] std::pmr::vector<std::string_view> items(std::string_view text);
     void classify_surfaces();
+    /// Gives a square to all paint without a transform whose floor has one.
+    void place_paint(std::pmr::vector<floor_row> paint);
+    void assign_floor(const floor_row& floor, square_place square);
+    /// The square of the first slot of a floor, or nothing when it has no patch.
+    [[nodiscard]] std::optional<square_place> first_patch_square(std::string_view floor) const;
+    /// The square of the patch in which the parent room of an indoor floor is anchored.
+    [[nodiscard]] square_place room_square(const floor_row& floor) const;
     void add_patch_rows();
     void add_prefabs();
     void add_intent();

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "effective_source.hpp"
+#include "search_margin.hpp"
 #include "stored_ground.hpp"
 
 namespace khaoz::worlddata::map {
@@ -13,6 +14,7 @@ struct searched_floor {
     double cell_metres;
     double scale;
     double farthest_cell;
+    double cells = search_margin::turned_cells;
 };
 /// How far beside a window the search can find a patch of one floor, in metres of the world. On a floor with a pose
 /// half of the longer side of the window comes on top, because the search takes the box of the turned window.

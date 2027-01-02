@@ -4,6 +4,7 @@
 #include "exact_value.hpp"
 #include "folder_areas.hpp"
 #include "prefab_records.hpp"
+#include "search_margin.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -62,7 +63,9 @@ paint_search paint_search_of(const fp::FpScope& scope, const prefab_surface_chil
         const auto &first = corners.points.front(), &last = corners.points.back();
         far = std::max(far, farthest_cell({first.x, first.z, last.x, last.z}));
     }
-    return {box, {cell_metres(scope, frame.cell_unit_metres), pose.scale, far}};
+    return {box,
+            {cell_metres(scope, frame.cell_unit_metres), pose.scale, far, search_margin::posed_paint_cells},
+            is_turned(pose)};
 }
 
 } // namespace khaoz::worlddata::map

@@ -123,7 +123,8 @@ reach_entry read_reach_entry(const folder_cells& cells, std::string_view value) 
     for (std::size_t at = 0; at < entry.box.size(); ++at)
         entry.box[at] = cells.whole(row[8 + at], std::numeric_limits<std::int64_t>::min(),
                                     std::numeric_limits<std::int64_t>::max());
-    cells.require(entry.box[0] <= entry.box[2] && entry.box[1] <= entry.box[3] && (!turned || entry.patch) &&
+    const bool can_paint = entry.patch || entry.kind == thing_kind::instance || entry.kind == thing_kind::placement;
+    cells.require(entry.box[0] <= entry.box[2] && entry.box[1] <= entry.box[3] && (!turned || can_paint) &&
                   (turned || entry.owner != entry.square));
     entry.digest = cells.hash<16>(row[12]);
     return entry;

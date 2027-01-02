@@ -134,9 +134,14 @@ struct outside_places {
 /// The box of a building or of an object with all that it follows outside. Nothing when nothing of it has a box.
 [[nodiscard]] std::optional<scene_box> whole_box(const fp::FpScope& scope, const standing_parts& parts,
                                                  const outside_places& places);
-/// The box of its row in other squares, which also has the margin in which a window searches its painted floors.
-[[nodiscard]] std::optional<scene_box> searched_box(const fp::FpScope& scope, const standing_parts& parts,
-                                                    const outside_places& places);
+struct searched_thing {
+    std::optional<scene_box> box;
+    /// Whether paint in it or a floor under that paint is turned, so that its rows have the mark.
+    bool turned = false;
+};
+/// The box of its rows, which also has the margin in which a window searches the floors that it paints.
+[[nodiscard]] searched_thing searched_box(const fp::FpScope& scope, const standing_parts& parts,
+                                          const outside_places& places);
 
 /// Lets the code of format 9 say what a building or a model with floors and lights brings. The budget is charged for
 /// the text of every prefab and attachment that is read, and keeps the charge for what stays.

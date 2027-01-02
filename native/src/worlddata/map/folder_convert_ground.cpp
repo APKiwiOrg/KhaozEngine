@@ -1,6 +1,7 @@
 #include "folder_convert_rows.hpp"
 
 #include "exact_value.hpp"
+#include "folder_paint_homes.hpp"
 #include "map_json.hpp"
 #include "patch_limits.hpp"
 #include "patch_write.hpp"
@@ -117,18 +118,7 @@ void rows::add_patch(const surface_patch& patch, const surface_index_entry* inde
 }
 
 void rows::classify_surfaces() {
-    struct floor_row {
-        std::string_view text;
-        std::string_view id;
-        std::string_view quoted_id;
-    };
-    std::pmr::vector<floor_row> deferred(&memory);
-    const auto assign = [&](const floor_row& row, square_place square) {
-        floors_.emplace(row.id, square);
-        add_home(R"("Surface")", row.quoted_id, square);
-        put(thing_list::surface, omit(row.text, std::array<std::string_view, 1>{"semanticSha256"}), square);
-    };
-
+    std::pmr::vector<floor_row> without_patch(&memory), paint(&memory);
     for (const auto surface : items(root_member("surfaces"))) {
         const canonical_object fields(surface);
         const auto quoted_id = fields.at("id");
@@ -137,38 +127,20 @@ void rows::classify_surfaces() {
             refuse(convert_fault::unreadable_source, "surface", quoted_id);
         const floor_row row{surface, frame->first, quoted_id};
         if (const auto transform = pose("Surface", row.id)) {
-            assign(row, square_at(transform->x, transform->z, "surface", row.id));
+            assign_floor(row, square_at(transform->x, transform->z, "surface", row.id));
+        } else if (!painted_floor_in(fields).empty()) {
+            paint.push_back(row);
         } else if (fields.find("indoorSpan")) {
-            const auto first = std::ranges::lower_bound(patches_, row.id, ordinal_less{}, [](const patch_row& patch) {
-                return std::string_view(patch.key.surface_id);
-            });
-            if (first != patches_.end() && first->key.surface_id == row.id)
-                assign(row, slot_square(first->key.view()));
+            if (const auto first = first_patch_square(row.id))
+                assign_floor(row, *first);
             else
-                deferred.push_back(row);
+                without_patch.push_back(row);
         }
     }
-
-    for (const auto& row : deferred) {
-        const canonical_object indoor(field(row.text, "indoorSpan"));
-        const auto parent = indoor.find("parentSpace");
-        if (!parent || *parent == "null")
-            refuse(convert_fault::missing_target, "surface", row.id);
-        const canonical_object room(*parent);
-        const auto anchor = room.find("anchor");
-        auto found = patches_.end();
-        if (anchor && *anchor != "null") {
-            std::string surface;
-            const auto key = key_from(*anchor, surface);
-            found = std::ranges::lower_bound(patches_, key, surface_detail::key_less{},
-                                             [](const patch_row& patch) { return patch.key.view(); });
-            if (found != patches_.end() && found->key.view() != key)
-                found = patches_.end();
-        }
-        if (found == patches_.end())
-            refuse_target(convert_fault::missing_target, {"surface", row.id}, {"Record", room.at("id")});
-        assign(row, patch_square(found->key.view()));
-    }
+    // A room in paint leads to the slot of its patch, so the paint comes last.
+    for (const auto& row : without_patch)
+        assign_floor(row, room_square(row));
+    place_paint(std::move(paint));
 }
 
 void rows::add_patch_rows() {
@@ -281,6 +253,8 @@ std::shared_ptr<const std::vector<changed_floor>> rows::changed_floors() const {
 }
 
 void rows::route_patches() {
+    // Paint can follow a floor that a building brings.
+    add_prefabs();
     classify_surfaces();
     add_patch_rows();
 }

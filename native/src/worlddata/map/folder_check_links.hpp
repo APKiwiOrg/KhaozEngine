@@ -74,7 +74,7 @@ class folder_places {
         std::string_view patch;
         /// In whole centimetres: the lower and the upper corner.
         std::array<std::int64_t, 4> box;
-        /// The row has the mark of a turned floor.
+        /// The row has the mark of something turned.
         bool turned;
     };
     struct cleared {
@@ -106,6 +106,7 @@ class folder_places {
     [[nodiscard]] std::optional<check_failure> compare_names(check_kind kind, name_list& expected, name_list& found,
                                                              const map_links& links, check_report& report) const;
     [[nodiscard]] std::optional<check_failure> compare_boxes(const map_links& links, check_report& report) const;
+    [[nodiscard]] std::optional<check_failure> compare_paint(const map_links& links, check_report& report) const;
     [[nodiscard]] std::optional<check_failure> compare_plants(const map_links& links, check_report& report);
 
     std::pmr::monotonic_buffer_resource texts_;

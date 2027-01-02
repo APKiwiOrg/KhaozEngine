@@ -191,10 +191,12 @@ class link_reader::work {
         if (const auto* transforms = root_.resource_transforms())
             for (const auto& row : transforms->rows())
                 poses_.emplace(link_name{kind_of(row.kind), row.owner_id}, row.pose);
-        for (const auto& surface : lease_.picture().surfaces)
+        for (const auto& surface : lease_.picture().surfaces) {
+            const bool paints = surface.row != nullptr &&
+                                surface.ground.role == static_cast<std::uint8_t>(surface_role::paint_override);
             add_cells_of(name({check_kind::surface, surface.ground.id}), surface.ground.frame.lattice,
-                         surface.row == nullptr ? std::string_view{}
-                                                : surface.row->paint_target_surface_id.value_or(""));
+                         paints ? surface.row->paint_target_surface_id.value_or("") : std::string_view{});
+        }
     }
 
     void add_patch(const surface_patch& patch) {
@@ -295,10 +297,7 @@ class link_reader::work {
         const auto& generation = *std::get<std::shared_ptr<const scene_generation>>(captured);
         const budget_room room(budget_, real_bytes * static_cast<std::uint64_t>(generation.work().retained_bytes));
         add_lights(generation.contents());
-        // A floor without a square of its own is a row of the map, without a transform and without a room.
-        for (const auto& row : root_.surfaces())
-            if (row.id && !row.indoor_span && !poses_.contains(link_name{check_kind::surface, *row.id}))
-                in_settings_.insert(name({check_kind::surface, *row.id}));
+        find_settings_floors();
         add_areas();
         add_paint_areas();
         add_plants(generation.foliage_metadata());
@@ -343,6 +342,7 @@ class link_reader::work {
         link_name owner;
         std::string_view target;
         std::optional<paint_search> search;
+        bool turned;
     };
     /// Format 9 takes no chain that stands in another patch than its anchor says.
     struct named_chain {
@@ -548,7 +548,8 @@ class link_reader::work {
                 const fp::FpScope scope;
                 paint_.push_back({row, text(target),
                                   thing.box ? std::optional(paint_search_of(scope, *surface, thing.pose, *thing.box))
-                                            : std::nullopt});
+                                            : std::nullopt,
+                                  thing.pose.yaw_radians != 0});
             }
         }
         if (const auto* object = std::get_if<prefab_placement>(&child.value))
@@ -1036,12 +1037,62 @@ class link_reader::work {
                    : painted_cell_metres(scope, {name, target->second.frame.cell_unit_metres, target->second.pose});
     }
 
-    void add_searched(const shape& patch, const scene_box& box, const floor& origin) {
+    /// The floor itself, or nothing when nobody has it.
+    [[nodiscard]] const floor* floor_called(std::string_view id) const {
+        const auto found = id.empty() ? floors_.end() : floors_.find({check_kind::surface, id});
+        return found == floors_.end() ? nullptr : &found->second;
+    }
+
+    void add_searched(const shape& patch, scene_box box, const floor& origin) {
         const fp::FpScope scope;
-        const auto distance = floor_search_distance(scope, origin.frame.cell_unit_metres, patch.points, origin.pose);
+        const auto* under = floor_called(origin.painted);
+        const bool under_turned = under != nullptr && under->pose && under->pose->yaw_radians != 0;
+        auto stands = origin.pose;
+        if (!stands && under != nullptr && under->pose) {
+            // The paint has no place of its own, so the floor under it takes it along.
+            stands = under->pose;
+            box = scene_value(scene_domain({origin.frame, {}, {&patch.points, 1}}, *stands));
+        }
+        auto distance = floor_search_distance(scope, origin.frame.cell_unit_metres, patch.points, stands);
+        if (under != nullptr && origin.pose)
+            distance.cells = search_margin::posed_paint_cells;
         result_->boxes.push_back({patch.row,
                                   widen_floor_search(scope, box, distance, painted_cell(scope, origin.painted)), true,
-                                  is_turned(origin.pose)});
+                                  (stands && stands->yaw_radians != 0) || under_turned});
+    }
+
+    /// A floor with a square takes its paint along, and that paint the paint on it. What is left stands in map.json.
+    void find_settings_floors() {
+        std::pmr::multimap<std::string_view, std::string_view, ordinal_less> paint_on(&memory_);
+        std::pmr::set<std::string_view, ordinal_less> in_squares(&memory_);
+        std::pmr::vector<std::string_view> next(&memory_);
+        const auto place = [&](std::string_view floor) {
+            if (in_squares.insert(floor).second)
+                next.push_back(floor);
+        };
+        for (const auto& row : root_.surfaces()) {
+            const auto own = name({check_kind::surface, row.id.value_or("")});
+            const bool moved = poses_.contains(own);
+            const auto* floor = floor_called(own.id);
+            if (moved || row.indoor_span)
+                place(own.id);
+            if (moved || floor == nullptr || floor->painted.empty())
+                continue;
+            const auto painted = name({check_kind::surface, floor->painted});
+            paint_on.emplace(painted.id, own.id);
+            result_->paints.push_back({own, painted, row.indoor_span.has_value()});
+            if (const auto home = result_->homes.find(painted); home != result_->homes.end() && home->second != painted)
+                place(painted.id);
+        }
+        while (!next.empty()) {
+            const auto floor = next.back();
+            next.pop_back();
+            for (auto [paint, end] = paint_on.equal_range(floor); paint != end; ++paint)
+                place(paint->second);
+        }
+        for (const auto& row : root_.surfaces())
+            if (const auto own = name({check_kind::surface, row.id.value_or("")}); !in_squares.contains(own.id))
+                in_settings_.insert(own);
     }
 
     void add_paint_areas() {
@@ -1051,9 +1102,13 @@ class link_reader::work {
         };
         for (const auto& paint : paint_) {
             const link_name target{check_kind::surface, paint.target};
-            if (const auto& search = paint.search)
-                result_->boxes.push_back({paint.owner, widen_floor_search(scope, search->box, search->distance,
-                                                                          painted_cell(scope, paint.target))});
+            if (const auto& search = paint.search) {
+                const auto* under = floor_called(paint.target);
+                result_->boxes.push_back(
+                    {paint.owner,
+                     widen_floor_search(scope, search->box, search->distance, painted_cell(scope, paint.target)), false,
+                     paint.turned || (under != nullptr && under->pose && under->pose->yaw_radians != 0)});
+            }
             if (has_square(target))
                 result_->backs.push_back({paint.owner, target});
         }

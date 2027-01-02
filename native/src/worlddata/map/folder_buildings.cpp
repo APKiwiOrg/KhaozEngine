@@ -265,9 +265,8 @@ std::optional<scene_box> whole_box(const fp::FpScope& scope, const standing_part
     return box;
 }
 
-std::optional<scene_box> searched_box(const fp::FpScope& scope, const standing_parts& parts,
-                                      const outside_places& places) {
-    auto box = whole_box(scope, parts, places);
+searched_thing searched_box(const fp::FpScope& scope, const standing_parts& parts, const outside_places& places) {
+    searched_thing found{whole_box(scope, parts, places)};
     for (const auto& paint : parts.paints) {
         if (!paint.search)
             continue;
@@ -275,9 +274,10 @@ std::optional<scene_box> searched_box(const fp::FpScope& scope, const standing_p
         const auto cell =
             target ? painted_cell_metres(scope, {paint.target, target->frame.cell_unit_metres, target->pose}) : 0.0;
         const auto wide = widen_floor_search(scope, paint.search->box, paint.search->distance, cell);
-        box = box ? scene_union(*box, wide) : wide;
+        found.box = found.box ? scene_union(*found.box, wide) : wide;
+        found.turned = found.turned || paint.search->turned || (target && is_turned(target->pose));
     }
-    return box;
+    return found;
 }
 
 folder_buildings::folder_buildings(std::shared_ptr<const verified_assets> assets)

@@ -279,6 +279,10 @@ convert_failure writer_failure(const folder_failure& error) noexcept {
     }
     if (error.rule_work)
         result.square = error.rule_work->square;
+    if (error.heaviest) {
+        result.kind = "surface";
+        result.subject = refusal_text(error.heaviest->name);
+    }
     if (error.names && error.names->target)
         result.target =
             check_target{std::string_view(error.names->target->kind), std::string_view(error.names->target->name)};
@@ -409,7 +413,8 @@ class converted_files {
             }
             if (!content.patches.empty()) {
                 const folder_file name{folder_kind::ground, square};
-                auto file = write_ground(square, map_id_, content.patches, budget_);
+                auto file = write_ground(square, map_id_, content.patches, budget_,
+                                         content.things[static_cast<std::size_t>(thing_list::surface)]);
                 piece.ground = read_ground_piece(copy_file(file, budget_), square, map_id_, budget_);
                 add(name, std::move(file));
             }

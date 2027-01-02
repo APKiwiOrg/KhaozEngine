@@ -16,7 +16,7 @@ namespace KhaozEngine.Tests.WorldData.MapScenes;
 public enum SlotCase
 {
     StairsOnAFloor, WallOnAFloor, WallOverTheWindow, StairsToAKnownHouse, StairsOnAPaintedFloor,
-    StairsOnACeiling, WallOnACeiling, StairsOnACeilingOverMovedGround, StairsOnACeilingOfABuilding,
+    StairsOnACeiling, WallOnACeiling, StairsOnACeilingOverMovedGround, StairsOnACeilingOfABuilding, StairsOnACeilingOverCellsOfTheMap, StairsOnACeilingOverCellsOfAnotherBuilding,
 }
 
 /// <summary>Ground under a window, and another floor or ceiling whose patch fills the slot under the window with ground that lies beside it. One of the two is moved, or a building
@@ -29,11 +29,13 @@ internal static class MapScenesMovedSlots
     internal static readonly MapSceneScope Window = MapScenesWindow.Create(West + .25f, -1.75f, West + 1.75f, -.25f);
 
     /// <summary>The map whose assets the case uses.</summary>
-    internal static string Assets(SlotCase slot) => slot is SlotCase.StairsOnAPaintedFloor or SlotCase.StairsOnACeilingOfABuilding ? "yard" : "shore";
+    internal static string Assets(SlotCase slot) => slot is SlotCase.StairsOnAPaintedFloor || Cellars(slot) ? "yard" : "shore";
+
+    static bool Cellars(SlotCase slot) => slot is SlotCase.StairsOnACeilingOfABuilding or SlotCase.StairsOnACeilingOverCellsOfTheMap or SlotCase.StairsOnACeilingOverCellsOfAnotherBuilding;
 
     internal static (MapDocument Document, MapAssetClosure Assets) Build(SlotCase slot)
     {
-        bool painted = slot == SlotCase.StairsOnAPaintedFloor, cellar = slot == SlotCase.StairsOnACeilingOfABuilding, building = painted || cellar;
+        bool painted = slot == SlotCase.StairsOnAPaintedFloor, cellar = Cellars(slot), building = painted || cellar;
         MapDocument document;
         MapAssetClosure assets;
         if (building) (document, assets) = PrefabFixtures.Village();
@@ -62,14 +64,23 @@ internal static class MapScenesMovedSlots
 
         // The turned cellar lies under these three. Only the box around it touches the slot of the one that stores the stairs.
         if (cellar) foreach (var (x, z) in new[] { (0, 0), (-6, 0), (0, -6) }) Patch("vault", West + x, 6, MapSurfaceRole.Ceiling, z);
+        // The room is stored on a floor of its own building, and its cells can lie on a floor that somebody else has.
+        var turned = new MapTransform(new(West + 1.9f, -3, .93f), MathF.PI / 4, 1);
+        string? cells = slot switch { SlotCase.StairsOnACeilingOverCellsOfTheMap => "base", SlotCase.StairsOnACeilingOverCellsOfAnotherBuilding => "prefab/base-building/Surface/cellar-floor", _ => null };
+        if (cells == "base")
+        {
+            Patch(cells, 0, 1);
+            int at = set.Refs.FindIndex(s => s.Id == cells);
+            set.Refs[at] = set.Refs[at] with { Frame = set.Refs[at].Frame with { CellUnitMetres = new(4, 1) } };
+            document.NativeResourceTransforms = [Shift(cells, 0) with { Transform = MapEffectiveTransform.From(turned) }];
+        }
         if (building)
         {
             MapScenesBuilder.Seal(document);
-            MapPrefabEdit place = new MapPlacePrefab("near-building", "canopy", cellar ? new(new(West + 1.9f, -3, .93f), MathF.PI / 4, 1) : new(new(West, 1, 0), 0, 1))
-            { ParentSpace = stands, InitialOverrides = [.. PrefabFixtures.MarkerNames(assets.GetPrefab("canopy"), "near-building"), .. cellar ? Cellar() : [Paint()]] };
-            document = MapPrefabEdits.Prepare(document, assets, place).After;
+            if (cells is not (null or "base")) Place("base-building", turned, [Added(Floor(4))]);
+            Place("near-building", cellar && cells is null ? turned : new(new(West, 1, 0), 0, 1), cellar ? Cellar(cells) : [Paint()]);
         }
-        // Nothing is moved over the cellar but the building itself.
+        // Nothing else is moved over the cellar.
         if (!cellar) document.NativeResourceTransforms = [Shift("house", over ? West - House : West + 30 - House), moved ? Shift("near", West - Ground) : Shift(roof ? "vault" : "yard", West - Yard - Side)];
         MapScenesBuilder.Seal(document);
         return (document, assets);
@@ -84,6 +95,8 @@ internal static class MapScenesMovedSlots
             set.Patches.Add(patch.Key, patch);
             return patch;
         }
+        void Place(string id, MapTransform at, IEnumerable<MapPrefabOverride> more) =>
+            document = MapPrefabEdits.Prepare(document, assets, new MapPlacePrefab(id, "canopy", at) { ParentSpace = stands, InitialOverrides = [.. PrefabFixtures.MarkerNames(assets.GetPrefab("canopy"), id), .. more] }).After;
         // Paint for the yard beside the ground of the yard.
         static MapPrefabOverride Paint()
         {
@@ -94,26 +107,32 @@ internal static class MapScenesMovedSlots
                 References = [.. paint.References, PrefabFixtures.Surf("/surface/paintTargetSurfaceId", "yard", MapPrefabReferenceScope.World)],
             });
         }
-        // A floor of four metres with a room that ends under the ceiling of the map.
-        static IEnumerable<MapPrefabOverride> Cellar()
+        static MapPrefabSurfaceChild Floor(int metres)
+        {
+            MapPrefabSurfaceChild floor = PrefabFixtures.SurfaceChild("cellar-floor", MapSurfaceRole.SupportFloor, PrefabFixtures.Patch("cellar-floor", 1, 1, 0));
+            return floor with { Surface = floor.Surface with { Frame = floor.Surface.Frame with { CellUnitMetres = new(metres, 1) } } };
+        }
+        static MapPrefabOverride Added(MapPrefabChild child) => new MapPrefabAddOverride(child.Key, child);
+        // A room that ends under the ceiling of the map, over a cell of four metres.
+        static IEnumerable<MapPrefabOverride> Cellar(string? cells)
         {
             MapRecordRef space = new("cellar", new("cellar-floor", 0, 0));
-            string floor = space.Anchor.SurfaceId;
-            MapPrefabReferenceSlot anchor = PrefabFixtures.Anchor(floor);
-            MapPrefabSurfaceChild four = PrefabFixtures.SurfaceChild(floor, MapSurfaceRole.SupportFloor, PrefabFixtures.Patch(floor, 1, 1, 0));
+            string own = space.Anchor.SurfaceId, floor = cells ?? own;
+            MapPrefabReferenceScope scope = cells is null ? MapPrefabReferenceScope.Local : MapPrefabReferenceScope.World;
+            MapPrefabReferenceSlot anchor = PrefabFixtures.Anchor(own);
             MapPrefabChild[] added =
             [
-                four with { Surface = four.Surface with { Frame = four.Surface.Frame with { CellUnitMetres = new(4, 1) } } },
+                Floor(cells is null ? 4 : 1),
                 new MapPrefabRecordChild(new(MapPrefabChildKind.Record, space.Id), new MapSpaceDoc(space.Id, MapSpaceKind.Cave, null, null, [], [], [], []), space.Anchor)
                 { References = [anchor] },
                 new MapPrefabRecordChild(new(MapPrefabChildKind.Record, "cellar-cells"),
-                    new MapSpaceFootprint("cellar-cells", space, space.Anchor, [0], new(MapBoundKind.SupportFloor, floor, null), new(MapBoundKind.Ceiling, "vault", null)), space.Anchor)
+                    new MapSpaceFootprint("cellar-cells", space, new(floor, 0, 0), [0], new(MapBoundKind.SupportFloor, floor, null), new(MapBoundKind.Ceiling, "vault", null)), space.Anchor)
                 {
-                    References = PrefabFixtures.Slots(anchor, PrefabFixtures.Ref("/value/space", space.Id, floor), PrefabFixtures.Surf("/value/lattice/surfaceId", floor),
-                        PrefabFixtures.Surf("/value/lower/surfaceId", floor), PrefabFixtures.Surf("/value/upper/surfaceId", "vault", MapPrefabReferenceScope.World)),
+                    References = PrefabFixtures.Slots(anchor, PrefabFixtures.Ref("/value/space", space.Id, own), PrefabFixtures.Surf("/value/lattice/surfaceId", floor, scope),
+                        PrefabFixtures.Surf("/value/lower/surfaceId", floor, scope), PrefabFixtures.Surf("/value/upper/surfaceId", "vault", MapPrefabReferenceScope.World)),
                 },
             ];
-            return added.Select(child => new MapPrefabAddOverride(child.Key, child));
+            return added.Select(Added);
         }
         static MapStandaloneResourceTransform Shift(string id, long east) => new(MapPrefabChildKind.Surface, id, new(east, 0, 0, 0, 1), new string('a', 64));
         static MapBoundaryChain Line(string id, int height) => new(id, MapChainKind.Authored, null,

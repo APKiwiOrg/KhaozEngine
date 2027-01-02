@@ -189,7 +189,7 @@ TEST_CASE("a scene that ends beside a patch shows all of it or nothing" *
 
 TEST_CASE("a scene has read what its window asks for by the slots of moved ground" *
           doctest::test_suite("map_scene_acquisition_seeds")) {
-    compare_stored_scenes("fixtures/map/scene-windows-slots.tsv", 13);
+    compare_stored_scenes("fixtures/map/scene-windows-slots.tsv", 15);
 }
 
 TEST_CASE("a window opens over cells whose size has many digits" * doctest::test_suite("map_scene_acquisition_seeds")) {

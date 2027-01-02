@@ -5,8 +5,6 @@
 #include "map_window_oracle_sweep.hpp"
 #include "map_window_oracle_windows.hpp"
 
-#include "map_open_folder.hpp"
-
 #include <doctest/doctest.h>
 
 #include <algorithm>
@@ -46,7 +44,7 @@ TEST_CASE("a window over cells with a long fraction equals the whole map" *
         if (export_only())
             continue;
         ++counts.maps;
-        const auto map = map_trace::opened(open_map::from_memory(generated.document));
+        const auto map = open_document(generated.document);
         const auto generation = capture_fixture(*map, generated.assets);
         const auto check = [&](const scene_scope& scope) {
             const auto answer = compare_window(*map, generation, {"long-fraction", row, scope},

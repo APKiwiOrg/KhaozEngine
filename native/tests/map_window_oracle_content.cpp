@@ -4,6 +4,7 @@
 #include "map_window_oracle_unread_wall.hpp"
 
 #include "worlddata/map/paint_clip.hpp"
+#include "worlddata/map/scoped_scene.hpp"
 #include "worlddata/map/space_geometry.hpp"
 #include "worlddata/map/surface_scope.hpp"
 #include "worlddata/map/water_polygon.hpp"
@@ -23,18 +24,21 @@
 namespace map_window_oracle {
 namespace {
 
-constexpr std::array kinds_that_must_compare{std::pair{compared_kind::rooms, "rooms"},
-                                             std::pair{compared_kind::roofs, "roofs"},
-                                             std::pair{compared_kind::walls, "walls"},
-                                             std::pair{compared_kind::links, "links"},
-                                             std::pair{compared_kind::plants, "plants"},
-                                             std::pair{compared_kind::seats, "seats"},
-                                             std::pair{compared_kind::lights, "lights"},
-                                             std::pair{compared_kind::markers, "markers"},
-                                             std::pair{compared_kind::water_bodies, "water bodies"},
-                                             std::pair{compared_kind::still_paint, "paint floors"},
-                                             std::pair{compared_kind::moved_paint, "moved paint floors"},
-                                             std::pair{compared_kind::triangles, "drawn triangles"}};
+constexpr std::array kinds_that_must_compare{
+    std::pair{compared_kind::rooms, "rooms"},
+    std::pair{compared_kind::roofs, "roofs"},
+    std::pair{compared_kind::walls, "walls"},
+    std::pair{compared_kind::links, "links"},
+    std::pair{compared_kind::plants, "plants"},
+    std::pair{compared_kind::seats, "seats"},
+    std::pair{compared_kind::lights, "lights"},
+    std::pair{compared_kind::markers, "markers"},
+    std::pair{compared_kind::water_bodies, "water bodies"},
+    std::pair{compared_kind::still_paint, "paint floors"},
+    std::pair{compared_kind::moved_paint, "moved paint floors"},
+    std::pair{compared_kind::hidden_roofs, "hidden roofs"},
+    std::pair{compared_kind::roofs_hidden_from_beside, "roofs hidden from beside"},
+    std::pair{compared_kind::triangles, "drawn triangles"}};
 static_assert(kinds_that_must_compare.size() == static_cast<std::size_t>(compared_kind::count));
 
 class window_geometry {
@@ -719,7 +723,8 @@ void report_family(map_kind family, const compared_content& counts, bool require
         declare({kind::water_bodies});
         break;
     case map_kind::buildings:
-        declare({kind::rooms, kind::roofs, kind::lights, kind::markers, kind::triangles});
+        declare({kind::rooms, kind::roofs, kind::hidden_roofs, kind::roofs_hidden_from_beside, kind::lights,
+                 kind::markers, kind::triangles});
         break;
     case map_kind::split_ceiling:
         declare({kind::triangles});

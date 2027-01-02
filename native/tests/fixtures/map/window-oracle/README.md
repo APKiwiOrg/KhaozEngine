@@ -14,6 +14,7 @@ windows and uses complete geometry to prepare the foliage chunks selected for th
 | Links | Matched link records with an opening, a portal interval or owned geometry touching the physical window |
 | Paint | Rendered mesh parts first. When they differ, clip ground triangles to the exact window. Compare covered area by material and sample both blend and height on a grid |
 | Rooms and roofs | Point queries at the bounds, one float inward, and the midpoint on both axes, at five heights. Roof rows belong to placements in the draw rectangle |
+| Linked roofs | Whether a roof hides for somebody inside, at the edge of and beside each of its rooms, at three heights around the height of its link. The room can lie in another window than the roof |
 | Placements, lights and markers | Ordered answers whose resolved positions lie in the draw rectangle. Seats include the selected support and resolved pose |
 | Water | Visible cells, their regions and exact triangles |
 | Paint floors of the map | The material of every ground face that lies under a raw paint cell |
@@ -98,7 +99,7 @@ ask for the exact number of windows of each refusal, which is none for the singl
 |---|---|
 | Plants `Ambiguous` | Two floors of the same height lie over each other, so no one floor carries the plant. A mix lays its maps over each other |
 | Plants `Unavailable` | A room lies outside of its parent room (#2620) |
-| Rooms `NotRepresentable` | The window reads ground with cells of five nanometres. C# refuses the same windows, and so did the release before |
+| Rooms `NotRepresentable` | The floor of the room has cells of five nanometres (#2638). Accepted in exactly 7 windows, one of `fine-ring.json` and six of `seed-long-fraction-21.json` |
 | Scene `NotRepresentable` | A border of the window lies closer to zero than an exact number can |
 | Anything else, such as terrain | No made map gives it, so it is red in every sweep |
 
@@ -127,7 +128,8 @@ answer comparison.
 | Paint floors of the map | The cells of every paint floor without a transform are laid on its floor, also when that floor is moved. Each ground face in the window under such a cell needs its material in both answers. Paint that buildings bring is compared in the drawn mesh only. |
 | Other placements | The complete layout supplies their posed locations independently of the scoped product. |
 | Roofs | The whole intent supplies the IDs of roofs whose placements are visible. Require those IDs in both evaluated answers. |
-| Water | The geometry of every body is compiled from the raw view. For each room, the area that it wets inside the window has to be exactly the area of the returned cells, in both answers and both ways. |
+| Linked roofs | The raw rings of the whole map give the rooms, and the raw view of the whole map says where the roof hides. |
+| Water | The geometry of every body is compiled from the raw view. For each room, the area that it wets inside the window has to be exactly the area of the returned cells, in both answers and both ways. The surface of a lake runs on under higher ground beside it, where nobody sees it and nobody gets wet, so that area counts as returned and not as a fault. |
 | Plants | The whole generator receives the complete authored floor, terrain and room view directly at each chunk's support scope. Compare emitted instances, including chunks the narrow plan omitted. |
 | Drawn ground | Raw present cells with positive area require their patch and canonical faces. The mesh must cover the drawable material area of each of those faces. |
 
@@ -148,7 +150,8 @@ covering overlay account for material-hidden ground. The suites report cut check
 area beyond the rounding bound from its local vertex coordinates.
 
 The full family sweep and strict mixed sweep require a positive count of matched rooms, roofs, walls,
-links, plants, seats, lights, markers, water bodies, still and moved paint floors, and drawn triangles. These counts come from actual
+links, plants, seats, lights, markers, water bodies, still and moved paint floors, hidden roofs, roofs hidden from beside
+the window, and drawn triangles. These counts come from actual
 comparison inside the window. Retained records, refusals and limited windows give no coverage.
 The family report names kinds a family does not exercise. The fixed list applies to the complete
 sweep independently of those declarations.
@@ -200,6 +203,19 @@ are red until that is repaired and run on request with `--test-suite=map_window_
 `moved-paint-windows.tsv`. They cover translated, turned and scaled floors and finer paint grids. A second case reads the
 material at one point of six windows, with the complete raw terrain view as the reference.
 
+The window that holds a roof says whether it hides, also for somebody in a room of the next window. There are two ways to ask.
+
+| Roof | Who answers | What is required |
+|---|---|---|
+| Its layer has merged distant models | Its placement cell, which brings the linked rooms along | The answer of the whole map at every point |
+| Any other | The scene of the window, which knows no room beyond its rectangle | The answer of the whole map at every point inside the window. Outside of it the roof may stay visible (#2637), which is counted in a group of its own |
+
+Three windows that show #2637 are red until it is repaired and run on request with
+`--test-suite=map_window_oracle_roofs_from_beside`. A cell is a kilometre wide and can meet the normal patch limit, as it
+does in C#, so the cells are asked with raised limits. To be drawn, a cell also needs rooms that lie wholly on the ground of
+their parents. Some made houses reach beyond it. Their cells may refuse that only when the whole map refuses it too, and
+their answers are compared without that rule.
+
 Product CI runs `worlddata.MapWindowOracle`, `worlddata.MapWindowOracleSeeds`,
 the mixed sweep and focused plant and paint cases. For a longer run on a
 hosted Linux runner, build `khaoz_native_map_seed_tests` and use its CTest working directory.
@@ -211,6 +227,7 @@ KE_MAP_WINDOW_ORACLE_FIRST_SEED=0 KE_MAP_WINDOW_ORACLE_SEEDS=1000 ./src/worlddat
 For pair coverage on a hosted runner, set `KE_MAP_WINDOW_ORACLE_SAVE` to an existing private
 directory and export exactly the maps the runner will compare. Pair mode puts one map per
 unordered pair first and uses random mixes for the remaining seeds.
+`KE_MAP_WINDOW_ORACLE_PAIR_MATRIX=1` uses the same order without the receipt and without asking for every pair.
 
 ```sh
 KE_MAP_WINDOW_ORACLE_EXPORT_ONLY=1 ./src/worlddata/khaoz_native_map_seed_tests --test-suite=map_window_oracle_seeds

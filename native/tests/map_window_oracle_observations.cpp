@@ -4,6 +4,7 @@
 #include "map_window_oracle_seats.hpp"
 
 #include "worlddata/map/roof_evaluation.hpp"
+#include "worlddata/map/scoped_scene.hpp"
 
 #include <doctest/doctest.h>
 

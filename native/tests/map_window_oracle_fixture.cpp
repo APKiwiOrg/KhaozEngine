@@ -40,10 +40,19 @@ std::string mixed_asset(const asset_reference& reference) {
 
 } // namespace
 
+std::shared_ptr<const open_map> open_file(std::string_view path) {
+    return map_trace::opened(open_map::from_file(path));
+}
+
+std::shared_ptr<const open_map> open_document(std::string_view document) {
+    return map_trace::opened(open_map::from_memory(document));
+}
+
 std::shared_ptr<const scene_generation> capture_fixture(const open_map& map, std::string_view assets) {
     const auto lease = map.lease();
     const auto& root = *lease.picture().root;
-    const auto graph = assets == "mixed" ? map_prefab_inventory_trace::document_graph(root, mixed_asset)
+    const auto graph = assets == "mixed"             ? map_prefab_inventory_trace::document_graph(root, mixed_asset)
+                       : assets == "placement-union" ? map_prefab_inventory_trace::placement_union_graph(root)
                        : assets == "paint-gap"
                            ? map_prefab_inventory_trace::document_graph(
                                  root,

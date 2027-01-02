@@ -178,7 +178,7 @@ std::string prefixed_map(std::string document, std::string_view namespace_prefix
             bodies->for_each_element(
                 [&](std::size_t, const json_value& row) { add(map_prefab_inventory_trace::member_text(row, "id")); });
     if (const auto intent = member_named(json_value::document(document), "buildingIntent"))
-        for (std::string_view member : {"storeys", "lights", "markers"})
+        for (std::string_view member : {"storeys", "lights", "markers", "roofLinks", "roofGroups"})
             if (const auto rows = member_named(*intent, member))
                 rows->for_each_element([&](std::size_t, const json_value& row) {
                     add(map_prefab_inventory_trace::member_text(row, "id"));

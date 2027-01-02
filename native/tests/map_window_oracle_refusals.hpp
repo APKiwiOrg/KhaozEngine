@@ -2,6 +2,8 @@
 
 #include "map_window_oracle.hpp"
 
+#include "worlddata/map/scene_acquisition.hpp"
+
 namespace map_window_oracle {
 
 inline bool valid_window_refusal(refusal_reason reason) {

@@ -302,7 +302,10 @@ generated_map buildings(std::uint32_t seed, map_use use) {
               R"("supportBinding":{"kind":"Surface","surfaceId":"floor"}})"
             : "";
     std::string intent =
-        R"("buildingIntent":{"payloadVersion":1,"roofLinks":[],"roofGroups":[],"markers":[)"
+        R"("buildingIntent":{"payloadVersion":1,"roofLinks":[{"id":"far-roof","aboveY":2,"rooms":[],)"
+        R"("roof":{"scope":"World","kind":"Placement","id":"west/roof"},)"
+        R"("groups":[{"scope":"World","kind":"RoofGroup","id":"far-rooms"}]}],)"
+        R"("roofGroups":[{"id":"far-rooms","rooms":[{"scope":"World","kind":"Record","id":"east/lower"}]}],"markers":[)"
         R"({"payloadVersion":1,"id":"entry","name":"Entry","position":{"x":-0.375,"y":1,"z":0.125},"yawRadians":0.5,)"
         R"("role":"entrance","enabled":true,"tags":["first"]})";
     intent += on_the_floor;

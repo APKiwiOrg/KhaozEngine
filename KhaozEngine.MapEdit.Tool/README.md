@@ -757,6 +757,8 @@ framed eye. Top-down requests use the single `MapCaptureFocus` support rule. Exp
 through registration-independent frame submission. Unresolved refusal returns null focus. The result
 carries required/acquired scopes, completeness, readiness, framing, observer, roofs, time, seed, style,
 lighting and AA. A capped Preview cannot claim `CompleteForScope` or `WholeWorldComplete`.
+A picture from inside a room can show the room's roof when its draw area is larger than 64 m, because a border between two
+windows can then run through the building (#2637), so keep the area up to 64 m on each side there.
 See the [snapshot contract](../KhaozEngine.MapDoc.Render3D/README.md#native-view-and-snapshot-contract).
 Native result blocks pair the closed `NativeRenderWire` metadata with SDK-created PNG image blocks.
 Light shadow cache keys remain derived from effective IDs through preparation, submission and capture.

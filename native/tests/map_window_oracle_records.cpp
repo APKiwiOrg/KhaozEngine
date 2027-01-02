@@ -1,6 +1,7 @@
 #include "map_window_oracle_records.hpp"
 #include "map_window_oracle_footprints.hpp"
 
+#include "worlddata/map/scene_acquisition.hpp"
 #include "worlddata/map/surface_patch.hpp"
 
 #include <array>

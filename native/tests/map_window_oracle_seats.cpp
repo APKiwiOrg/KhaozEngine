@@ -4,6 +4,7 @@
 #include "map_window_oracle_raw.hpp"
 
 #include "worlddata/map/membership_cold_input.hpp"
+#include "worlddata/map/scoped_scene.hpp"
 #include "worlddata/map/space_geometry.hpp"
 
 #include "common/fp_scope.hpp"

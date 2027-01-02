@@ -1,6 +1,7 @@
 #pragma once
 
 #include "map_window_oracle.hpp"
+#include "worlddata/map/support_selection.hpp"
 
 #include <optional>
 #include <string>

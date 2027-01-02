@@ -2025,6 +2025,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_fixture.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_floor_paint.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_footprints.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_hidden_roofs.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_maps.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_plants.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_paint.cpp"
@@ -2038,6 +2039,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_wet_area.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_whole.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_window_oracle.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_window_oracle_hidden_roofs.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_window_oracle_long_fractions.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_window_oracle_moved_paint.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_window_oracle_presence.cpp")
@@ -2056,6 +2058,8 @@ if(BUILD_TESTING)
         --test-suite=map_window_oracle_placed_geometry)
     khaoz_add_doctest(worlddata.MapWindowOraclePresence 7 TARGET khaoz_native_map_seed_tests
         --test-suite=map_window_oracle_presence)
+    khaoz_add_doctest(worlddata.MapWindowOracleHiddenRoofs 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_window_oracle_hidden_roofs)
     khaoz_add_doctest(worlddata.MapWindowOracleSoftOutline 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_window_oracle_soft_outline)
     khaoz_add_doctest(worlddata.MapWindowOracleMovedWalls 4 TARGET khaoz_native_map_seed_tests
@@ -2086,6 +2090,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_crossed_floors.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_floor_paint.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_footprints.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_hidden_roofs.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_maps.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_mix.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_paint.cpp"
@@ -2100,7 +2105,7 @@ if(BUILD_TESTING)
     set_tests_properties(worlddata.MapWindowOracle worlddata.MapWindowOracleSeeds worlddata.MapWindowOracleMixed
         worlddata.MapWindowOracleMovedWalls
         worlddata.MapWindowOracleLongStairs worlddata.MapWindowOraclePorches worlddata.MapWindowOracleSoftOutline
-        worlddata.MapWindowOraclePresence worlddata.MapWindowOraclePlacedGeometry worlddata.MapWindowOracleCarrierControls
+        worlddata.MapWindowOracleHiddenRoofs worlddata.MapWindowOraclePresence worlddata.MapWindowOraclePlacedGeometry worlddata.MapWindowOracleCarrierControls
         worlddata.MapWindowOracleSeamStair worlddata.MapWindowOracleDegenerate worlddata.MapWindowOracleFilters
         worlddata.MapWindowOracleFarMask worlddata.MapWindowOraclePaintedPlants worlddata.MapWindowOraclePaintInside
         worlddata.MapWindowOraclePaintOutside worlddata.MapWindowOraclePaintBuilding worlddata.MapWindowOraclePaintEdge worlddata.MapWindowOracleLongFractions

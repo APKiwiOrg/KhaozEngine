@@ -86,6 +86,8 @@ enum class compared_kind : std::uint8_t {
     water_bodies,
     still_paint,
     moved_paint,
+    hidden_roofs,
+    roofs_hidden_from_beside,
     triangles,
     count
 };
@@ -107,6 +109,7 @@ struct comparison {
     std::string unread_wall{};
     bool unread_wall_at_other_floor{};
     bool narrow_reference_corrupt{};
+    bool roof_kept_visible{};
 };
 
 struct acquisition_methods {

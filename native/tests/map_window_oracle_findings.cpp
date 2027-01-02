@@ -27,6 +27,8 @@ std::string_view name_of(finding kind) noexcept {
         return "rooms that neither side can prepare";
     case finding::refused_scene:
         return "scene refused by both";
+    case finding::roof_from_beside:
+        return "roof kept visible for somebody in its room beside the window";
     case finding::short_limit:
         return "limit in a window up to 200 m";
     case finding::corrupt_reference:
@@ -64,7 +66,7 @@ finding shared_refusal(std::string_view reason) {
 bool accepted(finding kind) noexcept {
     return kind == finding::long_limit || kind == finding::unread_wall || kind == finding::unread_wall_at_other_floor ||
            kind == finding::unavailable_plants || kind == finding::ambiguous_plants ||
-           kind == finding::unprepared_rooms || kind == finding::refused_scene;
+           kind == finding::unprepared_rooms || kind == finding::refused_scene || kind == finding::roof_from_beside;
 }
 
 std::optional<finding> finding_of(const comparison& answer, const scene_scope& scope) {
@@ -82,7 +84,7 @@ std::optional<finding> finding_of(const comparison& answer, const scene_scope& s
     const std::string_view text = answer.description;
     if (text.find(of_a_placed_building) != std::string_view::npos)
         return finding::building_wall;
-    if (text.find("authored roof") != std::string_view::npos)
+    if (text.find("authored roof") != std::string_view::npos || text.find("linked roof") != std::string_view::npos)
         return finding::roof;
     if (text.find("authored seat") != std::string_view::npos)
         return finding::seat;
@@ -100,6 +102,8 @@ void finding_groups::observe(std::uint32_t seed, const comparison& answer, const
         add(*kind, seed);
     if (!answer.unread_wall.empty())
         add(answer.unread_wall_at_other_floor ? finding::unread_wall_at_other_floor : finding::unread_wall, seed);
+    if (answer.roof_kept_visible)
+        add(finding::roof_from_beside, seed);
     if (answer.result == outcome::difference)
         return;
     for (const auto part : std::views::split(std::string_view(answer.whole_problem), '\n')) {

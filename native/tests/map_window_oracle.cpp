@@ -1,6 +1,7 @@
 #include "map_window_oracle.hpp"
 #include "map_window_oracle_content.hpp"
 #include "map_window_oracle_floor_paint.hpp"
+#include "map_window_oracle_hidden_roofs.hpp"
 #include "map_window_oracle_observations.hpp"
 #include "map_window_oracle_paint.hpp"
 #include "map_window_oracle_plants.hpp"
@@ -477,6 +478,7 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
         return {outcome::difference, describe(window) + authored.missing};
     terrain_cut_count cut;
     compared_content compared;
+    hidden_roofs_seen hidden_roofs;
     std::vector<std::string> matching_refusals;
     std::string refused_windows;
     const auto keep_matching_refusal = [&](const comparison& answer) {
@@ -489,6 +491,7 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
     const auto with_cut = [&](comparison answer) {
         answer.cut = cut;
         answer.compared = compared;
+        answer.roof_kept_visible = hidden_roofs.kept_visible;
         if (authored.unread_wall && (answer.result == outcome::equal || answer.result == outcome::paint_outside)) {
             std::ostringstream text;
             text << describe(window) << " unread wall or stairs " << authored.unread_wall->id << '@';
@@ -604,6 +607,15 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
         observation && !keep_matching_refusal(*observation)) {
         observation->description = describe(window) + ' ' + observation->description;
         return with_cut(std::move(*observation));
+    }
+    if (std::ranges::find(matching_refusals, "rooms NotRepresentable") == matching_refusals.end()) {
+        auto hidden = compare_hidden_roofs(map, *actual.scene, *expected.scene, window.scope, hidden_roofs);
+        compared[compared_kind::hidden_roofs] = hidden_roofs.in_window;
+        compared[compared_kind::roofs_hidden_from_beside] = hidden_roofs.from_beside;
+        if (hidden && !keep_matching_refusal(*hidden)) {
+            hidden->description = describe(window) + ' ' + hidden->description;
+            return with_cut(std::move(*hidden));
+        }
     }
     if (auto water_delta = compare_water(map, actual, expected, window.scope, compared);
         water_delta && !keep_matching_refusal(*water_delta)) {

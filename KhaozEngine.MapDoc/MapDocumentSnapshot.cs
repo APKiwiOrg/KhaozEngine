@@ -19,7 +19,7 @@ internal static class MapDocumentSnapshot
         if (errors.Count != 0)
             throw MapDocumentRefusalFactory.FromFinding(errors[0], "refusing to copy an invalid map document:\n  " + string.Join("\n  ", errors.Select(f => f.Message)), findings: errors);
         MapSurfaceSaveGuard.Whole(source.Surfaces);
-        var patchDigests = source.Surfaces.Patches.ToDictionary(p => p.Key, p => MapSurfaceSemantics.PatchDigest(p.Value));
+        var patchDigests = source.Surfaces.Patches.ToDictionary(p => p.Key, p => source.Surfaces.PatchDigest(p.Value));
         var copy = DetachStructure(source, registry);
         for (int i = 0; i < copy.Surfaces.Refs.Count; i++)
         {

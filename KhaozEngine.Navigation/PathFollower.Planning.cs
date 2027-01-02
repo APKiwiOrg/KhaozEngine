@@ -46,6 +46,12 @@ public sealed partial class PathFollower
     /// <summary>Counts the waypoints that the body passed, over all its routes. A landing passes that of its drop.</summary>
     internal int WaypointsPassed { get; private set; }
 
+    /// <summary>The feet from which the active route was found.</summary>
+    internal Vector3 PlannedFrom { get; private set; }
+
+    /// <summary>Whether the cooldown after the last plan is over.</summary>
+    internal bool MayPlan => _cooldown == 0f;
+
     /// <summary>Releases a leased or waiting request and drops any ready result without resetting the route.</summary>
     internal void CancelPlanning()
     {
@@ -83,11 +89,11 @@ public sealed partial class PathFollower
     /// <summary>Ticks the supported preparation of a caller that already selected its planning mode.
     /// The host must have advanced the Drop cooldown once.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal PathFollowOutput TickDropPreparation<TPlanning>(Vector3 feet, NavGoalRegion goal, float radius)
-        where TPlanning : struct
+    internal PathFollowOutput TickDropPreparation<TPlanning>(Vector3 feet, NavGoalRegion goal, float radius,
+        bool runs = false) where TPlanning : struct
     {
         if (_drop is null) throw new InvalidOperationException("No active Drop to prepare.");
-        return TickCore<TPlanning>(feet, goal.Anchor, radius, 0f, goal, preparingDrop: true);
+        return TickCore<TPlanning>(feet, goal.Anchor, radius, 0f, goal, preparingDrop: true, runs);
     }
 
     NavRouteMap? ResolvePlanningMap(NavRouteMap? map)
@@ -110,8 +116,7 @@ public sealed partial class PathFollower
         _request = request;
         _requestOrigin = position;
         _requestGoal = region;
-        LeaveRoute();
-        EndDrop();
+        if (!_runs) TurnBack();
         _freshRegionTerminal = false;
         request.Advance(Quota);
         if (request.Result is not { } path) return false;
@@ -199,12 +204,12 @@ public sealed partial class PathFollower
         Vector3 anchor = _requestGoal!.Anchor;
         _request = null;
         _requestGoal = null;
-        _path = path;
+        Take(path);
         _freshRegionTerminal = false;
-        _index = 0;
         _plannedGoalXz = new(anchor.X, anchor.Z);
         _plannedGoalY = anchor.Y;
         _planOriginXz = new(_requestOrigin.X, _requestOrigin.Z);
+        PlannedFrom = _requestOrigin;
         _cooldown = _config.ReplanCooldownSeconds;
     }
 

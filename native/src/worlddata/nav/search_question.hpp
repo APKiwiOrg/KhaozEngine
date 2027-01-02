@@ -68,6 +68,8 @@ struct search_request {
     bool close_missing{};
     /// Whether the body does not fit on a point goal that touches a closed block.
     bool goal_closed{};
+    /// Whether the route names the start's cell too, because the body only goes back to it.
+    bool keeps_start{};
 };
 
 struct search_result {

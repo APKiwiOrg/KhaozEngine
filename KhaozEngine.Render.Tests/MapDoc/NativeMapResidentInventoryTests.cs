@@ -89,7 +89,7 @@ public sealed class NativeMapResidentInventoryTests
             Assert.NotEmpty(plan.Inventory.Terrain.CanonicalFaces);
             Assert.NotEmpty(plan.Inventory.Foliage.GeneratedIdentities);
         });
-        Assert.Contains(residency.AcceptedPlans, plan => plan.RoofEvaluation.Counts.FootprintCacheHits > 0);
+        Assert.Contains(residency.AcceptedPlans, plan => plan.RoofEvaluation?.Counts.FootprintCacheHits > 0);
 
         var contexts = residency.AcceptedPlans.Select(plan => plan.FoliageContext).ToArray();
         boundaries.Clear();

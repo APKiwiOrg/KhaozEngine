@@ -80,8 +80,10 @@ internal static class MapTerrainPaint
         new(Narrow(p.X), Narrow(MapEffectiveGeometry.HeightWide(triangle, p)), Narrow(p.Z));
     internal static MapExactValue Narrow(MapWideRational value) => value.TryNarrow(out var exact) ? exact : throw new MapExactOverflowException();
 
+    /// <summary>The outlines of all soft paint, or only of the paint that <paramref name="drawn"/> ground shows softly.</summary>
     internal static IReadOnlyDictionary<FeatherKey, IReadOnlyList<Edge>> Boundaries(
-        IReadOnlyList<MapTerrainPartition> partitions, MapScopedSurfaces view, MapSceneAdmission admission, MapBoundarySources? sources = null)
+        IReadOnlyList<MapTerrainPartition> partitions, MapScopedSurfaces view, MapSceneAdmission admission, MapBoundarySources? sources = null,
+        Func<MapTerrainPartition, bool>? drawn = null)
     {
         using var preparation = admission.BeginPreparation();
         var result = new Dictionary<FeatherKey, IReadOnlyList<Edge>>();
@@ -99,7 +101,7 @@ internal static class MapTerrainPaint
         // A cut with another overlay cannot qualify through its uncovered underlay. Bare underlay
         // suppresses candidate overlay edges, but never supplies an outline of its own.
         foreach (var group in partitions.Where(p => p.Paint.Overlay == 0 || p.Paint.OverlayCovers)
-            .GroupBy(p => new FeatherKey(sheets[MapTerrainSheets.Key(p)], Key(p).Material)).Where(g => g.Any(NeedsFeather)))
+            .GroupBy(p => new FeatherKey(sheets[MapTerrainSheets.Key(p)], Key(p).Material)).Where(g => g.Any(p => NeedsFeather(p) && drawn?.Invoke(p) != false)))
         {
             using var groupPreparation = admission.BeginPreparation();
             var lines = new Dictionary<MapTerrainLine, SortedDictionary<MapWideRational, (MapWideXz Point, int Overlay, int Coverage)>>();

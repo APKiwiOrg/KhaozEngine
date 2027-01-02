@@ -52,6 +52,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     nav/square_read.cpp
     nav/square_write.cpp
     nav/straightening.cpp
+    nav/way_back.cpp
     nav/world_area.cpp
     nav/world_areas.cpp
     nav/world_budget.cpp
@@ -711,6 +712,8 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_nav_search_diagnostic.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_search_prices.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_square_file.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_nav_way_back.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_nav_way_back_levels.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world_budget.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world_diagnostic.cpp"
@@ -978,6 +981,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.NavRoute 12 --test-suite=nav_route)
     khaoz_add_doctest(worlddata.NavRouteCorpus 1 --test-suite=nav_route_corpus)
     khaoz_add_doctest(worlddata.NavSquareFile 6 --test-suite=nav_square_file)
+    khaoz_add_doctest(worlddata.NavWayBack 29 --test-suite=nav_way_back)
     khaoz_add_doctest(worlddata.NavWorld 35 --test-suite=nav_world)
     khaoz_add_doctest(worlddata.NavWorldBudget 5 --test-suite=nav_world_budget)
     khaoz_add_doctest(worlddata.NavWorldDrop 5 --test-suite=nav_world_drop)

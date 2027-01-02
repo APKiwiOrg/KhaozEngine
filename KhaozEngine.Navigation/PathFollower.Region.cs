@@ -57,8 +57,9 @@ public sealed partial class PathFollower
     }
 
     PathFollowOutput TickCore<TPlanning>(Vector3 position, Vector3 goal, float agentRadius, float dt, NavGoalRegion? region,
-        bool preparingDrop) where TPlanning : struct
+        bool preparingDrop, bool runs = false) where TPlanning : struct
     {
+        _runs = runs;
         HeldByAChange = UnsureOfLevel = false;
         if (_drop is not null && !preparingDrop)
         {
@@ -118,8 +119,7 @@ public sealed partial class PathFollower
 
         bool needsPlan = _path is null
             || _index >= _path.Waypoints.Count
-            || Vector2.Distance(goalXz, _plannedGoalXz) > _config.GoalRetargetTolerance
-            || MathF.Abs(goal.Y - _plannedGoalY) > _config.GoalRetargetVerticalTolerance
+            || (HasMoved(goal) && !GoesOnOverTheEdge(position, posXz, region))
             || completeAtTerminal
             || DistanceToActiveCorridor(posXz) > _config.CorridorTolerance;
 
@@ -138,24 +138,25 @@ public sealed partial class PathFollower
                 goto FollowRoute;
             }
             _path?.LetGo();
-            _path = region is not null
+            NavPath found = region is not null
                 ? ((IRegionPathPlanner)_planner).FindPath(position, region, agentRadius, _config.Budget)
                 : _planner.FindPath(position, goal, agentRadius, _config.Budget);
-            if (!_path.IsCurrent)
+            if (!found.IsCurrent)
             {
+                found.LetGo();
                 LeaveRoute();
                 _cooldown = 0f;
                 HeldByAChange = true;
                 return HoldForPlanning();
             }
+            Take(found);
             _freshRegionTerminal = false;
             _plannedGoalXz = goalXz;
             _plannedGoalY = goal.Y;
             pointIntentMatches = true;
             _planOriginXz = posXz;
-            _index = 0;
+            PlannedFrom = position;
             _cooldown = _config.ReplanCooldownSeconds;
-            EndDrop();
         }
 
     FollowRoute:

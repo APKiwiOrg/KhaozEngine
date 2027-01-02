@@ -130,7 +130,7 @@ public sealed class MapScopedSurfaces
                     ExpectedPatch = entry.Key != entry.Value.Key ? entry.Key : null,
                     SurfaceId = entry.Key.SurfaceId,
                 };
-            string digest = MapSurfaceSemantics.PatchDigest(entry.Value);
+            string digest = set.PatchDigest(entry.Value);
             facts.AddRead(new(entry.Key, MapPatchStatus.Present, entry.Value, digest, null, 0), digest: digest, holdsRecords: true);
         }
         Scene.MapSceneAdmission.Current?.ReserveBytes(checked(128L + 256L * facts.Reads.Count()));

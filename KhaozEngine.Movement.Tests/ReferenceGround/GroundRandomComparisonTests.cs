@@ -49,20 +49,21 @@ public sealed class GroundRandomComparisonTests(ITestOutputHelper output)
     private sealed class Reached(bool straightens)
     {
         private readonly int[] _complete = new int[5];
-        private int _unreachable, _shortened;
+        private int _unreachable, _shortened, _wentBack;
 
         internal bool Everything => _complete.All(count => count > 0) && _unreachable > 0 &&
             _shortened > 0 == straightens;
 
-        internal void Add(int kind, NavPath raw, NavPath final)
+        internal void Add(int kind, NavPath raw, NavPath final, bool goesBack)
         {
+            if (goesBack && raw.Status != NavPathStatus.Unreachable) _wentBack++;
             if (raw.Status == NavPathStatus.Complete) _complete[kind]++;
             if (raw.Status == NavPathStatus.Unreachable) _unreachable++;
             if (final.Waypoints.Count < raw.Waypoints.Count) _shortened++;
         }
 
         public override string ToString()
-            => $"complete by kind {string.Join(' ', _complete)}, unreachable {_unreachable}, shortened {_shortened}";
+            => $"complete by kind {string.Join(' ', _complete)}, unreachable {_unreachable}, shortened {_shortened}, back from an edge {_wentBack}";
     }
 
     private sealed class Side(GroundNavigation view) : IDisposable
@@ -73,6 +74,7 @@ public sealed class GroundRandomComparisonTests(ITestOutputHelper output)
         internal void Ask(Random random, string label, Reached reached)
         {
             Vector3 start = Feet(random);
+            bool goesBack = view.Map.WayBack(start) is not null;
             int kind = random.Next(5);
             bool straighten = random.Next(2) == 0;
             var budget = new PathQueryBudget
@@ -87,7 +89,7 @@ public sealed class GroundRandomComparisonTests(ITestOutputHelper output)
             {
                 Vector3 to = Feet(random);
                 ReferenceRoute point = _reference.Ask(start, to, budget);
-                reached.Add(kind, point.Path, Check(point, Found(null, to, false), Found(null, to, straighten)));
+                reached.Add(kind, point.Path, Check(point, Found(null, to, false), Found(null, to, straighten)), goesBack);
                 return;
             }
 
@@ -95,7 +97,7 @@ public sealed class GroundRandomComparisonTests(ITestOutputHelper output)
             ReferenceRoute raw = _reference.Ask(start, goal, budget);
             NavPath expected = Check(raw, Found(goal, goal.Anchor, false), Found(goal, goal.Anchor, straighten));
 
-            reached.Add(kind, raw.Path, expected);
+            reached.Add(kind, raw.Path, expected, goesBack);
             foreach (int quota in new[] { 1, 64 }) Sliced(random, start, goal, budget, straighten, quota, expected, label);
 
             NavNativeRoute Found(NavGoalRegion? region, Vector3 to, bool straight)

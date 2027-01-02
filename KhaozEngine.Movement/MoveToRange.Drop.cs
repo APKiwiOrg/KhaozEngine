@@ -11,7 +11,9 @@ public sealed partial class MoveToRange
     {
         try
         {
-            return _follower.TickDropPreparation<TPlanning>(feet, goal, radius);
+            PathFollowOutput route = _follower.TickDropPreparation<TPlanning>(feet, goal, radius, _drop!.Runs);
+            if (route.State == PathFollowState.WaitingForPath) _drop.Pause();
+            return route;
         }
         finally
         {
@@ -23,6 +25,7 @@ public sealed partial class MoveToRange
         GroundMoveContext context, PlayerPathInput? playerInput, out RangeSteering steering) where TPlanning : struct
     {
         steering = _drop!.Tick(body, tuning, run, dt, context, playerInput, out bool complete, out bool replan);
+        if (_drop.MustAsk) return false;
         if (complete)
         {
             _follower.CompleteDrop();

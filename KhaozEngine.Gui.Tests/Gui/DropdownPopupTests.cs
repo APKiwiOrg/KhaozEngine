@@ -55,6 +55,18 @@ public class DropdownPopupTests
     }
 
     [Fact]
+    public void Popup_of_a_trigger_wider_than_its_viewport_starts_at_the_left_edge()
+    {
+        // In float, 12.4 + 320 - 320 is less than 12.4.
+        Rect viewport = new(12.4f, 0, 320, 300);
+        var dropdown = Create(new Rect(12.4f, 50, 400, 30), 3);
+        dropdown.PopupViewport = viewport;
+        dropdown.Open();
+        Assert.Equal(viewport.X, dropdown.PopupBounds.X);
+        Assert.Equal(viewport.Width, dropdown.PopupBounds.Width);
+    }
+
+    [Fact]
     public void Popup_flips_above_at_the_canvas_bottom_and_selects_the_actual_row()
     {
         Rect trigger = new(100, 270, 160, 30);

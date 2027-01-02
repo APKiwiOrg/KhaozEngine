@@ -4957,9 +4957,9 @@ C#'s `MapSurfaceScope` and its `Digest`, which is the name of a request.
 A one-file map carries no pages. [resident_pages.hpp](src/worlddata/map/resident_pages.hpp) makes them for the
 first question to a generation, as C#'s `BuildResidentIndex` does, with the patches of the root in their cells.
 [surface_incidence.hpp](src/worlddata/map/surface_incidence.hpp) finds the records whose shape touches another
-patch, in exact numbers. It follows a link to each record once, where C# follows every path, and finds the same
-patches. Native code also stops at 2^26 units of work, about a second, and at 2^20 rows, with `MaxIncidenceWork`
-and `MaxIncidentRows`. C# has no such limit. A coordinate that leaves the exact numbers is
+patch, in exact numbers. Like C# it follows a link to each record once. Native code also stops at 2^26 units of
+work, about a second, and at 2^20 rows, with `MaxIncidenceWork` and `MaxIncidentRows`. C# has no such limit. A
+coordinate that leaves the exact numbers is
 `GeometryNotRepresentable` here and an overflow exception in C#.
 
 One difference from C# is wanted. When two rows of a damaged directory name the same page file, the page fits at

@@ -191,13 +191,15 @@ internal sealed class MapScopedAcquisition : IMapWindowReader
     }
     public MapSurfaceRef Surface(string id)
     {
-        if (_facts.TrySurface(id, out MapSurfaceRef? captured)) return captured!;
-        MapSurfaceRef found = Look(id);
-        _facts.AddSurface(found);
-        ReconcileReservations();
-        if (found.PaintTargetSurfaceId is { } target) Surface(target);
+        for (string? next = id; next is not null && !_facts.TrySurface(next, out _);)
+        {
+            MapSurfaceRef found = Look(next);
+            _facts.AddSurface(found);
+            ReconcileReservations();
+            next = found.PaintTargetSurfaceId;
+        }
         // AddSurface just captured this exact id in the same owned dictionary.
-        return _facts.TrySurface(id, out captured) ? captured! : throw new InvalidOperationException("surface capture failed");
+        return _facts.TrySurface(id, out MapSurfaceRef? captured) ? captured! : throw new InvalidOperationException("surface capture failed");
     }
     public MapSurfaceRef Look(string id)
     {

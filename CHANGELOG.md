@@ -35,6 +35,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   just kept a limit before can be refused now. The digest of a window (`MapReadWitness.ScopedDigest`) and the dependency
   digest of its plants change where it got smaller. The engine saves neither. **Breaking** for a tool that reads
   records, drawn terrain or collision of patches outside of its window.
+- A damaged map whose stairs stand on other stairs no longer ends the process, and no longer opens practically without
+  an end. A long row of such stairs did the first, and a small map whose stairs share many others did the second. No
+  editor stores them, because a save refuses them. Floors that paint each other in a long row no longer end the process
+  either, and a save takes those.
 - Three faults that only builds from `main` had are gone, no release has them. A window beside walls or stairs that rest
   on the same few patches counted far too many bytes, and could be refused with `MaxPreparedBytes`. A window whose space
   stood inside eight others was refused with `MaxRecordDepth`, also when all of them lie in one patch. That limit counts

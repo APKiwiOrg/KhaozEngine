@@ -78,24 +78,24 @@ class NativeCompile(Step):
         tally = ObjectTally(gate.run, store, why)
         with sources.held():
             self._configure(log, folder, store)
-            if store and emptied(folder):
-                self.call(log, *python("scripts/object_store_folder.py", folder))
-            left = budget - (time.monotonic() - started) if budget else None
-            if budget and left < budget / 3:
-                raise Unfinished("cmake took the time of this part, so ninja starts in the next one")
             jobs = min(gate.options.jobs, os.cpu_count() or 1)
             target = self.details.get("target")
             targets = ("--target", target) if target else ()
-            written = log.stat().st_size
-            try:
-                with store.session(gate.children, gate.temporary) if store else nullcontext({}) as environment:
+            with store.session(gate.children, gate.temporary) if store else nullcontext({}) as environment:
+                if store and emptied(folder):
+                    self.call(log, *python("scripts/object_store_folder.py", folder), environment=environment)
+                left = budget - (time.monotonic() - started) if budget else None
+                if budget and left < budget / 3:
+                    raise Unfinished("what comes before ninja took the time of this part, so ninja starts in the next one")
+                written = log.stat().st_size
+                try:
                     self.call(log, "cmake", "--build", "--preset", gate.preset, *targets, "-j", jobs, environment=environment,
                               folder=gate.root / "native", budget=left, watch=partial(self._still_wanted, sources))
-            except Unfinished as error:
-                error.cold = self._steps_left(log, written) >= self.COLD
-                raise
-            finally:
-                tally.add(log, written)
+                except Unfinished as error:
+                    error.cold = self._steps_left(log, written) >= self.COLD
+                    raise
+                finally:
+                    tally.add(log, written)
             if not target:
                 self.call(log, *python("native/scripts/check-native-dev-sources.py", "--build", folder, "--database-only"))
                 if store:

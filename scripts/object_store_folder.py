@@ -54,7 +54,7 @@ def fill(folder):
     start = launcher(folder)
     entries = json.loads((folder / "compile_commands.json").read_text(encoding="utf-8"))
     headers = [entry for entry in entries if Path(entry["file"]).name.startswith(HEADER)]
-    with tempfile.TemporaryDirectory() as beside, ThreadPoolExecutor(4) as pool:
+    with tempfile.TemporaryDirectory() as beside, ThreadPoolExecutor(8) as pool:
         def compile(numbered):
             number, entry = numbered
             words = shlex.split(entry["command"])

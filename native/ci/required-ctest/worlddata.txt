@@ -280,6 +280,7 @@ worlddata.MapWindowOraclePaintEdge
 worlddata.MapWindowOracleCarrierControls
 worlddata.MapWindowOracleDegenerate
 worlddata.MapWindowOracleFilters
+worlddata.MapWindowOracleHiddenRoofs
 worlddata.MapWindowOracleLongFractions
 worlddata.MapWindowOracleLongStairs
 worlddata.MapWindowOracleMovedWalls

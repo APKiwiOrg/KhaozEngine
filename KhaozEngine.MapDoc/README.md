@@ -288,9 +288,10 @@ records that lies over the window at its real place: a ring (`MapPrismDomain`) w
 seam, and a strip or a link as soon as one record that it stands on does. The patches with the records that its strips
 and links stand on are read for that. The walls of such a patch lead on to another patch only when that one lies near
 the window, which means that its slot or one of the eight slots around it lies over the window at its real place. So a
-wall can be missing when its lines lie further than that from their own ground. In a dense block of houses on moved
-floors this can reach the limit of page reads. Then the window is refused with `MaxPageReads` and never says that it is
-complete. It also gives the ring of each room that the window holds, because a room without its ring refuses every
+wall can be missing when its lines lie further than that from their own ground. A wall of a damaged map that names
+something else than a line stands nowhere, so only a window over its own patch gives it. In a dense block of houses on
+moved floors this can reach the limit of page reads. Then the window is refused with `MaxPageReads` and never says that
+it is complete. It also gives the ring of each room that the window holds, because a room without its ring refuses every
 point. A wall strip or a vertical link that no record names comes when its own shape touches a patch that the window
 lies over: a strip between its chains, a link along its owners, openings and portals. The index of a map and the list
 of a placed building both know that, the building by the box around each record. That list also names what stands over

@@ -92,10 +92,13 @@ bool record_lies_over(const fp::FpScope& scope, const topology_record& record, c
 /// Visits the patches that nobody has read and that can tell the place of a wall or a link.
 template <typename Visit>
 void visit_elsewhere(const topology_record& record, const record_places& places, const Visit& visit) {
+    // Only a link stands on a wall. In a damaged map a wall can name a wall as its line.
+    const bool link = std::holds_alternative<vertical_link>(record.value);
     visit_carriers(record, [&](const record_ref& carrier) {
         if (!places.read(carrier.anchor))
             visit(carrier.anchor);
-        else if (const auto* wall = places.stored(carrier); wall && std::holds_alternative<wall_strip>(wall->value))
+        else if (const auto* wall = link ? places.stored(carrier) : nullptr;
+                 wall && std::holds_alternative<wall_strip>(wall->value))
             visit_elsewhere(*wall, places, visit);
     });
 }

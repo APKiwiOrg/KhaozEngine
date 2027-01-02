@@ -2,6 +2,7 @@
 
 #include "map_both_formats.hpp"
 #include "map_lone_masks.hpp"
+#include "map_paint_places.hpp"
 
 #include "worlddata/map/answer_errors.hpp"
 #include "worlddata/map/filled.hpp"
@@ -28,7 +29,15 @@
 namespace khaoz::worlddata::map::test_folder {
 
 /// Why format 9 places a thing without a box of its own elsewhere than a folder.
-enum class box_cause : std::uint8_t { hanging_light, far_points, no_box, lone_group, floor_without_cells };
+enum class box_cause : std::uint8_t {
+    hanging_light,
+    far_points,
+    no_box,
+    lone_group,
+    floor_without_cells,
+    /// Paint without a transform, which lies on its floor and which format 9 also finds where its own lattice lies.
+    moved_paint
+};
 
 /// Format 9 with the boxes that a folder has and with floors where they really stand. A thing without a box of its own
 /// has the box of its whole building or object, with every light and every point where it really stands. This is worked
@@ -36,8 +45,10 @@ enum class box_cause : std::uint8_t { hanging_light, far_points, no_box, lone_gr
 class scene_with_whole_boxes final : public scene_on_ground {
   public:
     explicit scene_with_whole_boxes(const both_formats& map)
+        : scene_with_whole_boxes(map, std::make_shared<const crossed_paint>(map)) {}
+    scene_with_whole_boxes(const both_formats& map, std::shared_ptr<const crossed_paint> crossed)
         : scene_on_ground(map.nine, std::make_shared<const corrected_ground>(*map.nine)), native_(map.nine->native()),
-          plants_(map) {
+          plants_(map), paints_(moved_paint_of(*map.nine)), crossed_(std::move(crossed)) {
         seen_things seen;
         const scene_observer observer{.context = &seen, .thing = see};
         const auto captured = scene_generation::capture(*map.map, map.assets, {}, observer);
@@ -83,6 +94,8 @@ class scene_with_whole_boxes final : public scene_on_ground {
                 change(key, std::nullopt, box_cause::lone_group);
             else if (key.kind == "Surface" && !row.owner)
                 change(key, std::nullopt, box_cause::floor_without_cells);
+        for (const auto& [key, paint] : paints_)
+            changed_.insert_or_assign(key, box_cause::moved_paint);
         world_ = std::move(world.scene);
     }
 
@@ -97,25 +110,19 @@ class scene_with_whole_boxes final : public scene_on_ground {
     }
     std::vector<scene_dependency_key> touching(scene_box box, scene_channels, scene_row_filter filter,
                                                std::size_t maximum, std::uint64_t&) const override {
-        std::vector<scene_dependency_key> found;
-        for (const auto& [key, row] : rows_)
-            if (row.bounds && row.bounds->min_x <= box.max_x && row.bounds->max_x >= box.min_x &&
-                row.bounds->min_z <= box.max_z && row.bounds->max_z >= box.min_z &&
-                filter.accepts(filter.context, row)) {
-                if (found.size() == maximum)
-                    throw limit_reached(refusal(refusal_reason::work_capacity_exceeded)
-                                            .budget("MaxSelectedResources")
-                                            .actual_count(static_cast<std::int64_t>(maximum) + 1)
-                                            .limit(static_cast<std::int64_t>(maximum)));
-                found.push_back(row.key);
-            }
-        return found;
+        return hits(box, filter, maximum, [&](const moved_paint& paint) { return touches(box, paint.box()); });
     }
 
     std::vector<scene_dependency_key> found_by(const scene_ground_search& window, std::size_t maximum,
-                                               std::uint64_t& visits) const override {
+                                               std::uint64_t&) const override {
         const auto box = window.box(native_.search_reach, native_.posed_floors);
-        return touching(box, scene_channels::terrain, window.filter(), maximum, visits);
+        return hits(box, window.filter(), maximum, [&](const moved_paint& paint) {
+            return window.placed() ? touches(window.own_box(), paint.box()) : paint.found_in(window.extent());
+        });
+    }
+
+    std::vector<scene_painter> painters_near(const membership_rect& window) const override {
+        return crossed_->without(scene_on_ground::painters_near(window), window);
     }
 
     const scene_plants& foliage_metadata() const override { return plants_; }
@@ -128,7 +135,30 @@ class scene_with_whole_boxes final : public scene_on_ground {
         return changed_;
     }
 
+    /// Paint without a transform on floors with one.
+    [[nodiscard]] const moved_paints& paints() const noexcept { return paints_; }
+
   private:
+    /// Moved paint counts only where it also lies on its floor.
+    template <typename Lies>
+    std::vector<scene_dependency_key> hits(const scene_box& box, scene_row_filter filter, std::size_t maximum,
+                                           const Lies& lies) const {
+        std::vector<scene_dependency_key> found;
+        for (const auto& [key, row] : rows_) {
+            if (!row.bounds || !touches(box, *row.bounds) || !filter.accepts(filter.context, row))
+                continue;
+            if (const auto paint = paints_.find(key); paint != paints_.end() && !lies(paint->second))
+                continue;
+            if (found.size() == maximum)
+                throw limit_reached(refusal(refusal_reason::work_capacity_exceeded)
+                                        .budget("MaxSelectedResources")
+                                        .actual_count(static_cast<std::int64_t>(maximum) + 1)
+                                        .limit(static_cast<std::int64_t>(maximum)));
+            found.push_back(row.key);
+        }
+        return found;
+    }
+
     struct seen_things {
         /// The names of everything for which the capture knows no box.
         std::set<std::pair<std::string, std::string>> bare;
@@ -244,6 +274,8 @@ class scene_with_whole_boxes final : public scene_on_ground {
 
     const scene_native_rows& native_;
     plants_with_lone_masks plants_;
+    moved_paints paints_;
+    std::shared_ptr<const crossed_paint> crossed_;
     std::shared_ptr<const scoped_scene> world_;
     scene_owners::row_map rows_;
     std::map<scene_dependency_key, box_cause, scene_key_less> changed_;

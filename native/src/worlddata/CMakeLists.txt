@@ -1158,6 +1158,7 @@ if(BUILD_TESTING)
         "${map_random_root}/map_random_window.cpp"
         "${map_random_root}/map_random_world.cpp"
         "${map_random_root}/test_map_folder_owner_seeds.cpp"
+        "${map_random_root}/test_map_folder_paint_windows.cpp"
         "${map_random_root}/test_map_random_seeds.cpp")
     set_property(SOURCE "${map_random_root}/map_random_ground.cpp" "${map_random_root}/map_random_contracts.cpp" "${map_random_root}/map_random_pages.cpp"
         "${map_random_root}/map_random_rows.cpp" "${map_random_root}/map_random_window.cpp" "${map_random_root}/map_random_plants.cpp"
@@ -1169,7 +1170,9 @@ if(BUILD_TESTING)
     endforeach()
     khaoz_add_doctest(worlddata.MapFolderOwnerSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_folder_owner_seeds)
-    set_tests_properties(worlddata.MapFolderOwnerSeeds PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    khaoz_add_doctest(worlddata.MapFolderPaintWindows 7 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_folder_paint_windows)
+    set_tests_properties(worlddata.MapFolderOwnerSeeds worlddata.MapFolderPaintWindows PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     khaoz_add_doctest(worlddata.MapRandomFarSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_random_seeds "--test-case=map edits far outdoors")
     khaoz_add_doctest(worlddata.MapRandomFullSeeds 1 TARGET khaoz_native_map_seed_tests

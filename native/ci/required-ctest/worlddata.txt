@@ -325,6 +325,7 @@ worlddata.MapCellBlocks
 worlddata.MapFolderWindow
 worlddata.MapFolderOwners
 worlddata.MapFolderOwnerSeeds
+worlddata.MapFolderPaintWindows
 worlddata.MapFolderPlants
 worlddata.MapFolderClearing
 worlddata.MapFolderEnds

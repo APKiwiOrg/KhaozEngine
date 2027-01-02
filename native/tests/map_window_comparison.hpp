@@ -123,6 +123,10 @@ struct tally {
     /// The patches of still floors that only format 9 searches around, because the search of the folder around a moved
     /// floor meets them where that floor really stands.
     std::size_t met_there = 0;
+    /// The pieces of moved paint that only format 9 opens, where their own lattice lies, and then drops.
+    std::size_t dropped_paint = 0;
+    /// The pieces of paint that only crossed angles bring into a window of format 9, by who brings them.
+    std::map<std::string_view, std::size_t> crossed;
 
     void add(const tally& other) {
         windows += other.windows;
@@ -137,6 +141,9 @@ struct tally {
         for_lines += other.for_lines;
         read_along += other.read_along;
         met_there += other.met_there;
+        dropped_paint += other.dropped_paint;
+        for (const auto& [name, many] : other.crossed)
+            crossed[name] += many;
         for (const auto& [cause, many] : other.otherwise)
             otherwise[cause] += many;
     }
@@ -166,9 +173,16 @@ inline bool meet_from_above(const scene_box& a, const scene_box& b) noexcept {
 class window_comparison {
   public:
     explicit window_comparison(const both_formats& map, tally& counts)
-        : map_(map), corrected_(std::make_shared<const scene_with_whole_boxes>(map)), counts_(counts) {}
+        : map_(map), crossed_(std::make_shared<const crossed_paint>(map)),
+          corrected_(std::make_shared<const scene_with_whole_boxes>(map, crossed_)),
+          plain_(std::make_shared<const scene_without_crossed>(map, crossed_)), counts_(counts) {}
 
     [[nodiscard]] const scene_with_whole_boxes& nine() const noexcept { return *corrected_; }
+    /// Counts each piece of crossed paint once for all windows so far.
+    void count_crossed() {
+        for (const auto& [name, pieces] : crossed_->left_out())
+            counts_.crossed[name] += pieces.size();
+    }
     [[nodiscard]] std::shared_ptr<const scene_source> source() const noexcept { return corrected_; }
 
     /// Gives what both take. The folder has read nothing before, unless the source of an earlier window comes along.
@@ -215,6 +229,11 @@ class window_comparison {
         std::vector<std::string_view> next;
         for (const auto& [key, cause] : corrected_->changed()) {
             if (std::ranges::binary_search(differing, key, scene_key_less{})) {
+                // A window of format 9 holds moved paint that lies on a cell which it searches, so that may not differ.
+                if (cause == box_cause::moved_paint && lies_in(plain, key)) {
+                    found.unexplained.push_back(key);
+                    continue;
+                }
                 found.causes.insert(cause);
                 reached.insert(key);
                 if (const auto& owner = corrected_->row(key)->owner)
@@ -258,6 +277,13 @@ class window_comparison {
                 found.unexplained.push_back(key);
         }
         return found;
+    }
+
+    /// Whether moved paint lies on a cell that a window searches.
+    [[nodiscard]] bool lies_in(const scene_demand_result& demand, scene_dependency_key patch) const {
+        const auto& paint = corrected_->paints().find(patch)->second;
+        const auto found = [&](const membership_rect& window) { return paint.found_in(window); };
+        return std::ranges::any_of(demand.windows, found) || std::ranges::any_of(demand.paint_only_windows, found);
     }
 
     /// What lies at a box, in its order, and how both refuse one thing less than that.
@@ -347,12 +373,52 @@ class window_comparison {
         return names;
     }
 
+    /// The paint that a window of format 9 opens and a folder does not. Nothing when they also differ in another way.
+    [[nodiscard]] std::optional<std::set<patch_place>> dropped_paint(const scene_demand_result& plain,
+                                                                     const scene_demand_result& expected) const {
+        std::vector<scene_dependency_key> differing;
+        std::ranges::set_symmetric_difference(plain.required, expected.required, std::back_inserter(differing),
+                                              scene_key_less{});
+        std::set<patch_place> dropped;
+        for (const auto key : differing) {
+            if (!corrected_->paints().contains(key))
+                return std::nullopt;
+            dropped.insert(place_of_patch(filled(corrected_->patch(key.id)).key));
+        }
+        if (dropped.empty() && choice_of(plain) != choice_of(expected))
+            return std::nullopt;
+        return dropped;
+    }
+
+    /// Whether a line stands in a window of format 9 only because it has opened such paint: it says what the window
+    /// asked for, or that it looked at the floor of the paint and at the floors under it.
+    [[nodiscard]] bool names_dropped(const std::string& line, const std::set<patch_place>& dropped) const {
+        const auto asks = std::ranges::any_of(std::array{"surface ", "empty ", "required ", "present "},
+                                              [&](const char* word) { return line.starts_with(word); });
+        const auto has = [&](std::string_view name) {
+            return line.find(std::string(" ").append(name).append(" ")) != line.npos;
+        };
+        return asks && std::ranges::any_of(dropped, [&](const patch_place& place) {
+                   if (has(text_of(place)))
+                       return true;
+                   std::set<std::string_view> asked;
+                   std::optional<std::string_view> floor = place.floor;
+                   while (floor && asked.insert(*floor).second) {
+                       if (has(*floor))
+                           return true;
+                       const auto* row = map_.nine->surface(*floor);
+                       floor = row != nullptr ? painted_floor(row->row) : std::nullopt;
+                   }
+                   return false;
+               });
+    }
+
     /// Whether a folder takes more than format 9. It may search around more only for a patch that a search of format 9
     /// reads for a floor at another place, and for a wall that format 9 misses. Only such a wall may come on top of
-    /// what the window holds in format 9.
-    bool takes_more(const scene_scope& scope) {
+    /// what the window holds in format 9. Paint that format 9 opens and then drops is in no window.
+    bool takes_more(const scene_scope& scope, const std::set<patch_place>& dropped) {
         const scene_manifest old_map(*map_.map), no_map;
-        const std::shared_ptr<const scene_source> plain = map_.nine, folder = map_.ten();
+        const std::shared_ptr<const scene_source> plain = plain_, folder = map_.ten();
         const auto old = searches_of(old_map, plain, scope), made = searches_of(no_map, folder, scope);
         const auto& nine = old.around;
         const auto& ten = made.around;
@@ -382,9 +448,13 @@ class window_comparison {
                               !elsewhere->second.contains(place);
                    });
         };
-        std::size_t read_along = 0, met_there = 0;
+        std::size_t read_along = 0, met_there = 0, opened = 0;
         for (const auto& place : fewer) {
             CAPTURE(text_of(place));
+            if (dropped.contains(place)) {
+                ++opened;
+                continue;
+            }
             if (beside.contains(place))
                 continue;
             if (!pose_of(place.floor)) {
@@ -395,10 +465,10 @@ class window_comparison {
             CHECK(std::ranges::any_of(ten, [&](const auto& search) { return search.second.contains(place); }));
             ++read_along;
         }
-        counts_.for_lines += fewer.size() - read_along - met_there;
+        counts_.for_lines += fewer.size() - read_along - met_there - opened;
         counts_.met_there += met_there;
         counts_.read_along += read_along;
-        if (read_along + met_there == fewer.size() && more.empty() && missed.patches.empty()) {
+        if (read_along + met_there + opened == fewer.size() && more.empty() && missed.patches.empty()) {
             CHECK(made.seen == old.seen);
             CHECK(made.whole == old.whole);
         }
@@ -417,6 +487,16 @@ class window_comparison {
         counts_.over_no_ground += missed.over_no_ground;
         auto wanted = product_of(old_map, plain, scope, acquire_scene(old_map, plain, scope, {})).lines;
         auto found = product_of(no_map, folder, scope, acquire_scene(no_map, folder, scope, {})).lines;
+        if (!dropped.empty()) {
+            const std::set<std::string_view> here(found.begin(), found.end());
+            std::erase_if(
+                wanted, [&](const std::string& line) { return !here.contains(line) && names_dropped(line, dropped); });
+            // A window that has asked for nothing says so.
+            const std::set<std::string_view> there(wanted.begin(), wanted.end());
+            std::erase_if(found, [&](const std::string& line) {
+                return line.starts_with("known empty Scene ") && !there.contains(line);
+            });
+        }
         if (!missed.patches.empty()) {
             const std::set<std::string_view> here(wanted.begin(), wanted.end());
             std::set<std::string> in_missed_rooms, points;
@@ -515,11 +595,13 @@ class window_comparison {
     void under_the_limits_of(const scene_scope& scope) {
         std::shared_ptr<const scene_source> reference = corrected_;
         auto free = acquire_scene(*map_.map, corrected_, scope, {});
-        const auto demand = discover_scene(*map_.map, map_.nine, scope);
-        if (choice_of(demand) == choice_of(discover_scene(*map_.map, corrected_, scope))) {
-            if (!takes_more(scope)) {
-                reference = map_.nine;
-                free = acquire_scene(*map_.map, map_.nine, scope, {});
+        const auto dropped =
+            dropped_paint(discover_scene(*map_.map, plain_, scope), discover_scene(*map_.map, corrected_, scope));
+        if (dropped) {
+            counts_.dropped_paint += dropped->size();
+            if (!takes_more(scope, *dropped) && dropped->empty()) {
+                reference = plain_;
+                free = acquire_scene(*map_.map, plain_, scope, {});
             }
         }
         REQUIRE(free.scene);
@@ -544,7 +626,10 @@ class window_comparison {
     }
 
     const both_formats& map_;
+    std::shared_ptr<const crossed_paint> crossed_;
     std::shared_ptr<const scene_with_whole_boxes> corrected_;
+    /// Format 9 as it is, but for crossed paint.
+    std::shared_ptr<const scene_source> plain_;
     tally& counts_;
 };
 
@@ -591,6 +676,7 @@ inline void compare_map(const both_formats& map, tally& counts, std::size_t step
         // What a folder has read by then changes no answer.
         static_cast<void>(windows.choice(boxes[(at + step) % boxes.size()], scene_channels::annotations, folder));
     }
+    windows.count_crossed();
 }
 
 } // namespace khaoz::worlddata::map::test_folder

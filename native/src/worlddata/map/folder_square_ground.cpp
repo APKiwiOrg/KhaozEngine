@@ -1,6 +1,7 @@
 #include "folder_square_ground.hpp"
 
 #include "answer_errors.hpp"
+#include "paint_window_search.hpp"
 #include "patch_storage.hpp"
 #include "refusal_error.hpp"
 #include "root_surfaces.hpp"
@@ -48,6 +49,7 @@ void place_patch(folder_patch& row, const square_ground& ground, std::span<const
                                                     surface.ground.frame, moved ? moved->pose : standing));
     row.resource.key = {"Patch", row.id};
     row.resource.bounds = bounds;
+    row.paint_without_transform = moved == nullptr && painted_floor(surface.row).has_value();
 }
 
 } // namespace

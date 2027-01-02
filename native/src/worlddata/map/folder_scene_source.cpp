@@ -148,7 +148,8 @@ std::vector<scene_dependency_key> folder_scene_source::touching(scene_box box, s
                                                                 scene_row_filter filter, std::size_t maximum,
                                                                 std::uint64_t& visits) const {
     loads_->prepare_once(box);
-    const auto patches = loads_->settled([&](folder_scene_rows& rows) { return rows.touching(box, channels); });
+    const auto patches = loads_->settled(
+        [&](folder_scene_rows& rows) { return loads_->owners().where_they_paint(rows.touching(box, channels), box); });
     const auto owned =
         loads_->settled([&](folder_scene_rows&) { return loads_->owners().touching(box, channels, filter); });
     std::vector<const folder_chunk*> chunks;
@@ -171,7 +172,10 @@ std::vector<scene_dependency_key> folder_scene_source::found_by(const scene_grou
                                                                 std::uint64_t& visits) const {
     const auto& box = window.own_box();
     loads_->prepare_once(box);
-    const auto patches = loads_->settled([&](folder_scene_rows& rows) { return rows.searched(window); });
+    const auto patches = loads_->settled([&](folder_scene_rows& rows) {
+        return loads_->owners().where_they_paint(rows.searched(window), box,
+                                                 window.placed() ? nullptr : &window.extent());
+    });
     // What belongs to a building or an object is found by its box alone.
     const scene_row_filter ground{nullptr, [](const void*, const scene_resource& row) {
                                       return row.key.kind == "Surface" || row.key.kind == "Record" ||

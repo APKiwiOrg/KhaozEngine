@@ -100,4 +100,44 @@ row_answer<std::vector<scene_painter>> folder_scene_owners::painters_near(const 
     return painters;
 }
 
+row_answer<std::vector<const folder_patch*>>
+folder_scene_owners::where_they_paint(row_answer<std::vector<const folder_patch*>> found, const scene_box& box,
+                                      const membership_rect* search) {
+    auto* patches = std::get_if<std::vector<const folder_patch*>>(&found);
+    if (patches == nullptr)
+        return found;
+    not_loaded missing;
+    const auto lies_elsewhere = [&](const folder_patch* patch) {
+        if (!patch->paint_without_transform)
+            return false;
+        const auto own = ground_.surface(patch->key().surface_id);
+        if (const auto* more = std::get_if<not_loaded>(&own)) {
+            missing.add(*more);
+            return false;
+        }
+        const auto paint = paint_floor_of(*std::get<const map_surface*>(own), nullptr);
+        const auto under = paint_floor(painted_floor(paint.native).value());
+        if (const auto* more = std::get_if<not_loaded>(&under)) {
+            missing.add(*more);
+            return false;
+        }
+        const auto& target = std::get<std::optional<scene_paint_floor>>(under);
+        if (!target || !target->search.pose)
+            return false;
+        surface_slot_rect cells{};
+        require(patch_cells(patch->patch.data(), cells));
+        if (search != nullptr)
+            return !paint_search_cells(*search, paint.search, target->search).overlaps(cells);
+        const auto& pose = *target->search.pose;
+        const auto lies =
+            scene_value(scene_rectangle({cells.min_x, cells.min_z, cells.max_x, cells.max_z}, paint.search.frame,
+                                        {pose.x, pose.y, pose.z, pose.yaw_radians, pose.scale}));
+        return !touches(box, lies);
+    };
+    std::erase_if(*patches, lies_elsewhere);
+    if (missing.any())
+        return missing;
+    return found;
+}
+
 } // namespace khaoz::worlddata::map

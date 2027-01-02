@@ -24,8 +24,10 @@ struct folder_patch {
     std::string id;
     /// The length of its row, which is also that of its file in format 9.
     std::uint64_t source_bytes = 0;
-    /// The row that a scene has for it, with its digest.
+    /// The row that a scene has for it, with its digest. The box of paint without a transform lies at its own lattice,
+    /// also when the floor that it paints stands elsewhere.
     scene_resource resource;
+    bool paint_without_transform = false;
 
     [[nodiscard]] patch_key_view key() const noexcept { return patch.data().key; }
 };

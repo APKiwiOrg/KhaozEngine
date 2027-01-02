@@ -37,6 +37,7 @@ struct made_floor {
     /// The floor whose patch in the slot 0, 0 has the parent room of its indoor span, or nothing without a span.
     std::string room_on{};
     std::int32_t cell_metres = 1;
+    std::int32_t cells_in_a_metre = 1;
 };
 
 inline std::string level_text(const std::string& key, const level_patch& patch, std::byte ground,
@@ -58,8 +59,8 @@ inline std::string level_text(const std::string& key, const level_patch& patch, 
 
 inline std::string floor_text(const made_floor& floor) {
     auto text = R"({"id":")" + floor.id + R"(","frame":{"cellUnitMetres":{"numerator":)" +
-                std::to_string(floor.cell_metres) +
-                R"(,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":"NegativeZ",)"
+                std::to_string(floor.cell_metres) + R"(,"denominator":)" + std::to_string(floor.cells_in_a_metre) +
+                R"(},"heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":"NegativeZ",)"
                 R"("datum":"WorldY0"},"role":")" +
                 (floor.paints.empty() ? "SupportFloor" : "PaintOverride") + R"(","presencePolicy":"Native")";
     if (!floor.paints.empty())

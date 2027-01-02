@@ -43,6 +43,11 @@ class folder_scene_owners {
     [[nodiscard]] row_answer<std::span<const prefab_reference* const>> roofs_of(scene_dependency_key key);
     /// The paint of the map, of buildings and of objects that can lie on a painted cell near a window.
     [[nodiscard]] row_answer<std::vector<scene_painter>> painters_near(const scene_box& box);
+    /// Leaves out paint that only its own lattice brings to a place, because the floor that it paints stands elsewhere.
+    /// A search counts the painted cells, and a box without one counts where the paint really lies.
+    [[nodiscard]] row_answer<std::vector<const folder_patch*>>
+    where_they_paint(row_answer<std::vector<const folder_patch*>> found, const scene_box& box,
+                     const membership_rect* search = nullptr);
     /// Which of the objects that are decoded are roofs, and what their buildings name in vain.
     [[nodiscard]] row_answer<const scene_roofs*> roofs();
 

@@ -1,6 +1,7 @@
 """Check how the native gate takes objects from the store of this host, and that a build never fails because of it."""
 
 import contextlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -218,8 +219,9 @@ def program(loaded, linked=b"none"):
 
 
 class WorktreePaths(unittest.TestCase):
-    def check(self, **files):
+    def check(self, command="c++ -c one.cpp", **files):
         with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "compile_commands.json").write_text(json.dumps([{"command": command}]), encoding="utf-8")
             for name, content in files.items():
                 file = Path(folder, name)
                 file.write_bytes(content)
@@ -235,6 +237,15 @@ class WorktreePaths(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn(f"wrong holds {here.decode()}.", said)
         self.assertNotIn("clean holds", said)
+
+    def test_a_command_that_defines_the_path_of_the_checkout_is_refused(self):
+        clean = program(b"/^src/tests/one.cpp\0")
+        self.assertEqual(self.check(f"c++ -I{ROOT}/native/src -DNAME=one -c {ROOT}/native/one.cpp", clean=clean)[0], 0)
+        for command in (f"c++ -DROOT={ROOT}/native", f'c++ -DROOT=\\"{ROOT}/native/..\\" -c', f'c++ "-DROOT=\\"{ROOT}/native\\""'):
+            with self.subTest(command):
+                code, said = self.check(command, clean=clean)
+                self.assertEqual(code, 1, said)
+                self.assertIn("-DROOT=", said)
 
     def test_a_folder_without_a_program_is_red(self):
         self.assertEqual(self.check(notes=b"no program")[0], 1)

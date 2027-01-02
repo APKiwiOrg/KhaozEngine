@@ -9,6 +9,7 @@ import argparse
 import mmap
 import os
 from pathlib import Path
+import re
 import struct
 import subprocess
 
@@ -65,6 +66,12 @@ def named(path, folders):
     return None
 
 
+def defined(build, native):
+    """The definitions that name this checkout. In a program they can name another one, which may be gone by now."""
+    commands = (build / "compile_commands.json").read_text(encoding="utf-8")
+    return sorted(set(re.findall(rf'-D[^\s"\\]*[\s"\\]*{re.escape(str(native.parent))}/[^\s"\\]*', commands)))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--build", type=Path, required=True)
@@ -72,11 +79,14 @@ def main():
     found, folders = sorted(programs(args.build)), checkouts(NATIVE)
     if not found:
         parser.exit(1, f"{args.build} has no program to look at, so this check says nothing\n")
+    definitions = defined(args.build, NATIVE)
+    for definition in definitions:
+        print(f"a command has {definition}. Give the code that path when it runs")
     wrong = [(path, name) for path in found if (name := named(path, folders))]
     for path, name in wrong:
         print(f"{path.relative_to(args.build)} holds {name}. Give the code that path when it runs")
     print(f"{len(found)} programs looked at, {len(wrong)} with the path of a checkout")
-    return 1 if wrong else 0
+    return 1 if wrong or definitions else 0
 
 
 if __name__ == "__main__":

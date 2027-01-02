@@ -218,7 +218,8 @@ settings set target.source-map /^src <checkout>/native /^build <checkout>/native
 
 An object must not know its checkout, or a test could read the files of another one and pass. So no command may define a
 path of the checkout. A program that needs one reads it when it runs, as the glTF tests do. After each build with the store
-[`check-worktree-paths.py`](scripts/check-worktree-paths.py) looks through every program for the path of a checkout.
+[`check-worktree-paths.py`](scripts/check-worktree-paths.py) looks for the path of a checkout in the definitions of every
+command and in every program.
 
 **The scan daemon never looks at a file twice**, so a header that changed while it lives would bring back the old object.
 Each Ninja call gets a daemon of its own, behind a socket in the part's own temporary folder, which no earlier daemon can

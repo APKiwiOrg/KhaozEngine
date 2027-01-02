@@ -270,14 +270,16 @@ TEST_CASE("a wall and stairs over no ground are found when their lines lie in ot
     const auto on_moved = [](const std::string& line) {
         return changed_everywhere(line, {R"("vertex":{"surfaceId":"floor")", R"("vertex":{"surfaceId":"moved")"});
     };
+    const auto wall = [](const std::string& id, const std::string& lower, const std::string& upper) {
+        return R"({"type":"strip","id":")" + id + R"(","lowerChain":)" + lower + R"(,"upperChain":)" + upper +
+               R"(,"facing":2,"materialId":1})";
+    };
     ground_strip stores_things{"floor", 6}, stores_lines{"floor", 10}, stores_landing{"floor", 12};
-    stores_things.records = {R"({"type":"strip","id":"fence","lowerChain":)" + named("foot", lines) +
-                                 R"(,"upperChain":)" + named("head", lines) + R"(,"facing":2,"materialId":1})",
-                             space("outside", R"(1,"parent":null)"),
-                             R"({"type":"link","id":"steps","upperSpace":)" + named("outside", holder) +
-                                 R"(,"lowerSpace":)" + named("outside", holder) +
-                                 R"(,"openings":[],"portals":[],"geometryOwners":[)" + named("foot", lines) + "," +
-                                 named("landing", beyond) + "]}"};
+    stores_things.records = {
+        wall("fence", named("foot", lines), named("head", lines)), space("outside", R"(1,"parent":null)"),
+        R"({"type":"link","id":"steps","upperSpace":)" + named("outside", holder) + R"(,"lowerSpace":)" +
+            named("outside", holder) + R"(,"openings":[],"portals":[],"geometryOwners":[)" + named("foot", lines) +
+            "," + named("landing", beyond) + "]}"};
     stores_lines.records = {on_moved(line_at("foot", lines, {{-272, -12}, {-268, -12}})),
                             on_moved(line_at("head", lines, {{-272, -12}, {-268, -12}}, 300))};
     stores_landing.records = {line_at("landing", beyond, {{30, -12}, {31, -12}})};
@@ -287,11 +289,15 @@ TEST_CASE("a wall and stairs over no ground are found when their lines lie in ot
     SUBCASE("the moved floor has a patch in the square of the window") {}
     SUBCASE("the ground under the window names the moved floor too") {
         named_by_ground = true;
-        // It lies 0 to 11 m south and ends one metre beside the wall.
-        ground_strip under{"floor", 3};
+        // It lies 0 to 11 m south and ends one metre beside the wall. The window has to follow two names to the floor.
+        const auto elsewhere = patch_key("floor", 14, -1);
+        ground_strip under{"floor", 3}, names_floor{"floor", 14};
         under.cells = {53, 11};
-        under.records = {on_moved(line_at("seam", patch_key("floor", 3, -1), {{-300, -5}, {-299, -5}}))};
+        under.records = {wall("quay", named("seam", elsewhere), named("brow", elsewhere))};
+        names_floor.records = {on_moved(line_at("brow", elsewhere, {{-300, -5}, {-299, -5}}, 300)),
+                               on_moved(line_at("seam", elsewhere, {{-300, -5}, {-299, -5}}))};
         strips.insert(strips.begin(), under);
+        strips.push_back(names_floor);
     }
     CAPTURE(near_by);
     CAPTURE(named_by_ground);
@@ -308,7 +314,7 @@ TEST_CASE("a wall and stairs over no ground are found when their lines lie in ot
     auto both = steps;
     both.insert({"fence", "head"});
     if (named_by_ground)
-        both.insert("seam");
+        both.insert({"quay", "seam", "brow"});
     CHECK(records_in(map, box, source) == both);
     CHECK(records_in(map, {30.25, 11.5, 30.75, 12.5}, source) == steps);
     tally counts;

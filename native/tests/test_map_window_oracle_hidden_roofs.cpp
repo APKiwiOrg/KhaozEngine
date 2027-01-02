@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <memory>
+#include <ostream>
 #include <span>
 #include <string_view>
 
@@ -87,7 +88,7 @@ TEST_CASE("the window beside a hall hides the hall's roof as the whole map does"
 
 TEST_CASE("a roof hides for somebody in its room in the next window (#2637)" *
           doctest::test_suite("map_window_oracle_roofs_from_beside")) {
-    CHECK_FALSE(roof_map(one_hall).compare(around_roof(1010, .5F)).roof_kept_visible);
-    CHECK_FALSE(roof_map(two_halls).compare(around_roof(900, .5F)).roof_kept_visible);
-    CHECK_FALSE(roof_map(two_halls).compare(around_roof(900, 130)).roof_kept_visible);
+    CHECK(roof_map(one_hall).compare(around_roof(1010, .5F)).visible_roofs == "");
+    CHECK(roof_map(two_halls).compare(around_roof(900, .5F)).visible_roofs == "");
+    CHECK(roof_map(two_halls).compare(around_roof(900, 130)).visible_roofs == "");
 }

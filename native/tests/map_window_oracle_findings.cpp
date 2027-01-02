@@ -101,7 +101,7 @@ void finding_groups::observe(std::uint32_t seed, const comparison& answer, const
         add(*kind, seed);
     if (!answer.unread_wall.empty())
         add(answer.unread_wall_at_other_floor ? finding::unread_wall_at_other_floor : finding::unread_wall, seed);
-    if (answer.roof_kept_visible)
+    if (!answer.visible_roofs.empty())
         add(finding::roof_from_beside, seed);
     if (answer.result == outcome::difference)
         return;

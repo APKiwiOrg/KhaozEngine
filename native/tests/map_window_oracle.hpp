@@ -119,7 +119,7 @@ struct comparison {
     std::string unread_wall{};
     bool unread_wall_at_other_floor{};
     bool narrow_reference_corrupt{};
-    bool roof_kept_visible{};
+    std::string visible_roofs{};
 };
 
 struct acquisition_methods {

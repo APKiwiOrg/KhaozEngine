@@ -4,13 +4,15 @@
 
 #include <cstddef>
 #include <optional>
+#include <set>
+#include <string>
 
 namespace map_window_oracle {
 
 struct hidden_roofs_seen {
     std::size_t in_window{};
     std::size_t from_beside{};
-    bool kept_visible{};
+    std::set<std::string> visible_from_beside;
 };
 
 /// What a window that holds a linked roof says to somebody in, at and beside the roof's rooms, against the whole map.

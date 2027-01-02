@@ -235,7 +235,8 @@ std::optional<std::string> compare_roof(const held_roof& held, std::span<const l
             if (!hides)
                 continue;
             ++(within ? seen.in_window : seen.from_beside);
-            seen.kept_visible = seen.kept_visible || unknown;
+            if (unknown)
+                seen.visible_from_beside.insert(std::string(held.roof->id) + " for somebody in " + wanted.room);
         }
     return std::nullopt;
 }

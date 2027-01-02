@@ -492,7 +492,8 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
     const auto with_cut = [&](comparison answer) {
         answer.cut = cut;
         answer.compared = compared;
-        answer.roof_kept_visible = hidden_roofs.kept_visible;
+        for (const auto& roof : hidden_roofs.visible_from_beside)
+            answer.visible_roofs += (answer.visible_roofs.empty() ? "" : ", ") + roof;
         if (authored.unread_wall && (answer.result == outcome::equal || answer.result == outcome::paint_outside)) {
             std::ostringstream text;
             text << describe(window) << " unread wall or stairs " << authored.unread_wall->id << '@';

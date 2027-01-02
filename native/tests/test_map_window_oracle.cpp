@@ -54,10 +54,12 @@ void check_map(const open_map& map, std::string_view assets, const window_case& 
     if (answer.cut.measured)
         MESSAGE(window.map << " drawn cut narrow=" << answer.cut.narrow_triangles
                            << " whole=" << answer.cut.whole_triangles);
-    if (answer.result == outcome::paint_outside || (answer.result == outcome::rim_only && allow_rim_only()))
+    if (answer.result == outcome::paint_outside || (answer.result == outcome::rim_only && allow_rim_only())) {
         MESSAGE(answer.description);
-    else
+        check_nothing_refused(answer);
+    } else {
         check_fully_equal(answer);
+    }
 }
 
 void compare_map(const std::filesystem::path& file, std::string_view assets, const window_case& window) {
@@ -401,7 +403,7 @@ TEST_CASE("a difference outside requires a proof that only external building pai
                                            {.narrow = narrow_scene, .whole = whole_scene});
         CAPTURE(edge);
         CHECK_MESSAGE(answer.result == outcome::paint_outside, answer.description);
-        CHECK_MESSAGE(answer.whole_problem.empty(), answer.whole_problem);
+        check_nothing_refused(answer);
         if (edge == 1.5F) {
             CHECK(answer.paint.cut > 0);
             CHECK(answer.paint.rounded_plain > 0);
@@ -576,6 +578,7 @@ TEST_CASE("a turned building paint and plants agree two kilometres from the orig
                                        {.narrow = narrow_scene, .whole = whole_scene});
     report_compared(sample, answer.compared);
     CHECK_MESSAGE((answer.result == outcome::equal || answer.result == outcome::paint_outside), answer.description);
+    check_nothing_refused(answer);
     CHECK(answer.compared[compared_kind::plants] > 0);
     CHECK(answer.cut.narrow_triangles > 0);
     CHECK(answer.cut.whole_triangles > 0);

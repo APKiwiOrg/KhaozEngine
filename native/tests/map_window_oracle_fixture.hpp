@@ -13,6 +13,8 @@ void save_sample(std::string_view name, std::string_view document);
 [[nodiscard]] bool export_only();
 
 /// Equal in every answer that the window asks for, with none of them refused by both sides.
+/// Names the roofs that a case accepts as visible from beside its window.
+void check_nothing_refused(const comparison& answer);
 void check_fully_equal(const comparison& answer);
 
 } // namespace map_window_oracle

@@ -682,8 +682,10 @@ yet.
   runs it stands until the route is there, as in any pool.
 - **After an edit** every mover whose route crosses a replaced block stands until its turn, also when the edit changed
   nothing under its way.
-- **Waiting is no stall.** The three seconds of a walk over loaded blocks do not pass. The `Stall` window of the caller
-  does not count a mover that stands for its turn. It does count one that walks on.
+- **Waiting is no stall.** Neither the three seconds of a walk over loaded blocks nor the `Stall` window of the caller
+  count while a mover waits for its turn. So one that is really stuck hears `Blocked` only after its turn has come. Until
+  then it stands for as long as the tables above say, which is 12 ticks at most among 200 near movers over 5 m and 1,250
+  among 5,000 far ones beside a near row that never gets empty.
 - **The question is put when the search begins**, from where the body is then to where the goal is then.
 - **Who waits longest** goes by a number that the mover draws when it first asks. It keeps it when its goal moves, when
   its rank changes, and when it plans anew by itself, as after a push to an edge or a refused straight step. `Reset`,
@@ -1617,10 +1619,10 @@ same driver and `PlayerPathMovement`.
 a window of 1 to 65,535 ticks and a finite positive travel, validated with the same messages as
 `DirectApproachOptions`, and has no engine default. With the option:
 
-- Every tick that returns `Following` or `WaitingForPath` is counted, except the hold for a zero travel bound. A
-  refused step, a refused straightened step, a zero offset waypoint and an exhausted partial route waiting on its
-  cooldown all count. `Suspended`, `InRange`, `Unreachable` and `UnsupportedTransition` count toward nothing, and the
-  last two return as without the option.
+- Every tick that returns `Following` or `WaitingForPath` is counted, except the hold for a zero travel bound and the
+  wait for a [turn to plan](#movers-that-take-turns-to-plan). A refused step, a refused straightened step, a zero offset
+  waypoint and an exhausted partial route waiting on its cooldown all count. `Suspended`, `InRange`, `Unreachable` and
+  `UnsupportedTransition` count toward nothing, and the last two return as without the option.
 - A window of `N` ticks spans `N` intervals between `N + 1` counted samples. When accumulated horizontal feet travel
   across the last window is under `TravelMetres`, that tick returns `Blocked` with zero input, so a window of 15
   latches on the 16th counted tick.

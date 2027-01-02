@@ -132,6 +132,28 @@ public sealed class PlanningTurnsTests
     }
 
     [Fact]
+    public void WhoSleptWhileEveryPlaceWasTakenComesBackBehindTheOthers()
+    {
+        var turns = new PlanningTurns();
+        List<PlanningTurn> searching = Searching(turns, 16);
+        List<PlanningTurn> others = [.. Enumerable.Range(0, 16).Select(_ => new PlanningTurn())];
+        var sleeper = new PlanningTurn();
+        turns.Ask(sleeper);
+        for (int tick = 2; tick < 5; tick++)
+        {
+            turns.BeginTick(tick);
+            foreach (PlanningTurn mover in searching.Concat(others)) turns.Ask(mover);
+        }
+
+        turns.Ask(sleeper);
+        foreach (PlanningTurn mover in searching) turns.Leave(mover);
+        turns.BeginTick(5);
+
+        Assert.All(others, mover => Assert.True(turns.Ask(mover) > 0));
+        Assert.Equal(0, turns.Ask(sleeper));
+    }
+
+    [Fact]
     public void ATickThatBeginsTwiceStartsNothingMore()
     {
         var turns = new PlanningTurns();

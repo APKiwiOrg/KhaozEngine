@@ -13,12 +13,14 @@ public sealed partial class PathFollower
     /// <summary>Whether it wants a route and others plan first.</summary>
     internal bool WaitsForItsTurn => Turn is { Waits: PlanningWait.Turn };
 
+    // A mover that did not tick during its search, as one in the air, has neither its place nor a number.
+    bool LostItsTurn => Turn is { State: PlanningTurn.Step.Idle };
+
     /// <summary>What keeps it from its route.</summary>
     internal PlanningWait Waits => Turn?.Waits
         ?? (_request is { State: PathPlanState.Pending, WaitsForMap: true } ? PlanningWait.Block : PlanningWait.None);
 
-    /// <summary>Drops the route and plans again from where the body is then. It waits on with its number, which only a reset
-    /// gives up.</summary>
+    /// <summary>Drops the route and plans again from where the body is then, with the number that it has.</summary>
     internal void PlanAnew<TPlanning>() where TPlanning : struct
     {
         if (typeof(TPlanning) == typeof(IncrementalPlanning)) EndRequest();

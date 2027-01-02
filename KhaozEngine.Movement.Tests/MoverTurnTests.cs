@@ -51,7 +51,7 @@ public sealed class MoverTurnTests
         using PathWorldLoader pieces = Load();
         using GroundMoveContext context = Ground();
         using var server = new TurnServer();
-        PiecesWalk walk = Walk(server, pieces.Navigation, context, new() { Stall = stands ? new(30, 0.02f) : null });
+        PiecesWalk walk = Walk(server, pieces.Navigation, context, new() { Stall = new(30, 0.02f) });
         for (int tick = 0; tick < 30; tick++) Assert.Equal(RangeMoveStatus.Following, Tick(server, walk).Status);
         MoveState place = walk.Body;
         server.Join(LongWait * Starts);
@@ -71,6 +71,30 @@ public sealed class MoverTurnTests
         Assert.Equal(LongWait, waited);
         Assert.InRange(server.Others, (LongWait - 1) * Starts, LongWait * Starts);
         Assert.Equal(new(40.5f, 25.5f), End(walk));
+        Arrives(server, walk);
+    }
+
+    // The ground that the map does not know ends here, and the goal moves behind the body. So it stands until its turn.
+    [Fact]
+    public void AMoverWhoseNextStepIsRefusedIsNotBlockedWhileItWaitsForAnotherRoute()
+    {
+        using PathWorldLoader pieces = Load();
+        using var context = new GroundMoveContext((x, _) => x < 11f ? 0f : -5f);
+        using var server = new TurnServer();
+        PiecesWalk walk = Walk(server, pieces.Navigation, context, new() { Stall = new(30, 0.02f) });
+        for (float x = -1f; walk.Feet.X - x > 0.001f; Tick(server, walk)) x = walk.Feet.X;
+        Assert.InRange(walk.Feet.X, 10f, 11f);
+
+        server.Join(60 * Starts);
+        walk.Target = Target(5.5f, 15.5f);
+        int waited = 0;
+        for (int tick = 0; tick < 100 && (waited == 0 || walk.Mover.PlanningWait == PlanningWait.Turn); tick++)
+        {
+            Assert.Equal(RangeMoveStatus.Following, Tick(server, walk).Status);
+            if (walk.Mover.PlanningWait == PlanningWait.Turn) waited++;
+        }
+
+        Assert.InRange(waited, 31, 60);
         Arrives(server, walk);
     }
 
@@ -238,6 +262,30 @@ public sealed class MoverTurnTests
         for (int tick = 0; tick < 500 && walk.Mover.ActivePathForTests is null; tick++) Tick(server, walk);
 
         Assert.Equal(new(40.5f, 15.5f), End(walk));
+        Arrives(server, walk);
+    }
+
+    [Fact]
+    public void AMoverThatWasInTheAirDuringItsSearchAsksForItsGoalAsItIsThen()
+    {
+        using PathWorldLoader pieces = Load();
+        using GroundMoveContext context = Ground();
+        using var server = new TurnServer();
+        PiecesWalk walk = Walk(server, pieces.Navigation, context, quota: 400);
+        for (int tick = 0; tick < 3; tick++) Assert.Equal(RangeMoveStatus.WaitingForPath, Tick(server, walk).Status);
+        MoveState ground = walk.Body;
+        walk.Body = ground with { Grounded = false };
+        for (int tick = 0; tick < 5; tick++)
+        {
+            server.BeginTick();
+            Assert.Equal(RangeMoveStatus.Suspended, walk.Steer().Status);
+        }
+
+        walk.Body = ground;
+        walk.Target = Target(40.5f, 25.5f);
+        for (int tick = 0; tick < 500 && walk.Mover.ActivePathForTests is null; tick++) Tick(server, walk);
+
+        Assert.Equal(new(40.5f, 25.5f), End(walk));
         Arrives(server, walk);
     }
 

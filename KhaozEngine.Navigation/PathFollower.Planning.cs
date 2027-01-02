@@ -24,8 +24,7 @@ public sealed partial class PathFollower
 
     PathWorkBudget Quota => _config.Planning?.Quota ?? WholeQuestion;
 
-    /// <summary>Whether the owner waits for its turn or a workspace, still plans, or holds a completed route that a later
-    /// tick adopts or drops. Read it on the serialized sequence of its ticks and resets.</summary>
+    /// <summary>Whether it waits for its turn or a workspace, plans, or holds a route that a later tick adopts.</summary>
     public bool PlanningPending => WaitsForItsTurn || _request is { State: not PathPlanState.Cancelled };
 
     /// <summary>Whether the last tick could not tell how far the body came, because the map changed around it.</summary>
@@ -46,8 +45,7 @@ public sealed partial class PathFollower
     /// <summary>Whether the cooldown after the last plan is over.</summary>
     internal bool MayPlan => _cooldown == 0f;
 
-    /// <summary>Releases a leased or waiting request, leaves the row of its turn and drops any ready result without
-    /// resetting the route.</summary>
+    /// <summary>Drops the request with its result and leaves the row of its turn, but keeps the route.</summary>
     internal void CancelPlanning()
     {
         EndRequest();
@@ -129,7 +127,7 @@ public sealed partial class PathFollower
         PathPlanRequest request = _request!;
         if (request.State == PathPlanState.Pending)
         {
-            bool waited = WaitsForItsTurn;
+            bool waited = WaitsForItsTurn || LostItsTurn;
             bool asksAnew = request.WaitsForMap && (waited || (_cooldown == 0f && IsOutdated(request, position, region)));
             if ((waited || asksAnew) && !HasTurn()) return false;
             if (asksAnew || (waited && IsOutdated(request, position, region)))

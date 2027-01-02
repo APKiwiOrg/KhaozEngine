@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Movement;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Navigation;
 using KhaozEngine.Tests.Movement.Fixtures;
 using Xunit;
@@ -26,10 +27,10 @@ public sealed class GroundTurnWorkspacesTests
     }
 
     // A wall without a gap between the two places, so the search goes on to the first block, which is not there.
-    private static PathWorldLoader Walled()
+    private static PathWorldLoader Walled(ulong oldBlockBytes = KhaozNative.KHAOZ_NAV_DEFAULT_OLD_BLOCK_BYTES)
     {
         var pieces = new PathWorldLoader(Flat(192, 64, PiecesField.Tuning.CapsuleRadius, allowsEdge: (x, _, nx, _) => x < 90 == nx < 90),
-            PiecesField.InOneSquare);
+            PiecesField.InOneSquare, oldBlockBytes);
         pieces.Load(new NavBlockPlace(1, 0));
         return pieces;
     }
@@ -91,6 +92,8 @@ public sealed class GroundTurnWorkspacesTests
             Assert.Equal((tick == ticks, tick == ticks), (mover.IsDone, today.State == PathPlanState.Ready));
         }
         SameRoute(today, mover.Request);
+        // A pool without turns does as much in one call as its quota says.
+        SameRoute(TurnHost.Alone(pieces.Navigation, start, goal), mover.Request);
     }
 
     [Fact]
@@ -171,10 +174,14 @@ public sealed class GroundTurnWorkspacesTests
         alone.Result!.LetGo();
     }
 
-    [Fact]
-    public void AnEditWakesAMoverThatLacksABlockAndItTakesTheWayThatOpened()
+    // The route of an idle mover can hold the old block. Without room for that the edit has to end the route first.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnEditWakesAMoverThatLacksABlockAndItTakesTheWayThatOpened(bool anIdleRouteIsInTheWay)
     {
-        using PathWorldLoader pieces = Walled();
+        using PathWorldLoader pieces = anIdleRouteIsInTheWay ? Walled(oldBlockBytes: 0) : Walled();
+        PathPlanRequest? idle = anIdleRouteIsInTheWay ? TurnHost.Alone(pieces.Navigation, East, East - new Vector3(5f, 0f, 0f)) : null;
         using var host = new TurnHost();
         TurnMover lacking = host.Add(pieces.Navigation, East, FarEast);
         Assert.Equal(1, host.Tick().Starts);
@@ -190,6 +197,7 @@ public sealed class GroundTurnWorkspacesTests
         Assert.Equal(NavPathStatus.Complete, lacking.Request.Result?.Status);
         Assert.Equal(alone.Result!.Waypoints, lacking.Request.Result!.Waypoints);
         alone.Result.LetGo();
+        idle?.Result!.LetGo();
     }
 
     [Theory]

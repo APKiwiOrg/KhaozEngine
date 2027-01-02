@@ -580,6 +580,7 @@ jobs:
           segments: ${{ needs.scope.outputs.segments }}
           test-part: ${{ matrix.part }}/${{ strategy.job-total }}
           stage-source: ${{ needs.scope.outputs.native == 'true' && 'current' || 'retained' }}
+          native-covered: ${{ needs.native-build-linux-x64.result == 'success' }}
           output: ${{ needs.scope.outputs.ready-build == 'true' && 'take' || '' }}
       - name: 'Test: product'
         run: bash scripts/ci-product-test.sh product
@@ -900,13 +901,16 @@ jobs:
         env:
           FULL: ${{ needs.scope.outputs.full }}
           SEGMENTS: ${{ needs.scope.outputs.segments }}
+          NATIVE_COVERED: ${{ needs.native-build-linux-arm64.result == 'success' }}
         run: |
           echo "Runner architecture $RUNNER_ARCH, machine architecture $(uname -m)"
           test "$RUNNER_ARCH" = ARM64
           test "$(uname -m)" = aarch64
           mkdir -p local-feed obj/ci-product
+          args=()
+          if [[ "$NATIVE_COVERED" == true ]]; then args+=(--native-covered); fi
           python3 -B scripts/ci-product-build.py "$FULL" "$SEGMENTS" \
-            --solutions obj/ci-product > obj/ci-product/selection.json
+            --solutions obj/ci-product "${args[@]}" > obj/ci-product/selection.json
           dotnet restore obj/ci-product/arm64-build.slnx
           dotnet build obj/ci-product/arm64-build.slnx -c Release --no-restore -p:ShouldUnsetParentConfigurationAndPlatform=false
           debug_outputs=$(find . -type d -path '*/bin/Debug' -prune -print)
@@ -973,8 +977,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Windows has no copy, because its jobs fetch the archives as fast from their releases.
       - name: Restore recipe build tool archives
-        if: ${{ !matrix.takeover }}
+        if: ${{ !matrix.takeover && runner.os != 'Windows' }}
         id: build-tool-archives
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -1014,7 +1019,7 @@ jobs:
           CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
           CTEST_EXE: ${{ steps.tools.outputs.ctest }}
           NINJA_EXE: ${{ steps.tools.outputs.ninja }}
-          OBJECTS: ${{ inputs.native-library && 'fill' || steps.objects.outcome == 'success' && 'reuse' || '' }}
+          OBJECTS: ${{ inputs.native-library && 'fill' || steps.objects.outcome == 'success' && 'reuse' || 'compile' }}
           CCACHE_EXE: ${{ steps.tools.outputs.ccache }}
         run: |
           mkdir -p "$RUNNER_TEMP/native-objects"
@@ -1028,11 +1033,11 @@ jobs:
             if command -v "$tool"; then exit 1; fi
           done
           build="$PWD/out/build/$PRESET"
-          objects=()
-          if [[ -n "$OBJECTS" ]]; then objects=(--objects /objects --ccache "$CCACHE_EXE"); fi
-          if [[ "$OBJECTS" == fill ]]; then objects+=(--compile-all); fi
+          # ccache adds an option to each GCC command, and GCC writes it into the debug file. So every build uses ccache.
+          objects=(--objects /objects --ccache "$CCACHE_EXE")
+          if [[ "$OBJECTS" != reuse ]]; then objects+=(--compile-all); fi
           "$BUILD_PYTHON" -B scripts/build-qualified.py "$RID" "$PRESET" "$build" --domains="$DOMAINS" \
-            --cmake "$CMAKE_EXE" --ninja "$NINJA_EXE" --without-tests worlddata ${objects[@]+"${objects[@]}"}
+            --cmake "$CMAKE_EXE" --ninja "$NINJA_EXE" --without-tests worlddata "${objects[@]}"
           if [[ "$OBJECTS" == fill ]]; then chmod -R a+rX /objects; fi
           cd "$build/source/native"
           "$BUILD_PYTHON" -B scripts/check-native-fp-scope.py "$build/compile_commands.json" "--domains=$DOMAINS" --tests --without-tests worlddata
@@ -1202,7 +1207,7 @@ jobs:
         run: python -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest-gpu-abi
       - name: Save recipe build tool archives
         if: >-
-          !matrix.takeover &&
+          !matrix.takeover && runner.os != 'Windows' &&
           steps.build-tool-archives.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' &&
           (github.event_name == 'push' || github.event_name == 'schedule')
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1378,7 +1383,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Restore recipe build tool archives
-        if: ${{ !matrix.takeover }}
+        if: ${{ !matrix.takeover && runner.os != 'Windows' }}
         id: build-tool-archives
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -1418,7 +1423,7 @@ jobs:
           CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
           CTEST_EXE: ${{ steps.tools.outputs.ctest }}
           NINJA_EXE: ${{ steps.tools.outputs.ninja }}
-          OBJECTS: ${{ inputs.native-library && 'fill' || steps.objects.outcome == 'success' && 'reuse' || '' }}
+          OBJECTS: ${{ inputs.native-library && 'fill' || steps.objects.outcome == 'success' && 'reuse' || 'compile' }}
           CCACHE_EXE: ${{ steps.tools.outputs.ccache }}
         run: |
           mkdir -p "$RUNNER_TEMP/native-objects"
@@ -1432,11 +1437,11 @@ jobs:
             if command -v "$tool"; then exit 1; fi
           done
           build="$PWD/out/build/$PRESET"
-          objects=()
-          if [[ -n "$OBJECTS" ]]; then objects=(--objects /objects --ccache "$CCACHE_EXE"); fi
-          if [[ "$OBJECTS" == fill ]]; then objects+=(--compile-all); fi
+          # ccache adds an option to each GCC command, and GCC writes it into the debug file. So every build uses ccache.
+          objects=(--objects /objects --ccache "$CCACHE_EXE")
+          if [[ "$OBJECTS" != reuse ]]; then objects+=(--compile-all); fi
           "$BUILD_PYTHON" -B scripts/build-qualified.py "$RID" "$PRESET" "$build" --domains="$DOMAINS" \
-            --cmake "$CMAKE_EXE" --ninja "$NINJA_EXE" ${objects[@]+"${objects[@]}"}
+            --cmake "$CMAKE_EXE" --ninja "$NINJA_EXE" "${objects[@]}"
           if [[ "$OBJECTS" == fill ]]; then chmod -R a+rX /objects; fi
           cd "$build/source/native"
           "$BUILD_PYTHON" -B scripts/check-native-fp-scope.py "$build/compile_commands.json" "--domains=$DOMAINS" --tests
@@ -2453,7 +2458,7 @@ jobs:
           printf 'scripts/%s.py\n' test_native_ci test_native_handoff test_native_abi test_native_abi_bump test_native_build_flags \
             test_native_fp_scope test_physics_trace_hashes test_vendored_includes test_sanitized_build \
             test_floor_audit test_native_pose_object test_stage_qualification test_native_dev_sources \
-            test_native_build_tools test_checkpoint_identity test_tidy_rules |
+            test_native_build_tools test_checkpoint_identity test_tidy_rules test_lint_header |
             xargs -n 1 -P 4 python3 -B
           if [[ ";$DOMAINS;" == *";platform;"* ]]; then
             wayland-scanner --version

@@ -33,10 +33,15 @@ public sealed partial class MoveToRange
 
     private bool AllowsStep(in MoveState body, in MoveState predicted, in MoveTuning tuning, GroundMoveContext context)
     {
-        bool canSteer = predicted.Swimming ? _options.SteerWhileSwimming : predicted.Grounded;
-        if (!canSteer || !MovementBody.IsFinite(predicted.Position)) return false;
+        if (!CanStand(predicted)) return false;
         Vector3 from = Feet(body, tuning), to = Feet(predicted, tuning);
         if (!_allowsSegment(from, to) && _navigation?.Map.AllowsStepBack(from, to) != true) return false;
-        return _options.SteerWhileSwimming || context.Medium is null || context.CanLandWithoutSwimming(predicted, tuning);
+        return CanLand(predicted, tuning, context);
     }
+
+    private bool CanStand(in MoveState predicted)
+        => (predicted.Swimming ? _options.SteerWhileSwimming : predicted.Grounded) && MovementBody.IsFinite(predicted.Position);
+
+    private bool CanLand(in MoveState predicted, in MoveTuning tuning, GroundMoveContext context)
+        => _options.SteerWhileSwimming || context.Medium is null || context.CanLandWithoutSwimming(predicted, tuning);
 }

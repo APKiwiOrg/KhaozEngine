@@ -15,10 +15,8 @@ namespace KhaozEngine.Tests.ShaderBuild;
 /// <summary>The fixture copies, builds and emitted output readers the bundle build classes share.</summary>
 public abstract class BundleBuildCase : IDisposable
 {
-    internal static readonly Lazy<string> PinnedSlangc = new(() => SlangcResolver.Resolve(
-        SlangcPins.Load(Path.Combine(AppContext.BaseDirectory, "slangc.pins.json")),
-        Environment.GetEnvironmentVariable(SlangcResolver.OverrideVariable),
-        SlangcResolver.DefaultCacheRoot()));
+    internal static readonly Lazy<string> PinnedSlangc = new(() =>
+        PinnedCompiler.Resolve(Environment.GetEnvironmentVariable(SlangcResolver.OverrideVariable)).Executable);
 
     protected readonly string _folder =
         Path.Combine(Path.GetTempPath(), "khaozengine-bundle-build-tests", Guid.NewGuid().ToString("N"));

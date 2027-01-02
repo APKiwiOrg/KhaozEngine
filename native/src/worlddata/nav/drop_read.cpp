@@ -16,8 +16,10 @@ std::optional<drop_facts> drop_read::find(node from, node to) const noexcept {
     });
     if (link == links.end() || !ground.has(to))
         return std::nullopt;
-    const auto& trials = footing.loaded->facts->source().trials;
-    return drop_facts{ground.feet(from), ground.feet(to), trials[ground.selected().body], link->terrain};
+    const auto& source = footing.loaded->facts->source();
+    const auto body = ground.selected().body;
+    return drop_facts{ground.feet(from), ground.feet(to), source.trials[body],
+                      footing.body,      &*link,          &source.names[body]};
 }
 
 world_columns::column drop_read::column(int x, int z) const noexcept {

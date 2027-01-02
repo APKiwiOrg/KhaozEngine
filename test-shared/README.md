@@ -28,8 +28,18 @@ The collection that opens a region can queue pool trimming on the finalizer thre
 unloading collectible types. An unload drops the runtime's tables for casts and for generic virtual
 calls, so the next cast or call on any thread allocates its table again. The largest cast table takes
 98,352 bytes. `AllocationRegion.Start` waits for the finalizers and refills both tables before it reads
-the counters, so a window does not pay for the unload. A table that grows inside a window is still
+the counters, so a window does not pay for the unload. A finalizer or another thread can also collect in that time,
+which ends the region before its window. Nothing is measured yet, so `AllocationRegion.Start` opens the region again
+and refuses with `RegionEnded` after four lost openings. At the end it reads the counters first and then checks the
+region, so a collection after the window does not count against it. A table that grows inside a window is still
 charged to it. That takes many distinct casts or calls, and the warmed overload avoids it.
+Before its first region, each loaded copy of the helpers links the functions of the native library and those of the
+floating point scope through `NativeImports`, as far as their libraries are there. Each time the runtime links one, it
+makes the library name as a new string, 48 bytes for `khaoz_native`. It links a function at the first call, and once more
+when it replaces the caller by code that goes through a stub, which can fall into any frame of a steady workload. After a
+prelink neither costs anything. A class with other imports that run inside a measured workload belongs there too. A
+measurement that cannot use a region and calls native code runs `NativeImports.Link` first. The renderer performance
+harness under `tools/` does not, because it measures cold starts.
 A lost region invalidates the measurement and reports process allocation, thread allocation,
 allocation by other threads, the test messages reported during the window, collection counts and the
 runtime reason. Isolation, start and invalid-window refusals throw `AllocationMeasurementException`, which remains an
@@ -42,9 +52,8 @@ opened. All window fields are absent for an isolation refusal.
 A row that measures whole frames splits each one with `FrameStepReadout` and puts its text in the failure
 message. The assertion stays on the sum of the window. The text names the bytes of each step, the first
 frame that allocated and how many methods the runtime compiled during it. A count of zero does not rule
-out a late native binding or replaced code. A first native call from an already compiled method can bind
-while compiling nothing, and tiered compilation replaces code on a background thread, which only the
-process-wide count includes. That count takes in unrelated work too, so only its zero says anything.
+out replaced code. Tiered compilation replaces code on a background thread, which only the process-wide
+count includes. That count takes in unrelated work too, so only its zero says anything.
 
 | Reason | Refused condition |
 |---|---|

@@ -13,11 +13,6 @@ bool old_for(const path_world& current, const block& facts) noexcept {
     return !now || now->facts.get() != &facts;
 }
 
-uint64_t storage_of(const block_source& source) noexcept {
-    return sizeof(source) + source.relied.capacity() * sizeof(relied_block) +
-           source.bodies.capacity() * sizeof(body_identity);
-}
-
 } // namespace
 
 uint32_t old_block_tally::held_lists::from(uint64_t generation) const noexcept {
@@ -59,7 +54,7 @@ uint32_t old_block_tally::number_of(const std::shared_ptr<const block>& facts) {
         const auto& source = facts->source();
         const auto [number, first_block] = source_numbers_.try_emplace(&source, static_cast<uint32_t>(sources_.size()));
         if (first_block)
-            sources_.push_back({storage_of(source)});
+            sources_.push_back({source.storage_bytes()});
         blocks_.push_back({facts, facts->storage_bytes(), number->second});
     }
     return row->second;
@@ -223,7 +218,7 @@ bool old_block_tally::fits_with(std::span<const std::shared_ptr<world_hold>> lat
         const auto& newest = held->stream_.get() == next_.stream ? *next_.list : *current;
         for (const auto& facts : held->blocks_)
             if (old_for(newest, *facts) && !counted(*facts))
-                bytes += facts->storage_bytes() + storage_of(facts->source());
+                bytes += facts->storage_bytes() + facts->source().storage_bytes();
     }
     return bytes <= limit;
 }

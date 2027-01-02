@@ -13,6 +13,8 @@ TARGETS = ("khaoz_native_core_objects.dir", "khaoz_native_physics_objects.dir", 
 # CMake uses the second name for MSVC, which links the object of a precompiled header.
 PCH_SOURCES = ("cmake_pch.hxx.cxx", "cmake_pch.cxx")
 PCH_HEADER = "cmake_pch.hxx"
+# PrecompiledHeaders.cmake makes more headers of a target in helper targets, which hold nothing else of it.
+HEADER_TARGET = re.compile(r"(\w+)_header_\d+[.]dir")
 INCLUDE_FOLDERS = ("-isystem", "-iquote", "-idirafter", "-imsvc", "-external:I", "/external:I", "-I", "/I")
 FORCED_HEADERS = ("-include", "-imacros", "-FI", "/FI")
 # Elsewhere /U is the start of /Users.
@@ -111,14 +113,21 @@ class CheckpointCommand:
         return [path for path in named if not any(path.is_relative_to(root) for root in roots) and path.exists()]
 
 
+def is_checkpoint_output(output):
+    """Whether an object or precompiled header is one of the checkpoint targets."""
+    target = compile_target({"output": output})
+    helper = HEADER_TARGET.fullmatch(target or "")
+    return target in TARGETS or bool(helper and f"{helper[1]}.dir" in TARGETS and Path(output).name.startswith("cmake_pch."))
+
+
 def checkpoint_commands(build, configuration, *, multi_config=False):
     """Select every command for the checkpoint targets and configuration."""
     entries = read_compile_commands((build / "compile_commands.json").read_bytes())
     commands = []
     for entry in entries:
-        target = compile_target(entry)
-        if target not in TARGETS:
+        if not is_checkpoint_output(entry["output"]):
             continue
+        target = compile_target(entry)
         output = Path(os.path.abspath(Path(entry["directory"]) / entry["output"]))
         components = output.relative_to(build).parts
         index = components.index(target, components.index("CMakeFiles"))

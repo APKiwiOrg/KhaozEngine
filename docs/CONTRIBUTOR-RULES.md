@@ -386,8 +386,9 @@ fallback full scope, a newer failed attempt, a retained-stage miss or any lookup
 in full. The rules are in
 [Merge groups reuse an exact-tree PR run](design/CI-SELECTIVE-TESTS.md#merge-groups-reuse-an-exact-tree-pr-run).
 
-`Nightly Mac` runs the complete Metal and headless renderer tooling suites at 21:10 UTC. `Nightly Windows` runs the
-complete Windows Vulkan suite at 21:25 UTC. Each runs its tests when main has changed since its last green result.
+`Nightly Mac` runs the complete Metal and headless renderer tooling suites at 21:10 UTC, and then the strict header
+check. `Nightly Windows` runs the complete Windows Vulkan suite at 21:25 UTC. Each runs its tests when main has changed
+since its last green result.
 Red, cancelled or missing nights are recorded in that platform's issue. See [Nightly results](CROSS-PLATFORM.md#nightly-results).
 
 Product CI runs the managed native tests in `Test: native-managed-<rid>` against the shipping stage
@@ -509,17 +510,21 @@ commit up once, prints it at the start and in the verdict, and keeps it to the e
 
 `--final` takes the native build, tests and checks, every Metal and Vulkan suite of the host, and lint of the sources
 the branch changed and of all that only a Mac compiles. Those are Objective-C sources, and sources with `metal` or
-`cocoa` in their path or `__APPLE__` or `metal_stdlib` in their text. The native lint job of Product CI fails when a
-build file names a source for a Mac alone that this rule misses. The gate leaves out whole areas only. After a change
-of nothing but prose it runs the conventions and the whitespace check of Git alone. Without a change under `native/`,
-`build/`, the tool lists or the gate it leaves out the native tests, the native checks and lint.
+`cocoa` in their path or `__APPLE__` or `metal_stdlib` in their text. A changed header is linted through one source that
+reads it, and one with such text through a source for each set of macros that its readers are compiled with. This lint
+takes no precompiled header, unlike that of a working run, so nothing that only a Mac compiles can hide behind one. The
+native lint job of Product CI fails when a build file names a source for a Mac alone that this rule misses. The gate
+leaves out whole areas only. After a change of nothing but prose it runs the conventions and the whitespace check of Git
+alone. Without a change under `native/`, `build/`, the tool lists or the gate it leaves out the native tests, the native
+checks and lint.
 
-**Include check.** The precompiled headers of the dev preset make the build faster and leave the machine code the same.
-One check is lost: a source compiles although it misses an include, because the header brings it along. A final run with
-that preset therefore asks GitHub once, at its end, for `Build: native-osx-arm64` of Product CI, which compiles without
-the headers. It reads the runs of exactly the commit it checked, the newest first, and the newest attempt of each. A job
-that was left out, was cancelled or took the library over from another run says nothing about the code, so the next older
-run answers. A red step fails the run whatever the answer is.
+**Include check.** The precompiled headers of the dev preset make the build faster and leave every calculation the same,
+which the nightly Mac run [checks](../native/README.md#strict-header-check). One check is lost: a source compiles although
+it misses an include, because the header brings it along. A final run with that preset therefore asks GitHub once, at its
+end, for `Build: native-osx-arm64` of Product CI, which compiles without the headers. It reads the runs of exactly the
+commit it checked, the newest first, and the newest attempt of each. A job that was left out, was cancelled or took the
+library over from another run says nothing about the code, so the next older run answers. A red step fails the run
+whatever the answer is.
 
 | Include check | When | Exit code |
 |---|---|---|
@@ -844,13 +849,14 @@ index in pre-commit and the working tree with `--tree` in CI. It checks the 16 K
 under `docs/` reachable within two links from the root instructions. Add living references to
 [the docs index](INDEX.md).
 
-Run by hand, the checks of the managed renderer tests and of the Mac tests see tracked files only, so add a new file with
-`git add -N` first. The native gate needs no such step. The dash, prose, file size, scratch and home-path checks judge a tracked
-file by its content in the index, or by its working copy when `git diff` lists it, because opening every file takes
-minutes on a machine that scans each open. They skip an untracked file until it is added.
+Run by hand, the checks of the managed renderer tests, of the required test names and of the Mac tests see tracked files
+only, so add a new file with `git add -N` first. The native gate needs no such step. The dash, prose, file size, scratch,
+home-path and floating point control checks judge a tracked file by its content in the index, or by its working copy when
+it differs, because opening every file or folder takes minutes on a machine that scans each open. They skip an untracked
+file until it is added.
 `scripts/check-doc-versions.sh` reads projects from disk, so an untracked project already needs its documentation. A
-file marked `assume-unchanged` or `skip-worktree` is judged by the index alone, and a file behind a clean filter such
-as Git LFS by the pointer the index holds.
+file marked `assume-unchanged` or `skip-worktree` is judged by the index alone, except in the floating point control
+check, and a file behind a clean filter such as Git LFS by the pointer the index holds.
 Run their tests with `sh scripts/tests/tree-guards.test.sh` and `sh scripts/tests/check-doc-versions.test.sh`. The
 pre-commit hook runs the staged checks and scans the index with gitleaks so a credential can be caught before it
 enters Git history. Install gitleaks on macOS with `brew install gitleaks`. The hook refuses commits

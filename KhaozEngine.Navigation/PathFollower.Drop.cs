@@ -53,7 +53,7 @@ public sealed partial class PathFollower
     public void CompleteDrop()
     {
         if (_drop is null) throw new InvalidOperationException("No active Drop to complete.");
-        _index++;
+        GoOnToNextWaypoint();
         EndDrop();
     }
 

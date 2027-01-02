@@ -475,6 +475,191 @@ internal partial struct khaoz_nav_drop_trial
     public uint live_faces;
 }
 
+internal partial struct khaoz_nav_column_box
+{
+    [NativeTypeName("int32_t")]
+    public int x;
+
+    [NativeTypeName("int32_t")]
+    public int z;
+
+    [NativeTypeName("int32_t")]
+    public int width;
+
+    [NativeTypeName("int32_t")]
+    public int height;
+}
+
+internal partial struct khaoz_nav_shape_point
+{
+    public double x;
+
+    public double y;
+
+    public double z;
+}
+
+internal enum khaoz_nav_face_kind
+{
+    KHAOZ_NAV_FACE_TRIANGLE = 0,
+    KHAOZ_NAV_FACE_POLYGON = 1,
+    KHAOZ_NAV_FACE_SPHERE = 2,
+    KHAOZ_NAV_FACE_CAPSULE = 3,
+    KHAOZ_NAV_FACE_CYLINDER = 4,
+}
+
+internal enum khaoz_nav_face_set
+{
+    KHAOZ_NAV_FACE_ON_WAY = 1,
+    KHAOZ_NAV_FACE_UPPER = 2,
+    KHAOZ_NAV_FACE_STEEP = 4,
+    KHAOZ_NAV_FACE_LANDING = 8,
+    KHAOZ_NAV_FACE_SOURCE = 16,
+    KHAOZ_NAV_FACE_TARGET = 32,
+}
+
+internal partial struct khaoz_nav_shape_owner
+{
+    [NativeTypeName("uint32_t")]
+    public uint world_bytes;
+
+    [NativeTypeName("uint32_t")]
+    public uint local_bytes;
+}
+
+internal partial struct khaoz_nav_descent_face
+{
+    [NativeTypeName("int64_t")]
+    public long address;
+
+    [NativeTypeName("int32_t")]
+    public int part;
+
+    [NativeTypeName("int32_t")]
+    public int leaf;
+
+    [NativeTypeName("int32_t")]
+    public int feature;
+
+    public float drift;
+
+    [NativeTypeName("uint32_t")]
+    public uint first_point;
+
+    [NativeTypeName("uint32_t")]
+    public uint point_count;
+
+    public khaoz_nav_vector position;
+
+    [NativeTypeName("float[4]")]
+    public _rotation_e__FixedBuffer rotation;
+
+    public float radius;
+
+    public float half_length;
+
+    [NativeTypeName("uint32_t")]
+    public uint owner;
+
+    [NativeTypeName("uint32_t")]
+    public uint installed_owner;
+
+    [NativeTypeName("uint8_t")]
+    public byte kind;
+
+    [NativeTypeName("uint8_t")]
+    public byte ground;
+
+    [NativeTypeName("uint8_t")]
+    public byte sets;
+
+    [NativeTypeName("uint8_t")]
+    public byte reserved;
+
+    [InlineArray(4)]
+    public partial struct _rotation_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal partial struct khaoz_nav_descent
+{
+    [NativeTypeName("int32_t")]
+    public int from_layer;
+
+    [NativeTypeName("int32_t")]
+    public int from_x;
+
+    [NativeTypeName("int32_t")]
+    public int from_z;
+
+    [NativeTypeName("int32_t")]
+    public int to_layer;
+
+    [NativeTypeName("int32_t")]
+    public int to_x;
+
+    [NativeTypeName("int32_t")]
+    public int to_z;
+
+    public khaoz_nav_column_box way;
+
+    [NativeTypeName("uint32_t")]
+    public uint first_face;
+
+    [NativeTypeName("uint32_t")]
+    public uint face_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint first_fringe;
+}
+
+internal unsafe partial struct khaoz_nav_descents
+{
+    [NativeTypeName("const khaoz_nav_descent *")]
+    public khaoz_nav_descent* drops;
+
+    [NativeTypeName("const khaoz_nav_descent_face *")]
+    public khaoz_nav_descent_face* faces;
+
+    [NativeTypeName("const khaoz_nav_shape_point *")]
+    public khaoz_nav_shape_point* points;
+
+    [NativeTypeName("const khaoz_nav_shape_owner *")]
+    public khaoz_nav_shape_owner* owners;
+
+    [NativeTypeName("const uint8_t *")]
+    public byte* names;
+
+    [NativeTypeName("const uint8_t *")]
+    public byte* fringe;
+
+    [NativeTypeName("uint32_t")]
+    public uint drop_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint face_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint point_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint owner_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint name_bytes;
+
+    [NativeTypeName("uint32_t")]
+    public uint fringe_bytes;
+
+    [NativeTypeName("uint32_t")]
+    public uint drifted;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+}
+
 internal partial struct khaoz_nav_world_edge
 {
     public float min_x;
@@ -502,6 +687,9 @@ internal unsafe partial struct khaoz_nav_square_desc
 
     [NativeTypeName("const khaoz_nav_drop_trial *")]
     public khaoz_nav_drop_trial* trials;
+
+    [NativeTypeName("const khaoz_nav_descents *")]
+    public khaoz_nav_descents* descents;
 
     public khaoz_nav_columns ground;
 
@@ -594,6 +782,7 @@ internal enum khaoz_nav_piece_reason
     KHAOZ_NAV_PIECE_REASON_REVISION = 19,
     KHAOZ_NAV_PIECE_REASON_OLD_BLOCKS = 20,
     KHAOZ_NAV_PIECE_REASON_LOW_BODY = 21,
+    KHAOZ_NAV_PIECE_REASON_DESCENT = 22,
 }
 
 internal enum khaoz_nav_piece_section
@@ -969,19 +1158,57 @@ internal enum khaoz_nav_drop_kind
     KHAOZ_NAV_DROP_SLOPE = 2,
 }
 
-internal partial struct khaoz_nav_column_box
+internal unsafe partial struct khaoz_nav_descent_rows
 {
-    [NativeTypeName("int32_t")]
-    public int x;
+    public khaoz_nav_descent_face* faces;
 
-    [NativeTypeName("int32_t")]
-    public int z;
+    public khaoz_nav_shape_point* points;
 
-    [NativeTypeName("int32_t")]
-    public int width;
+    public khaoz_nav_shape_owner* owners;
 
-    [NativeTypeName("int32_t")]
-    public int height;
+    [NativeTypeName("uint8_t *")]
+    public byte* names;
+
+    [NativeTypeName("uint8_t *")]
+    public byte* fringe;
+
+    [NativeTypeName("uint32_t")]
+    public uint face_capacity;
+
+    [NativeTypeName("uint32_t")]
+    public uint point_capacity;
+
+    [NativeTypeName("uint32_t")]
+    public uint owner_capacity;
+
+    [NativeTypeName("uint32_t")]
+    public uint name_capacity;
+
+    [NativeTypeName("uint32_t")]
+    public uint fringe_capacity;
+
+    [NativeTypeName("uint32_t")]
+    public uint faces_needed;
+
+    [NativeTypeName("uint32_t")]
+    public uint points_needed;
+
+    [NativeTypeName("uint32_t")]
+    public uint owners_needed;
+
+    [NativeTypeName("uint32_t")]
+    public uint names_needed;
+
+    [NativeTypeName("uint32_t")]
+    public uint fringe_needed;
+
+    public khaoz_nav_column_box way;
+
+    [NativeTypeName("uint32_t")]
+    public uint drifted;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
 }
 
 internal unsafe partial struct khaoz_nav_drop_rows
@@ -1030,6 +1257,8 @@ internal unsafe partial struct khaoz_nav_drop_rows
 
     [NativeTypeName("uint32_t")]
     public uint surfaces_needed;
+
+    public khaoz_nav_descent_rows descent;
 }
 
 internal partial struct khaoz_nav_leg_body

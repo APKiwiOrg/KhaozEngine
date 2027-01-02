@@ -1054,10 +1054,7 @@ TEST_SUITE("nav_world") {
         const loaded_world newer(flat);
         const block_place place{1, 0};
         const auto& facts = *older.pieces.blocks.at(place);
-        const auto& source = facts.source();
-        const auto bytes = facts.storage_bytes() + sizeof(source) +
-                           source.relied.capacity() * sizeof(nav::relied_block) +
-                           source.bodies.capacity() * sizeof(nav::body_identity);
+        const auto bytes = facts.storage_bytes() + facts.source().storage_bytes();
         const auto budget = std::make_shared<nav::world_budget>(bytes);
         const auto first = std::make_shared<nav::path_world_store>(budget, older.world);
         const auto second = std::make_shared<nav::path_world_store>(budget, newer.world);

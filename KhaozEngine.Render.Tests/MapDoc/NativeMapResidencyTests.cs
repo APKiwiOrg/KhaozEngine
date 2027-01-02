@@ -215,6 +215,22 @@ public sealed class NativeMapResidencyTests
         Assert.Equal(0, residency.AssetCache.RetainedBytes);
     }
 
+    [Theory]
+    [InlineData(-1, null)]
+    [InlineData(null, -1)]
+    public void NegativeLimitsOfAState_AreRefusedBeforeTheQueue(int? bytes, int? faces)
+    {
+        using var f = ResidencyFixture.Placement(); var scheduler = new ResidencyScheduler();
+        var state = f.State(ResidencyFixture.Window());
+        using var residency = new MapRenderResidency(state, new ResidencyDevice(), null, scheduler);
+        ResidencyFixture.Complete(residency, scheduler);
+        var accepted = residency.Update().Transition.AcceptedWitness;
+        var refused = residency.RequestReplacement(state with { MaxPreparedBytes = bytes, MaxPreparedFaces = faces });
+        Assert.Equal(MapSceneStatus.Invalid, refused.Status);
+        Assert.Equal(accepted, refused.AcceptedWitness);
+        Assert.Equal(0, residency.Lifetime.QueuedBytes);
+    }
+
     [Fact]
     public void AggregateBudgetsIncludeOldReplacementAndRetirement()
     {

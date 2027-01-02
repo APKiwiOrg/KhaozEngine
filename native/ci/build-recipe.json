@@ -55,6 +55,12 @@
         }
       },
       "build_tools": {
+        "ccache": {
+          "url": "https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4-windows-x86_64.zip",
+          "sha256": "e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e",
+          "bin": "ccache-4.14.4-windows-x86_64",
+          "version": "4.14.4"
+        },
         "clang-cl": {
           "url": "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/clang%2Bllvm-23.1.7-x86_64-pc-windows-msvc.tar.xz",
           "sha256": "3e54d03209f260e806a303304766ce1c8451b931f846fbfb94938416c632eac0",

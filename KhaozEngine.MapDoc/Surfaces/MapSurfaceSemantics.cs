@@ -32,7 +32,7 @@ public static class MapSurfaceSemantics
                 foreach (MapSurfaceIndexEntry entry in index.Entries.Where(e => e.Key.SurfaceId == surface.Id && !e.Loaded))
                     digests.Add(entry.Key, entry.SemanticSha256);
             foreach (var patch in document.Surfaces.Patches.Where(p => p.Key.SurfaceId == surface.Id))
-                digests[patch.Key] = PatchDigest(patch.Value);
+                digests[patch.Key] = document.Surfaces.PatchDigest(patch.Value);
             root.Surfaces.Refs.Add(surface with { SemanticSha256 = unknown ? surface.SemanticSha256 : SurfaceDigest(surface, digests) });
         }
         return MapSurfaceRootProjection.Digest(root);
@@ -42,6 +42,19 @@ public static class MapSurfaceSemantics
         if (MapPatchDigestWork.Current is { } observed) observed.Digests++;
         byte[] bytes = MapSurfacePatchCodec.Encode(patch, out var ownership);
         using var retained = ownership;
+        return Semantic(bytes);
+    }
+
+    internal static MapPatchPrint Print(MapSurfacePatch patch)
+    {
+        if (MapPatchDigestWork.Current is { } observed) observed.Digests++;
+        byte[] bytes = MapSurfacePatchCodec.Encode(patch, out var ownership);
+        using var retained = ownership;
+        return new(Semantic(bytes), MapSurfaceStorageLayout.Digest(bytes));
+    }
+
+    static string Semantic(byte[] bytes)
+    {
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData(Encoding.UTF8.GetBytes("kemap/surface-patch/1\0"));
         hash.AppendData(bytes);

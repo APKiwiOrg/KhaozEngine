@@ -191,6 +191,60 @@ never runs.
 `cmake --build` does not need `--clean-first`. Warnings are errors in every first-party target, so a file with a
 warning has no object, and the next build compiles it again.
 
+#### Object store
+
+About a hundred worktrees of this repository can lie on one Mac, and each would compile the same library itself. The
+native build of the [gate](../docs/CONTRIBUTOR-RULES.md#native-gate) therefore takes an object that another worktree
+compiled from the same input. It uses `clang-cache` and the scan daemon of the installed Xcode and downloads nothing. A
+build into an empty store gains as well, because the daemon reads each header once for all compiles. The first open of a
+file costs up to 40 ms on a Mac with a virus scanner.
+
+| Question | Answer |
+| --- | --- |
+| Where it lies | `~/.cache/khaozengine/native-objects`, or below `$XDG_CACHE_HOME` |
+| How large it gets | 10 GB. The gate empties it before a build when it holds 8 GiB, or when the disk has less than 50 GiB free. Nobody empties it under another build, so it can grow further while builds overlap, and the verdict says so |
+| How to empty it | `python3 -B scripts/native-gate.py --empty-object-store`, refused while a build uses it |
+| How to build without it | `python3 -B scripts/native-gate.py --no-object-store` |
+| Who uses it | The native build of the gate with the `-dev` preset, working and final, and the local test library |
+| Who never does | The other presets, CI, qualified builds and everything that is packed |
+
+**What makes two compiles equal** is the whole command, the content of every file it reads, the compiler and the SDK. The
+paths of the checkout and of the build folder count as `/^src` and `/^build`. Debug information holds these names too, so
+LLDB shows no source until this line names the checkout:
+
+```text
+settings set target.source-map /^src <checkout>/native /^build <checkout>/native/out/build/macos-arm64-dev
+```
+
+An object must not know its checkout, or a test could read the files of another one and pass. So no command may define a
+path of the checkout. A program that needs one reads it when it runs, as the glTF tests do. After each whole build with the store
+[`check-worktree-paths.py`](scripts/check-worktree-paths.py) looks for the path of a checkout in the definitions of every
+command and in every program.
+
+A file that assembler code takes in with `.incbin` is in no such comparison, and Ninja does not see it either. So no source
+may use it.
+
+**The scan daemon never looks at a file twice**, so a header that changed while it lives would bring back the old object.
+Each Ninja call gets a daemon of its own, behind a socket in the part's own temporary folder, which no earlier daemon can
+have. It ends with the call, also after an abort or a kill. An edit below `native/` during the build ends the run anyway.
+
+**After a restart of the Mac** the next native build of the gate empties the store first. The cache does not compare an
+object with its hash, so it would hand out one that a crash or a power cut left damaged. A gate that has nothing to compile
+leaves the store alone, and `native-break.py` never looks at that. So empty the store by hand before a break run that no
+native build came before.
+
+**A toolchain that is new on this Mac** has a store of its own and proves itself first, as each one does after a restart. That
+takes about 20 seconds: two folders get equal objects, and another flag, another definition and a changed header of the same size and time are compiled. When
+the check fails or a tool is missing, the build is a plain one, and the verdict says why. When the cache fails for one
+compile, [`object_store.sh`](../scripts/native_gate/object_store.sh) repeats that one plain. Neither turns a run red.
+
+The launcher stands in the rules of Ninja and not in `compile_commands.json`. A build folder belongs to one way, since a
+plain compiler cannot read a precompiled header of the store. So a change between the two compiles everything once.
+
+A precompiled header of the store only refers to what the store holds. When someone emptied it since the last build,
+[`object_store_folder.py`](../scripts/native_gate/object_store_folder.py) compiles the headers of the folder into it again and leaves
+the folder as it is, so the next build still compiles only what changed. `native-break.py` does the same.
+
 #### Strict header check
 
 Most sources with `-frounding-math` share a header that is parsed with that option. It saves each of them about half a
@@ -2807,8 +2861,8 @@ that each accepted one reaches, and passes it to the geometry, named-node, skin 
 undefined behaviour sanitizers. `render.Cpu.GltfAbi` exercises the token, external requests, image selection, buffer
 checks and build budgets. `render.Cpu.GltfMemory` fails every C++ allocation in turn in the reader and at the ABI. `render.Cpu.GltfParity` and `render.Cpu.GltfRepositoryModels` compare the reader with lists
 written through SharpGLTF, described in [`tests/fixtures/gltf/README.md`](tests/fixtures/gltf/README.md). The
-repository case takes the checkout from `KHAOZ_REPOSITORY_ROOT`, by default the one it was built from, and skips when
-no model is there. `render.Cpu.GltfSkinParity` and `render.Cpu.GltfSkinRepositoryModels` compare skinned meshes,
+repository case takes the checkout from `KHAOZ_REPOSITORY_ROOT`, by default the one whose build folder it runs in, and
+fails when a model is missing. `render.Cpu.GltfSkinParity` and `render.Cpu.GltfSkinRepositoryModels` compare skinned meshes,
 skeletons, clips and the coverage record with C# lists in all three arithmetic forms, for the models under
 `tests/fixtures/gltf/skin-models` and for `Player.glb`. `render.Cpu.GltfMaterialParity` and
 `render.Cpu.GltfMaterialRepositoryModels` compare the material records and the single material of the built and
@@ -3311,7 +3365,8 @@ classes. An operation that needs a block which is not loaded ends the search.
 
 `khaoz_nav_find_paths` runs a batch of route questions in order, each on a search that the caller made
 with `khaoz_nav_search_create`. A question admits the start, and the goal of a point question, by the
-body's footprint and resting layer. A refusal there answers unreachable. It then searches and, when
+body's footprint and resting layer. A refused goal answers unreachable, and so does a refused start from which
+the body cannot [go back from an edge](#back-from-an-edge). It then searches and, when
 asked, straightens: a waypoint goes only where the walk rule admits the centre line and both side
 lines, 0.499 cells to each side. Side lines along an axis stay inside their cells, oblique ones also
 judge the neighbour rows. The last waypoint and both ends of a hop, a drop or a layer change always
@@ -3330,6 +3385,33 @@ the rest of the batch alone. A warmed search allocates nothing for an equal batc
 `khaoz_nav_find_starts` gives for each point the cell in which a search from there would start and
 whether the body may stand there. A plain map reads the radius and the snap radius of the question for it. A caller uses it to decide whether a finished route still serves a
 body that has moved.
+
+#### Back from an edge
+
+A live body can hang over an edge where no stand admits its footprint. [`way_back.cpp`](src/worlddata/nav/way_back.cpp)
+finds the nearest stand to which it can go back in a straight line, for both kinds of ground. The route of such a start
+is that stand and then, bit for bit, the route from there. `khaoz_nav_find_starts` answers `KHAOZ_NAV_VERDICT_BACK`
+with the cell of the stand, and the rule `KHAOZ_NAV_SEGMENT_BACK` allows the steps to it. A start that is admitted
+costs nothing more.
+
+- It is asked only for a refused start near an edge: where a column within the radius and one column more is a hole or a
+  floor more than a step below the ground that carries the body, or where the ground under the middle lies that far below
+  the feet. The first stands lie that far behind an edge.
+  A body that is off the hole and not there yet can still be refused, because the middle of its cell is over the hole
+  or too near to a wall. The README of
+  [KhaozEngine.Movement](../KhaozEngine.Movement/README.md#back-from-an-edge) says what counts as a hole and as a way.
+- The stands less than a step from the height of that ground are tried first, in the order of their distance, then by Z
+  and X, and after them the others in the same order. A block is waited for as soon as the search reads a column in it.
+  That can be one with floor only, which tells a slope from an edge or which ground carries the body. A question that
+  waited goes on in the stage that it waited in, and each column that it reads is paid for.
+- Two floors are one ground when the columns between them, along one axis and then the other, join them, each by at most
+  a step of height. A gap between floors of the same level joins them too. Where a slope rises more than a step for each
+  column its heights look like an edge. It is none when the bake walks nearly as high a step between two stands beside
+  it or farther along.
+- A step ends no farther from the stand, no more than a step of height below its start and at most a quarter of the
+  radius beside the straight line there. From its end the stand has to be the answer still, or an ordinary walk away
+  where the body may stand. Another stand can be the answer there too, when it lies at least a centimetre nearer than the
+  first one did from the start of the step. So the distance falls with each change, and two stands never take turns.
 
 ### Squares and blocks of a path map
 
@@ -3465,7 +3547,9 @@ the associated budget. An update drains the queue outside the publication locks,
 A retained route covers the blocks within the body's radius and half a cell along its walking legs and at airborne
 endpoints. The half cell on each axis is there because the height at which a body rests between the middle of a column
 and its border depends on the next column too. Those are the same blocks that a question asks for before it delivers the
-route, unless it closed missing blocks. Ask `khaoz_nav_route_step` before each step all the same, also before the first:
+route, unless it closed missing blocks. A route whose start [goes back from an edge](#back-from-an-edge) also covers every
+block within three radii and four columns of its start along each axis, because any of them can decide which
+stand it goes back to. Ask `khaoz_nav_route_step` before each step all the same, also before the first:
 a change in between can have replaced a block, and one that the budget refused can have asked old searches and routes to
 let go. Then the search answers `CHANGED` and the route zero, although the published list is still the same.
 
@@ -3503,7 +3587,8 @@ square counts as read from the start, because the caller read the cells there. A
 again and ask a new question. A search that answered `CHANGED` holds no block.
 
 A search does not ask for a block that a step only touches. Before a route is delivered, each block within the body's
-radius and half a cell of its legs has to be there, and the question stops at the first one that is not. When it has
+radius and half a cell of its legs has to be there, and around a start near an edge those that a retained route covers.
+The question stops at the first one that is not. When it has
 come, the same route is delivered. A list notes for each block in which directions an existing block is missing, so a
 question asks only beside those. A goal with an extent needs the columns whose centres lie in its square, and not the
 blocks around them.
@@ -4926,9 +5011,9 @@ C#'s `MapSurfaceScope` and its `Digest`, which is the name of a request.
 A one-file map carries no pages. [resident_pages.hpp](src/worlddata/map/resident_pages.hpp) makes them for the
 first question to a generation, as C#'s `BuildResidentIndex` does, with the patches of the root in their cells.
 [surface_incidence.hpp](src/worlddata/map/surface_incidence.hpp) finds the records whose shape touches another
-patch, in exact numbers. It follows a link to each record once, where C# follows every path, and finds the same
-patches. Native code also stops at 2^26 units of work, about a second, and at 2^20 rows, with `MaxIncidenceWork`
-and `MaxIncidentRows`. C# has no such limit. A coordinate that leaves the exact numbers is
+patch, in exact numbers. Like C# it follows a link to each record once. Native code also stops at 2^26 units of
+work, about a second, and at 2^20 rows, with `MaxIncidenceWork` and `MaxIncidentRows`. C# has no such limit. A
+coordinate that leaves the exact numbers is
 `GeometryNotRepresentable` here and an overflow exception in C#.
 
 One difference from C# is wanted. When two rows of a damaged directory name the same page file, the page fits at
@@ -4945,8 +5030,11 @@ the files with `KE_MAP_SESSION_OUTPUT`.
 
 [Scoped acquisition](src/worlddata/map/scoped_acquisition.hpp) asks a pinned session to discover a
 window, then follows record references by depth, anchor and ordinal ID. Only an unread anchor
-charges the record depth and read allowances. [`window_expansion`](src/worlddata/map/window_expansion.hpp)
-chooses the records: a patch that the window meets gives all of them and asks what touches it, and any
+charges the record depth and read allowances. The depth that orders the reads counts the names on the way to a record.
+The one that is charged counts the patches on the shortest way, which [`patch_ways`](src/worlddata/map/patch_ways.hpp)
+knows. A shorter way can come after a longer one, so a patch that is too far waits until no other record leads on, and
+only then does the window look for the shortest way to each patch and refuse.
+[`window_expansion`](src/worlddata/map/window_expansion.hpp) chooses the records: a patch that the window meets gives all of them and asks what touches it, and any
 other patch gives only what the window needs. Such a patch is `space_patch_read::aside`. Its payload is
 whole, `map_effective_view::holds` tells which of its records count, and the terrain mesh takes its paint
 for the fade and none of its faces. A scene keeps the same list for each patch that no window held whole
@@ -4969,10 +5057,12 @@ which a patch becomes one that the window meets. The window over painted buildin
 (`acquisition_request::ground_alone`). A list of names is charged before it is made and stays charged in the inventory
 of the product that keeps it (`held_bytes`).
 
-The acquisition captures the surfaces used by geometry and follows paint targets iteratively. Footprint bounds preflight every fresh slot before any of their patches are
-read. Bound slots are visited by footprint ID, cell, lower then upper bound, and slot Z then X.
-An unposed footprint skips cells outside the exact touching range when every corner of its slot is
-representable. The remaining cells still pass the exact interior overlap test.
+The acquisition captures the surfaces used by geometry and follows paint targets iteratively. Footprint bounds preflight
+every fresh slot before any of their patches are read. New footprints and floors can come with those patches, so a
+window asks in rounds, and each footprint and each moved support floor once in all of them (`asked_bounds`). Bound slots
+are visited by footprint ID, cell, lower then upper bound, and slot Z then X. An unposed footprint skips cells outside
+the exact touching range when every corner of its slot is representable. The remaining cells still pass the exact
+interior overlap test.
 
 The immutable acquisition holds the bytes behind its membership view and shares patch objects with
 the map's cells. An incomplete acquisition keeps its facts and unavailable rows. A capacity or
@@ -8750,8 +8840,8 @@ audits every compile operation in Ninja's shipping dependency closure and record
 commands and linked library digests. The build records the vendored and generated paths from
 those translation units and their compiler-recorded headers. Staging checks the build digests
 and records them beside the stripped library digest and the notice input inventory.
-The Linux build recipe installs [ccache 4.14.4](https://github.com/ccache/ccache/releases/tag/v4.14.4)
-from the SHA-256-pinned static archive for its RID. ccache is a build tool outside the stage toolchain
+The build recipe installs [ccache 4.14.4](https://github.com/ccache/ccache/releases/tag/v4.14.4)
+from the SHA-256-pinned archive for its RID. ccache is a build tool outside the stage toolchain
 identity. Pass `build-qualified.py --objects DIR` to reuse compiled objects. The build takes the
 installed ccache from `PATH` or an explicit `--ccache` path. Use `--compile-all` with `--objects`
 to compile every object and populate the cache at ccache compression level 9. Compression changes
@@ -8759,6 +8849,42 @@ storage only, so an ordinary build can reuse the same object keys. The build run
 compiler by content. Its preprocessor adds a digest of the arguments, expanded text and source and
 header bytes, including system headers, to the data that [ccache compares](https://ccache.dev/manual/4.14.4.html#_the_preprocessor_mode).
 The compiler audits remove only the configured ccache launcher.
+
+On `win-x64` an object records a SHA-256 of each source and header, every option, definition and include folder, its own
+path and the path of its `/Fd` file. ccache alone compares none of these, so after a changed comment, an unused
+definition or a renamed target it hands out an object with the old debug information.
+[`preprocess-cl-for-cache.py`](scripts/preprocess-cl-for-cache.py) adds the options and the bytes of each file that the
+line markers of `cl` name. Each compile also passes ccache the folder of its target as `namespace`, which covers the two
+paths. The audit refuses a compile whose folder, `/Fd` or `/MP` would stay outside the key. The compiler check is a
+digest of every program and library beside `cl.exe`, because `cl.exe` only starts the libraries that compile, and of
+`INCLUDE` and `EXTERNAL_INCLUDE`, because the object lists their folders even when it uses none. It also holds the folder
+of the checkout, with which every path in an object begins. ccache does not store the objects of Jolt there, which use a
+precompiled header, and the clang-cl sub-builds run without ccache.
+
+[`msvc-tools-digest.py`](scripts/msvc-tools-digest.py) says that digest in the developer shell, or why this machine can
+use no object cache, such as a ccache that does not start. `scripts/native-windows-ci.ps1` asks it before it reuses or
+fills anything, and builds without ccache after any other answer. So a doubt costs time and fails nothing. A ccache that
+cannot be installed is left out of the Windows tools for the same reason.
+
+[`compare-object-stores.py`](scripts/compare-object-stores.py) compares the objects of the build job, of the world data
+job and of a stored copy wherever two of them hold one key. Only two things may differ. One is the time of the compile,
+four bytes of the object header at offset 4, or at offset 8 after `/bigobj`. The other is the order of the
+[`S_STATICLOCAL`](https://github.com/llvm/llvm-project/blob/main/llvm/include/llvm/DebugInfo/CodeView/CodeViewSymbols.def)
+records in `.debug$S`. Each names a static variable inside a function and that function, and `cl` writes them in another
+order from one compile to the next. [`msvc_static_locals.py`](scripts/msvc_static_locals.py) looks only at objects that
+differ, and never after a `/bigobj` header. It compares these records as a set, each with all its relocations, and every
+other byte as it is. An object that is not laid out as `cl` does it, such as with two parts over each other, is different.
+The table says how many objects had another order, and above 5 percent of the compared ones a warning asks somebody to
+look. A difference, an entry that cannot be unpacked and stores without any common key are failures. Keys of the run that the stored copy does not hold are counted as new, never as
+equal. A stored copy that shares no key with the run is a warning, because a new option of every object does that.
+
+A fill first runs [`check-msvc-object-cache.py`](scripts/check-msvc-object-cache.py) on the real `cl`. It plants four
+changes that only the object records, each of which must compile again, and an old object that the comparison must find.
+It also checks that `cl` writes the time where the comparison leaves it out. Its table shows what ccache alone does,
+which fails nothing. When a case fails, the build goes on without ccache and leaves no objects. The names of the cases go
+into `object-fill.json` beside the test results, where the byte check finds them. The lint job runs the same check with
+Clang in the place of `cl`, so after a new MSVC only a fill tells. What a later `cl` records beyond this is found by the
+comparison alone.
 
 The receipt and RID inventory report `reused_objects` from that build's ccache statistics.
 The receipt also reports `cache_misses`, the compiled objects that went into the cache, forced compiles included.
@@ -8771,11 +8897,21 @@ all four RIDs to have been built by the run itself. Gate 3 requires zero in its 
 
 ### Object cache of Product CI
 
-The Linux jobs `Build: native-linux-<arch>` and `Test: native-worlddata-linux-<arch>` of a pull request
-or merge group restore the objects that the last build on `main` saved and compile with `--objects`.
-The key is `native-objects-v1-<build or worlddata>-<rid>-<hash>-<run id>`, restored by prefix. The hash
-covers the build recipe, the manylinux Dockerfile, its package lists and their install script. A failed
-restore compiles everything. Every other event compiles everything, and no pull request or merge group saves.
+The Linux and Windows jobs `Build: native-<rid>` and `Test: native-worlddata-<rid>` of a pull request
+or merge group restore the objects that `main` saved last and compile with `--objects`. Both jobs of a platform restore
+one store, which holds what both compiled in a library run, since ccache names an entry by its content key.
+The key is `native-objects-v2-<rid>-<hash>-<run id>`, restored by prefix. On Linux the hash
+covers the build recipe, the manylinux Dockerfile, its package lists and their install script. On Windows it is the
+digest of the Visual C++ tools, which the job reads before the restore. The folder is the
+ignored `native/out/native-objects`. GitHub offers a copy only to a job that names the same path, character for
+character, and a Windows job sees a copy of another system only with `enableCrossOsArchive`. So the save and every
+restore state both alike. Every other event compiles everything, and no pull request or merge group saves.
+
+A restore that finds nothing or breaks compiles everything, on Windows without ccache. `actions/cache` unpacks a copy only after it has all of it,
+so a copy that is deleted while a job fetches it costs that job a warning and the time of a build or a download from the
+source. An unpacking that breaks, such as on a full disk, can leave half a folder. The jobs empty the object and NuGet
+folders when the restore names no key. The shader stages and the build tool archives carry their own digests.
+
 A build that compiles everything still runs GCC through ccache, with `--compile-all`. ccache adds
 `-fdiagnostics-urls=always` to each GCC command, and GCC writes its options into the debug file, so a build without
 ccache has another build ID.
@@ -8799,24 +8935,36 @@ The producing jobs warn and summarize when an upload, promotion or save fails.
 
 A library run is Product CI dispatched with `native-library`. It builds the native library alone: the four
 `Build: native-<rid>` jobs, the world data jobs, `Package: native`, the Linux package smokes, `Test: secrets`
-and `CI passed`. Linux compiles everything with `--objects DIR --compile-all`. `Test: native-object-bytes-linux-<arch>`
-then compares the library and symbols from nothing byte for byte with those that the landing tested, which can
+and `CI passed`. Linux and Windows compile everything with `--objects DIR --compile-all`.
+`Test: native-object-bytes-linux-<arch>` then compares the library and symbols from nothing byte for byte with those that the landing tested, which can
 hold reused objects. The landing is the newest first-parent commit that changed `native/`, and its runs are the
 pull request and merge group runs whose head is that commit or one of its parents. Every one of them that holds a
-library is compared, and one that differs makes the result `different`. When they are equal, or no run has such a
-library, the job saves the objects of that platform, on `main` only. When one differs the job is red, saves
-nothing and names the files in its `native-object-compare-<rid>` artifact.
+library is compared, and one that differs makes the result `different`. The job writes its finding into the artifact
+`native-object-compare-<rid>`. When all are equal, or no run has such a library, the finding of a run on `main` names
+the key under which the objects of that platform may be saved, and the numbers of the two artifacts that hold them. When
+one differs the job is red, and the finding names the files and no key. Product CI saves no objects itself, since none of its jobs has a write right.
+
+`Test: native-object-bytes-win-x64` cannot compare libraries, because `cl` and its linker write their time and a new debug
+ID into each. It compares the objects of the build job and of the world data job with each other and with the stored
+copy, apart from the time of the compile and the order of the static variables in the debug data. An Ubuntu runner can do that, since an entry of ccache does not depend on the
+system. Its finding is `equal` when stored objects were compared and none differs, and `no-partner` when there is no
+stored copy with a common key. Both name the key for the objects of this run and the numbers of the artifacts that were
+compared, which the job reads before it fetches them by number. It is `different` when an object differs or
+a planted case failed, and then it names them. When the two jobs had other Visual C++ tools, or one could use no ccache,
+nothing is compared and the finding names no key, which fails nothing. A job without a record, an entry that cannot be
+unpacked, no common key between any two stores and a stored copy that GitHub lists but did not hand over are `unreadable`.
 
 Another pull request can build the same native inputs, so its run says nothing about the library that landed. It
 stands in only where no run of the landing holds a library, because it built none or its artifact expired after
-seven days. The newest such run is taken, and the summary says that it is not the library the landing tested.
+seven days. The newest such run is taken, and the summary says that it is not the library the landing tested. A library
+run of a branch takes no such run and says that it has no landing to compare with.
 A run of the landing that was rerun after it had passed can have held that library. While it runs or after it
 failed the result is `unreadable`, unless another run differs.
 
 `no-partner` means that no run holds such a library. A run that built none, one whose artifact expired and one
 from a fork hold none. A run that does hold one and cannot be read, such as after a missing log, a changed log
 format or an artifact that differs from its logged digest, makes the result `unreadable`, unless another run
-differs. The job is then red and saves nothing. Maintenance can still trim old generations. An unreadable
+differs. The job is then red, and its finding names no key. Maintenance still trims older copies. An unreadable
 finding triggers neither a difference purge nor a switch issue. Rerun the failed job within the day for which the
 compiled objects are kept, or dispatch a new library run.
 
@@ -8825,15 +8973,14 @@ gh workflow run product-ci.yml --ref main -f native-library=true
 ```
 
 The command compiles all four platforms from nothing. The separate library run started by a push to `main`
-can take over Windows and macOS stages on a Linux runner when a stage exists whose source has the same
-repository tree and native inputs as this commit. The Windows stage requires zero reused objects. A Mac stage
-keeps its verified count, including a positive one, through `Package: native`. A merge group that
+can take over the Mac stage on a Linux runner when a stage exists whose source has the same
+repository tree and native inputs as this commit. The stage keeps its verified count of reused objects, including a
+positive one, through `Package: native`. Windows is always built from nothing, because that fills its store. A merge group that
 reused its pull request run leaves no other stage. A stage of another tree is built again, even with the same
 native inputs. `Scope` looks first at the runs of this commit and of its parents. A search that takes over
 six minutes ends with no stage. The build job checks the tree again, names this commit in the
 inventory entry's `source`, keeps the origin in `taken_over` as its run, attempt and commit, and uploads the stage
-under the usual name. No Mac or Windows machine runs. `Test: native-worlddata-win-x64` then checks that the job of
-that name passed in the run and attempt that made the stage. Without such a stage the job builds as always.
+under the usual name. No Mac runs. Without such a stage the job builds as always.
 
 The library runs of one ref share the concurrency group `product-ci-native-library-<ref>`. A running one is
 never cancelled, and a newer one replaces a waiting one, since it contains the older sources. A rerun joins the
@@ -8844,7 +8991,7 @@ GitHub takes it from `main`. A push to `main` that changes `native/` dispatches 
 Before dispatch, Ubuntu can promote the Mac object folder from the successful same-repository PR or merge
 group that tested the exact landing tree. It checks the producing job's upload digest and build receipt against
 the qualified stage. A refusal leaves the previous archive available and the dispatch continues. The Mac archive
-key includes the Xcode and SDK digest. The next cache maintenance run keeps the newest generation. Promotion
+key includes the Xcode and SDK digest. The same job deletes the older archive once GitHub lists the new one. Promotion
 takes no Mac runner time.
 At 18:10 UTC the same workflow dispatches a clean run unless the newest finished Mac comparison covers the current
 native tree and is `different`, or `equal` and at most four days old. The artifacts of a landing live seven days, so
@@ -8861,50 +9008,65 @@ Nightly Mac reports the last passing comparison and its age, reuse status and th
 when the newest native landing has no Mac cache entry.
 
 The end of a library run wakes nothing, because the token of a workflow started it and GitHub sends no event for
-such a run. The second job, `Deploy: native object caches`, wakes when Product CI or Shader stage cache completes.
-It takes nothing from the run that woke it. It asks GitHub for the finished library runs of `main` and for the
-artifact `native-library-done-<run>-<attempt>`, with which the job marks each one it is done with. It takes the
-oldest one after the last mark. A rerun counts only while no newer one is done. One job works at a time.
+such a run. So the job `Wait for the library run` asks for the state of that run once a minute, for three hours at most.
+A run that was cancelled or replaced ends the wait like any other, and a question without an answer does not end it.
+Then `Deploy: native object caches` starts. The ends of Product CI, Shader stage cache and Native sanitizer cache wake
+that job too, which covers a wait that broke and a library run that someone dispatched by hand.
+It takes nothing from the run that woke it but the kind of event behind it. It asks GitHub for the finished library runs
+of `main` and for the artifact `native-library-done-<run>-<attempt>`, with which the job marks each one it is done with.
+It takes the oldest one after the last mark. A run that a newer one replaced while it waited has no job. It is neither
+due nor a mark, since an older one can still be building. A rerun counts only while no newer one is done. One job works at a time,
+and the others wait in turn.
 
-Maintenance keeps the newest archive on `main` for each Linux object job and platform, the Mac build,
-each shader runner OS and architecture, and the sanitizer objects. It trims even when no library is due.
-Of the downloads that `DOWNLOAD_CACHE_PREFIXES` names, the Windows NuGet packages and the build tool archives of Linux
-and macOS, an older copy goes only after a job has restored a newer one. A branch that still needs the older copy goes
-on without it. On Windows that took about 15 seconds more for NuGet, which starts from the newest copy. Windows keeps no
-copy of its build tools, because its jobs needed 12 to 16 seconds to restore and install them and 5 to 10 to install
-them straight from their releases.
+The job saves the stores, but only when it could read the whole cache listing and delete every copy it meant to. Otherwise
+it saves none and leaves the run to a later job, so two stores never have a second copy at the same time. For each platform
+whose finding names a key, it fetches the objects of both jobs by the numbers in the finding into one folder, saves them, waits until GitHub lists the key, deletes the copies that the new one replaces and empties the folder.
+Only then comes the next platform. A key that names another platform or run refuses the finding. Without the key in the
+listing nothing is deleted, the run keeps no mark and a later job tries again. The objects are artifacts that live for
+one day. A rerun replaces them by artifacts with other numbers, which no finding has checked until the rerun writes its own.
+When the checked ones are gone the summary says so, and the run counts as done.
+GitHub lets a job save under `main` only when a push, a schedule or a dispatch stands behind it. A job that a pull
+request or a merge group woke can delete copies but save none, so it leaves the run to a later job.
+
+Maintenance keeps one copy on `main` of each object store, each shader runner OS and architecture, the sanitizer
+objects and the downloads that `DOWNLOAD_CACHE_PREFIXES` names, which are the Windows NuGet packages and the build tool
+archives of Linux and macOS. An older copy goes as soon as GitHub lists a newer one, and a copy without a newer one
+stays. `CACHE_KINDS` also lists the former names of a store. Their copies go with the first copy under the present name.
+It trims even when no library is due. A branch that still needs an older download goes on without it. On Windows that
+took about 15 seconds more for NuGet, which starts from the newest copy. On `main` it starts from an empty folder, so the
+copy that `main` saves holds what one restore needs and never grows by what is no longer used. Windows keeps no copy of its build tools, because its jobs needed 12 to 16 seconds to restore and install them and 5 to
+10 to install them straight from their releases.
 An incomplete or failed cache listing
-leaves the archives alone. If the pages disagree, maintenance logs the deferral and exits successfully unless a
-difference purge is due. A failed list request leaves the job red. An archive already removed counts as deleted.
+leaves the copies alone. If the pages disagree, maintenance logs the deferral, leaves a due run to a later job and exits
+successfully unless a difference purge is due. A failed list request leaves the job red. A copy already removed counts as deleted.
 A due library run also supplies its `native-object-compare-<rid>` artifacts as data. When a `status` says
 `different` it deletes all entries of that platform created at or before the end of that run and opens the switch
-issue, or comments on the open one, with the differing files and every landing since the last good comparison of
-a library run. A comparison is good when the bytes were equal to
-those of the landing and a run of the landing reused objects, since any other says nothing about the cache. It
+issue, or comments on the open one, with the differing files, what was compared with what and every landing since the
+last good comparison of a library run. A comparison is good when the bytes were equal to
+those of the landing and a run of the landing reused objects, since any other says nothing about the cache. On Windows it
+is good when stored objects were compared and were equal. Maintenance
 reports a difference once, also after the issue was closed. A library run that failed for any other reason reports
 no difference. When GitHub lets the job down it leaves no mark, and the next one tries again.
 
-The repository budgets 8.5 GB for lasting caches and 10 GB during fills. One entry of each kind came to 5.9 GB on 2
-January 2027. The four Linux object jobs held 2.14 GB of it, the Mac objects 0.54 GB, the sanitizer objects 0.47 GB,
-Windows NuGet 1.55 GB, the build tool archives 0.21 GB, shader stages 0.12 GB and the other caches 0.85 GB. NuGet grows
-with every save, because a new copy starts from the one before. One replacement each for the native, sanitizer and
-shader archives brings the total to 9.2 GB. A landing that also changes the build recipe and a project file reaches 10.9
-GB, which is over GitHub's limit of 10 GB. The next trimming, at the end of the next Product CI or Shader stage cache
-run, removes the older objects. The older downloads go at the first trimming after a job has restored the new ones, and
-until then up to 7.6 GB stay.
-A second library run can save more archives before then.
+The caches may hold 8 GB at their highest moment, and GitHub's limit is 10 GB. One copy of each comes to 5.1 GB, as
+measured on 2 January 2027: the two Linux stores 1.62 GB, the Windows store 0.71 GB, the Mac objects 0.54 GB, the
+sanitizer objects 0.47 GB, a fresh copy of the Windows NuGet packages about 0.6 GB, the build tool archives 0.21 GB, the
+shader stages 0.12 GB and the other caches 0.84 GB. The highest moment is 7.9 GB. Then the larger Linux store, the Mac
+objects, the sanitizer objects, NuGet, the build tool archives and the shader stages are there twice, because a landing
+has changed the inputs of all of them and maintenance has not run yet. Only one object store is ever there twice.
+A new lint image adds 0.5 GB for up to seven days, which passes the 8 GB when it falls into that moment. Nothing trims the
+other caches, and GitHub drops a copy of them that no job has used for seven days.
 [GitHub evicts archives in order of oldest access](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#usage-limits-and-eviction-policy)
 when the cache exceeds its quota. An evicted archive can cost a rebuild. The same object checks still apply to any
-cache hit.
-Make room before adding a cache family and check both budgets. Windows caching waits until its budget is settled.
+cache hit. Count the highest moment again before you add a cache.
 
 Three things turn reuse off, and `Scope` reads them in each pull request and merge group run.
 
-- The newest comparison verdict on `main`. Linux reuses only when its byte check in the latest library run succeeded, or was
+- The newest comparison verdict on `main`. Linux and Windows reuse only when their byte check in the latest library run succeeded, or was
   skipped in a run where nothing failed. A red check, a check skipped because a build or a world data job failed,
   and a cancelled run offer no reuse. While a run is being rerun it offers none either, since its verdict is open.
   A run that has not finished its first attempt is passed over, and so is a waiting run that a newer one replaced,
-  which has no job. Without any library run there is no Linux cache, so reuse stays allowed. Mac reuse starts
+  which has no job. Without any library run there is no store, so reuse stays allowed. Mac reuse starts
   once a clean comparison with a partner succeeds and follows the Mac verdict described above.
 - An open issue with the label `native-object-cache-off`, for the platforms its title names, such as `linux-x64`.
   A title that names none turns off every platform. Only people with write access can set the label.
@@ -8919,8 +9081,9 @@ the landing exists, whatever other pull requests build. Reuse then stays off unt
 green comparison. The pull request run of that landing compiled everything, since reuse was off, and ran the same
 compiler commands, so it is an honest partner. Once the artifact of the landing has expired, after seven days, the
 wrong library can no longer be compared. A Linux comparison can then take another run or find no partner and allow
-Linux reuse again. The Mac requires a successful clean comparison with a partner. The issue also holds reuse off until
-someone closes it.
+Linux reuse again. The Mac requires a successful clean comparison with a partner. On Windows the difference deletes the
+stored objects, so the next library run has only its two jobs to compare. The issue also holds reuse off until someone
+closes it.
 
 Let the pull request that repairs the cause close the switch issue (`Closes #<number>`). Reuse then comes back by itself
 with the first green library run after the landing, and every day that the issue stays open longer costs each pull
@@ -8929,8 +9092,7 @@ green comparison does not show that the cause is gone. With reuse off both sides
 equal even while the cache would still serve a wrong object.
 
 The first and the last need no write right and do not wait for the job of `native-library.yml`. The switch issue is a
-record and a message. Only the trimming and that message depend on that job, so they come with the next Product CI
-run that ends.
+record and a message. Only the saving, the trimming and that message depend on that job.
 
 Pack verifies all tracked native inputs against the committed blobs and refuses untracked files
 outside known build output directories. The managed output directories are `bin/` and `obj/`

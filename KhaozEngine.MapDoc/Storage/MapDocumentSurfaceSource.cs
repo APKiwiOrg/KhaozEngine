@@ -13,7 +13,7 @@ public sealed partial class MapDocumentSurfaceSource : IMapSurfaceAcquisitionSou
 {
     bool IMapReusablePatchSource.RequiresPayloadStamps => false;
     readonly MapSurfaceSet _surfaces;
-    readonly MapPatchDigests _digests = new();
+    readonly MapPatchDigests _digests;
     internal MapSurfaceStorageIndex SceneMetadataIndex => _index;
     readonly MapSurfaceStorageIndex _index;
     readonly MapSurfaceStorageIndex _residentIndex;
@@ -22,6 +22,7 @@ public sealed partial class MapDocumentSurfaceSource : IMapSurfaceAcquisitionSou
     MapDocumentSurfaceSource(MapDocument doc)
     {
         _surfaces = doc.Surfaces.Clone();
+        _digests = new(_surfaces.Memory);
         Surfaces = Array.AsReadOnly(MapSurfaceStorageIndex.CopyRefs(_surfaces.Refs).OrderBy(s => s.Id, StringComparer.Ordinal).ToArray());
         _surfaceLookup = Surfaces.ToDictionary(s => s.Id, StringComparer.Ordinal);
         _residentIndex = MapSurfaceTiledStore.BuildResidentIndex(_surfaces);
@@ -34,7 +35,7 @@ public sealed partial class MapDocumentSurfaceSource : IMapSurfaceAcquisitionSou
         foreach (MapSurfacePatch patch in _surfaces.Patches.Values)
         {
             if (_index.ByKey.TryGetValue(patch.Key, out MapSurfaceIndexEntry? entry))
-                _index.ByKey[patch.Key] = MapSurfaceTiledStore.Entry(patch, entry.IncidentRecords, entry.SpaceIds);
+                _index.ByKey[patch.Key] = MapSurfaceTiledStore.Entry(patch, entry.IncidentRecords, entry.SpaceIds, _surfaces.Memory);
         }
         using var hash = new MapCanonical.HashingBufferWriter();
         hash.Append(Encoding.UTF8.GetBytes(RootSha256 + "\n"));

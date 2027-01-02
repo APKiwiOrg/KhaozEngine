@@ -59,6 +59,50 @@ internal abstract class LeasedPlanWorkspaces : PathPlanWorkspaces
             throw new ArgumentException("The query budget exceeds the workspace pool's declared limits.", nameof(budget));
     }
 
+    /// <summary>Who may search in a tick, in a pool whose movers take turns.</summary>
+    internal virtual PlanningTurns? Turns => null;
+
+    /// <summary>Whether a mover may begin its search now. One that may not waits in its row until then.</summary>
+    internal bool HasTurn(PlanningTurn turn)
+    {
+        using var call = new PoolCall(this);
+        if (_disposed) Turns!.Leave(turn);
+        ThrowIfDisposed();
+        AskFor(turn);
+        return turn.Searches;
+    }
+
+    /// <summary>Ends the wait of a mover that has no request.</summary>
+    internal void LeaveTurn(PlanningTurn turn)
+    {
+        using var call = new PoolCall(this);
+        Turns!.Leave(turn);
+    }
+
+    /// <summary>What the search of a mover may spend now. Counts a mover that begins to wait.</summary>
+    private protected int AskFor(PlanningTurn turn)
+    {
+        bool waited = turn.Waits == PlanningWait.Turn;
+        int work = Turns!.Ask(turn);
+        if (!waited && turn.Waits == PlanningWait.Turn) CountWait();
+        return work;
+    }
+
+    /// <summary>The request that holds each slot.</summary>
+    private protected LeasedPathRequest?[] Owners => _owners;
+
+    /// <summary>What a request may spend now, up to its own limit. Zero while it waits for a slot.</summary>
+    internal virtual int Admit(LeasedPathRequest request, int limit)
+    {
+        if (request.GaveSlotUp) JoinAgain(request);
+        return request is { State: PathPlanState.Pending, Slot: >= 0 } ? limit : 0;
+    }
+
+    /// <summary>Notes what a request spent in its slot.</summary>
+    internal virtual void Charge(LeasedPathRequest request, int spent)
+    {
+    }
+
     /// <summary>Gives a new request a free slot, or queues it behind the earlier waiters.</summary>
     private protected PathPlanRequest Attach(LeasedPathRequest request)
     {
@@ -77,8 +121,10 @@ internal abstract class LeasedPlanWorkspaces : PathPlanWorkspaces
         return request;
     }
 
-    /// <summary>Puts a request that gave its slot up behind the others again.</summary>
-    internal void JoinAgain(LeasedPathRequest request)
+    private protected void CountWait() => _waits++;
+
+    // Puts a request that gave its slot up behind the others again.
+    void JoinAgain(LeasedPathRequest request)
     {
         Unpark(request);
         Attach(request);
@@ -98,7 +144,7 @@ internal abstract class LeasedPlanWorkspaces : PathPlanWorkspaces
     }
 
     /// <summary>Returns a lease only after the request has completed or been cancelled.</summary>
-    internal void Release(LeasedPathRequest request)
+    internal virtual void Release(LeasedPathRequest request)
     {
         if (request.State == PathPlanState.Pending || !ReferenceEquals(request.Workspaces, this))
             throw new ArgumentException("Only a finished request from this pool can release a lease.", nameof(request));
@@ -152,7 +198,7 @@ internal abstract class LeasedPlanWorkspaces : PathPlanWorkspaces
         return true;
     }
 
-    internal void RunCall(LeasedPathRequest request, PathWorkBudget? budget)
+    internal virtual void RunCall(LeasedPathRequest request, PathWorkBudget? budget)
     {
         using var call = new PoolCall(this);
         request.RunOwnedCall(budget);
@@ -192,7 +238,7 @@ internal abstract class LeasedPlanWorkspaces : PathPlanWorkspaces
         request.NextWaiter = null;
     }
 
-    void Grant(LeasedPathRequest request, int slot)
+    private protected void Grant(LeasedPathRequest request, int slot)
     {
         _owners[slot] = request;
         request.Slot = slot;

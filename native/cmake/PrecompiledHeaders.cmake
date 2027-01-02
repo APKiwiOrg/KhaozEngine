@@ -27,6 +27,16 @@ function(khaoz_parse_header_like owner target sources)
     endforeach()
 endfunction()
 
+# The header that CMake makes names ours relative to itself and not by the path of the checkout. So it holds the same text
+# in every checkout, which an object store compares.
+function(khaoz_take_header target header)
+    get_target_property(binary_dir ${target} BINARY_DIR)
+    file(REAL_PATH "${binary_dir}" made)
+    file(REAL_PATH "${PROJECT_SOURCE_DIR}/${header}" ours)
+    file(RELATIVE_PATH name "${made}/CMakeFiles/${target}.dir" "${ours}")
+    set_property(TARGET ${target} PROPERTY PRECOMPILE_HEADERS "$<$<COMPILE_LANGUAGE:CXX>:\"${name}\">")
+endfunction()
+
 # CMake makes one header for each target, so another large group takes that of a target which compiles nothing else.
 function(khaoz_precompile_group_header target owner header sources)
     set(empty "${CMAKE_CURRENT_BINARY_DIR}/${owner}.cpp")
@@ -39,7 +49,7 @@ function(khaoz_precompile_group_header target owner header sources)
             set_property(TARGET ${owner} PROPERTY ${property} "${values}")
         endif()
     endforeach()
-    target_precompile_headers(${owner} PRIVATE "${PROJECT_SOURCE_DIR}/cmake/${header}")
+    khaoz_take_header(${owner} "cmake/${header}")
     khaoz_parse_header_like(${owner} ${target} "${sources}")
 
     set_property(TARGET ${owner} PROPERTY khaoz_header_sources ${sources})
@@ -105,8 +115,7 @@ function(khaoz_precompile_target_headers target)
     if("khaoz_native_gpu_deps" IN_LIST libraries)
         set(header precompiled/gpu.hpp)
     endif()
-    target_precompile_headers(${target} PRIVATE
-        "$<$<COMPILE_LANGUAGE:CXX>:${PROJECT_SOURCE_DIR}/cmake/${header}>")
+    khaoz_take_header(${target} "cmake/${header}")
 
     # Every user of the header needs the options it was parsed with, so the other groups build without this one.
     khaoz_parse_header_like(${target} ${target} "${${shared}}")

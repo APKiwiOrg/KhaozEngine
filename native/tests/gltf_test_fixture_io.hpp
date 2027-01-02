@@ -109,9 +109,10 @@ inline constexpr std::array arithmetic_forms{
     arithmetic_case{"sse-plain", {false, true}},
 };
 
+// An object can come from the build of another checkout, so the program learns its own one as it runs.
 inline std::filesystem::path repository_root() {
     const auto given = khaoz::test::env_value("KHAOZ_REPOSITORY_ROOT");
-    return given.empty() ? KHAOZ_REPOSITORY_ROOT : given;
+    return given.empty() ? lines_of(read_text("fixtures/gltf/repository-root.txt")).at(0) : given;
 }
 
 inline constexpr char repository_list[] = "fixtures/gltf/repository-models.txt";
@@ -125,10 +126,6 @@ inline std::set<std::string> repository_models() {
     }
     REQUIRE(models.size() == 24);
     return models;
-}
-
-inline bool has_repository_models(const std::filesystem::path& root, const std::set<std::string>& models) {
-    return std::ranges::any_of(models, [&](const auto& path) { return std::filesystem::exists(root / path); });
 }
 
 } // namespace khaoz::test::gltf

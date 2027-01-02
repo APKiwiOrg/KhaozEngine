@@ -52,7 +52,7 @@ def full_non_test_skips(event):
         skips += ['metal-pr-test-output', 'Build: Metal test output']
     if event == 'push':
         skips += ['base-checks', 'Test: against the base']
-    for rid in ('linux-x64', 'linux-arm64', 'osx-arm64'):
+    for rid in ('linux-x64', 'linux-arm64', 'osx-arm64', 'win-x64'):
         skips += [f'native-object-bytes-{rid}', f'Test: native-object-bytes-{rid}']
     for call in GPU_CALLS:
         skips.extend(f'{call} / {job}' for job in GPU_NON_TEST_SKIPS)

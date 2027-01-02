@@ -44,6 +44,7 @@ internal static class MapEditorStrings
     public static readonly StringId SculptActive = new("mapeditor.sculpt.active");
     public static readonly StringId SculptUnavailable = new("mapeditor.sculpt.unavailable");
     public static readonly StringId ViewRefused = new("mapeditor.view.refused");
+    public static readonly StringId ViewRefusedLimit = new("mapeditor.view.refused.limit");
     public static readonly StringId ViewRefusedRoof = new("mapeditor.view.refused.roof");
     public static readonly StringId RoofsAnimated = new("mapeditor.roofs.animated");
     public static readonly StringId RoofsMissing = new("mapeditor.roofs.missing");
@@ -89,6 +90,7 @@ internal static class MapEditorStrings
         ["mapeditor.sculpt.active"] = "Active",
         ["mapeditor.sculpt.unavailable"] = "Unavailable",
         ["mapeditor.view.refused"] = "View refused: {0}",
+        ["mapeditor.view.refused.limit"] = "View refused at X {0}, Z {1}: this place needs more than the limit {2} allows ({3} of {4}).",
         ["mapeditor.view.refused.roof"] = "View refused: '{0}' is a roof, but its asset '{1}' is animated.",
         ["mapeditor.roofs.animated"] = "Bad roof names: {0}. First: '{1}' has the animated asset '{2}'.",
         ["mapeditor.roofs.missing"] = "Bad roof names: {0}. First: '{1}' is no object of the map.",

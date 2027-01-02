@@ -153,6 +153,7 @@ public sealed partial class MapRenderResidency : IDisposable
             throw new MapRenderAssetRefusal(MapRenderAssetStatus.Invalid, "Replacement requires the exact complete proof-bound source and closure.");
         if (DemandDiagnostics.Check(this, "MapRenderResidency.MaxActiveWindows.1", "MaxActiveWindows", 0, state.Windows.Count, _budgets.MaxActiveWindows, state.Windows.Count > _budgets.MaxActiveWindows, CapacityDemandLifetime.Inventory, allowanceSource: _budgets))
             throw new MapSceneCapacityException(nameof(MapRenderBudgets.MaxActiveWindows), state.Windows.Count, _budgets.MaxActiveWindows);
+        state.SceneLimits.Validate();
         foreach (var window in state.Windows) window.Validate();
         foreach (string id in state.Policy.MaterialResourceIds.Concat(state.Policy.TerrainMaterials.Values)) state.Closure.GetResource(id);
         foreach (string id in state.Policy.AnimatedAssets) state.Closure.GetAsset(id);
@@ -163,7 +164,7 @@ public sealed partial class MapRenderResidency : IDisposable
     }
     void SchedulePending(Pending pending)
     {
-        long bytes = Math.Min(_budgets.MaxQueuedBytes, pending.State.Source.Data.Limits.MaxPreparedBytes);
+        long bytes = Math.Min(_budgets.MaxQueuedBytes, pending.State.SceneLimits.MaxPreparedBytes);
         int windows = pending.State.Windows.Count;
         if (windows == 0) bytes = 0;
         else if (_budgets.MaxPlanBytes <= bytes / windows) bytes = _budgets.MaxPlanBytes * windows;
@@ -194,9 +195,10 @@ public sealed partial class MapRenderResidency : IDisposable
         }
         var seenScopes = new HashSet<string>(StringComparer.Ordinal);
         var source = pending.State.Source;
-        var buildLimits = source.Data.Limits with { MaxPreparedBytes = Math.Min(bytes, source.Data.Limits.MaxPreparedBytes) };
-        string buildName = bytes < source.Data.Limits.MaxPreparedBytes && bytes == _budgets.MaxQueuedBytes ? nameof(MapRenderBudgets.MaxQueuedBytes) : nameof(MapSceneLimits.MaxPreparedBytes);
-        if (DemandDiagnostics.IsObserved) DeriveBuild(buildLimits, buildName, source.Data.Limits);
+        var declared = pending.State.SceneLimits;
+        var buildLimits = declared with { MaxPreparedBytes = Math.Min(bytes, declared.MaxPreparedBytes) };
+        string buildName = bytes < declared.MaxPreparedBytes && bytes == _budgets.MaxQueuedBytes ? nameof(MapRenderBudgets.MaxQueuedBytes) : nameof(MapSceneLimits.MaxPreparedBytes);
+        if (DemandDiagnostics.IsObserved) DeriveBuild(buildLimits, buildName, declared);
         var charge = new MapRenderBuildCharge(lease, AssetCache, token, pending.Progress);
         var admission = new MapSceneAdmission(buildLimits, preparationLimitName: buildName)
         { FundResident = charge.Fund, ResidentOwners = _residentOwners };

@@ -105,13 +105,15 @@ bool footprint_range_contains(lattice_rect near, std::int32_t cell) noexcept { r
 
 std::vector<patch_key_view> collect_native_bound_slots(const space_scope& scope, const acquisition_facts& facts,
                                                        const acquisition_keys& reserved,
-                                                       const bound_surface_lookup& surface) {
+                                                       const bound_surface_lookup& surface, asked_bounds& asked) {
     membership_rect window{};
     require(scope_rectangle(scope, window));
     if (facts.footprints().empty())
         return {};
     bound_slot_inventory inventory(reserved, scope.limits.candidate_patches);
     for (const auto& [id, footprint] : facts.footprints()) {
+        if (!asked.footprints.insert(footprint).second)
+            continue;
         const auto& lattice = surface(footprint->lattice.surface_id).ground;
         const auto near = near_footprint_cells(lattice.frame, footprint->lattice, window);
         if (near && (near->min_x >= near->max_x || near->min_z >= near->max_z))

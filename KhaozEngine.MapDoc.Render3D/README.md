@@ -88,6 +88,18 @@ sampling density within the captured scene allowance refuse with `CapacityExceed
 Canonical geometry never changes with observer distance. Ceilings retain inward normals and wall sides
 retain their compiled winding and normals. Colour and shadows consume the same geometry.
 
+A scene holds more ground than its window draws. The renderer does not compile that ground when the drawn patches have
+no soft paint, in their own cells, in an override on their surface or in a paint region on their faces. Otherwise it
+compiles these parts of each patch that is held and not drawn:
+- The cells that show a soft paint of the drawn ground. A soft edge is the outline of all ground with that paint, and the
+  distance to an outline depends in its last bit on the length of the outline, so no part of it may be left out.
+- The outermost cells, because patches of one surface join there.
+- All of a patch that a seam names or whose surface has a paint override.
+
+The patches are compiled in one order whether they are drawn or not, and only soft paint of the drawn ground gets an
+outline. Both keep the peak of prepared bytes down. A patch or an outline that is made earlier than needed stays in memory
+beside the next one, and a window that fits today could refuse.
+
 Material zero has no invented layer. Missing selected materials refuse before registration. Sets split
 deterministically at `TileGroundMaterialConfig.MaxMaterials`, keeping every canonical face's materials
 together. A face that cannot fit refuses with `CapacityExceeded`. Albedo images within a set need equal
@@ -289,6 +301,8 @@ identity. Replacing either updates its frame radius while reusing unchanged cove
 `MapRenderSourceState` binds that policy to a source, its matching closure, complete
 render extent proofs and explicit windows. The selected-input closure must be the same immutable closure
 instance captured by the source. A hash-equal separate load is rejected before scheduling.
+Its `MaxPreparedBytes` and `MaxPreparedFaces` replace those two limits of the source for its windows. Without them the
+source decides, as the map editor needs more than the game whose source it shows.
 
 `MapRenderPlan.Prepare` composes one acquired window with one routing partition and a shared preparation
 admission. Terrain reads the passed input's selected materials. Placement and foliage batches share its selected
@@ -436,6 +450,10 @@ F1 temporal and point-shadow snapshots remain charged after source columns are c
 `MapRenderPlan` prepares `PresentationGeometry` and `RoofEvaluation` against the same aggregate admission
 as its terrain, placement and foliage products. `Update`, `Record` and `MapPresentationPicker.Pick` reuse
 that buffer for observer motion and roof mode changes. No detached roof result is built in a frame.
+`RoofEvaluation` is null when no roof stands in the window. The rooms there decide nothing that is drawn, so the plan
+skips their membership, and a failure in that step alone no longer refuses it. The limits of the acquisition still
+apply. Each window is asked anew, so a roof comes with the first window that holds it. Roof cohorts carry their own
+evaluation.
 Truncated collider or selection payloads refuse pending preparation with `Invalid`. Accepted draws and
 their witness stay live through the normal replacement refusal path.
 

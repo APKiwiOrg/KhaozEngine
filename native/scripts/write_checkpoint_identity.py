@@ -15,6 +15,7 @@ from checkpoint_includes import literal_includes
 
 # A virus scanner can hold each open for 20 ms, and one core reads the text of all files in a second.
 READERS = 8
+RELATIVE_INCLUDE = re.compile(r'''^(\s*#\s*include\s*")(\.\.?/[^"]*)"''', re.M)
 
 
 def path_normalizer(root, build):
@@ -36,6 +37,11 @@ def path_normalizer(root, build):
         return text
 
     return normalize
+
+
+def absolute_includes(text, folder):
+    """The header that CMake made, with what it names relative to itself by its path, so that both ways count alike."""
+    return RELATIVE_INCLUDE.sub(lambda match: f'{match[1]}{Path(os.path.abspath(folder / match[2])).as_posix()}"', text)
 
 
 def command_inputs(commands, root, build, identity, normalize):
@@ -82,7 +88,7 @@ def command_inputs(commands, root, build, identity, normalize):
 
     def read(path):
         data = path.read_bytes()
-        hashed = normalize(data.decode("utf-8")).encode("utf-8") if path in pch else data
+        hashed = normalize(absolute_includes(data.decode("utf-8"), path.parent)).encode("utf-8") if path in pch else data
         return hashlib.sha256(hashed).hexdigest(), tuple(literal_includes(path, data))
 
     files = {}

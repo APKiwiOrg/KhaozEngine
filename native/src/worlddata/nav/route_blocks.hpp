@@ -23,5 +23,8 @@ enum class route_reach : uint8_t {
 /// The first block that exists without being loaded within the reach of a body on a whole route.
 [[nodiscard]] std::optional<block_place> missing_under(const path_world& world, uint32_t body, khaoz_nav_vector start,
                                                        std::span<const raw_waypoint> route, route_reach reach) noexcept;
+/// The first block that exists without being loaded within the reach of the search for the way back from an edge.
+[[nodiscard]] std::optional<block_place> missing_around(const path_world& world, uint32_t body,
+                                                        khaoz_nav_vector start) noexcept;
 
 } // namespace khaoz::worlddata::nav

@@ -41,7 +41,8 @@ public static class NativeMapTerrain
         {
             admission.ReserveBytes(512);
             var sources = new MapBoundarySources(scene.SurfaceView);
-            var read = Capture(scene, admission, sources);
+            bool everything = MapTerrainFeatherIndex.Work.Current?.WholeNeighboursForTests == true;
+            var read = Capture(scene, admission, sources, everything);
             var regionLookup = scene.PaintRegions.Values.SelectMany(p => p.Regions).ToLookup(r => r.Face);
             using var partitionScratch = admission.Workspace();
             var painted = read.SelectMany(f => MapTerrainPaint.Partition(f, regionLookup[f.Face.Key], admission, partitionScratch)).ToArray();
@@ -66,7 +67,7 @@ public static class NativeMapTerrain
             var materials = palettes.Sets.Select(ids => new MapTerrainMaterialSet(ids.Order().Select(id => layers[id]))).ToArray();
             var byKey = canonical.ToDictionary(f => f.Face.Key);
             MapTerrainMesh.Admit(partitions, byKey, admission);
-            var boundaries = MapTerrainPaint.Boundaries(painted, scene.SurfaceView, admission, sources);
+            var boundaries = MapTerrainPaint.Boundaries(painted, scene.SurfaceView, admission, sources, everything ? null : p => Drawn(p.Face));
             sources.Clear();
             var parts = new List<MapTerrainPart>();
             using (var outlines = new MapTerrainFeatherIndex.Cache(admission, boundaries))
@@ -99,24 +100,26 @@ public static class NativeMapTerrain
     }
 
     internal static List<MapTerrainCanonicalFace> Capture(MapScopedScene scene, MapSceneAdmission admission) =>
-        Capture(scene, admission, new MapBoundarySources(scene.SurfaceView));
+        Capture(scene, admission, new MapBoundarySources(scene.SurfaceView), everything: true);
 
-    static List<MapTerrainCanonicalFace> Capture(MapScopedScene scene, MapSceneAdmission admission, MapBoundarySources sources)
+    static List<MapTerrainCanonicalFace> Capture(MapScopedScene scene, MapSceneAdmission admission, MapBoundarySources sources, bool everything)
     {
         using var preparation = admission.BeginPreparation();
         var result = new List<MapTerrainCanonicalFace>();
         if (!scene.Scope.Channels.HasFlag(MapSceneChannels.Terrain)) return result;
         var view = scene.SurfaceView;
         var surfaces = scene.Surfaces;
+        var neighbours = everything ? null : new MapTerrainNeighbours(scene, surfaces);
         foreach (var surface in surfaces.Refs.Where(s => s.Role != MapSurfaceRole.PaintOverride).OrderBy(s => s.Id, StringComparer.Ordinal))
         {
             var paint = view.Surfaces.Where(s => s.Role == MapSurfaceRole.PaintOverride && s.PaintTargetSurfaceId == surface.Id &&
                 view.EffectiveContext?.IsPartialPaint(s) != true).OrderBy(s => s.PaintPriority).ThenByDescending(s => s.Id, StringComparer.Ordinal).ToArray();
             foreach (var patch in surfaces.Patches.Values.Where(p => p.Key.SurfaceId == surface.Id))
             {
+                if ((neighbours is null ? MapSlotCellMask.All : neighbours.Cells(patch)) is not { } cells) continue;
                 using var patchPreparation = admission.BeginPreparation();
                 int start = result.Count;
-                var compiled = MapSurfaceCompiler.Compile(surface, patch);
+                var compiled = MapSurfaceCompiler.Compile(surface, patch, cells, MapSurfaceCompiler.MaxFacesPerPatch);
                 foreach (var source in paint)
                     foreach (var key in view.Witness.Present.Select(p => p.Key).Where(k => k.SurfaceId == source.Id).Order())
                         if (view.TryAcquiredPatch(key, out var overridePatch, out _) && overridePatch is not null)

@@ -536,7 +536,7 @@ class NativeCiTests(unittest.TestCase):
 
     def windows_world_data_check(self, build, apart, required):
         mode = r"uses: \./\.github/actions/native-windows-test\n        with:\n          mode: (\w+)\n"
-        self.assertEqual((re.findall(mode, build), re.findall(mode, apart)), (["shipping"], ["worlddata"]))
+        self.assertEqual((re.findall(mode, build), re.findall(mode, apart)), (["tools", "shipping"], ["tools", "worlddata"]))
         self.assertRegex(WINDOWS_ACTION.read_text(encoding="utf-8"), r"(?m)^        KE_SAVE_KILLS: '1'$")
         script = WINDOWS_SCRIPT.read_text(encoding="utf-8")
         self.assertRegex(script, r"(?m)^if \(\$Mode -in 'shipping', 'native'\) \{\n"

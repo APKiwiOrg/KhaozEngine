@@ -29,7 +29,9 @@ public sealed partial class MoveToRange
 
     private bool AllowsStep(in MoveState body, in MoveState predicted, in MoveTuning tuning, GroundMoveContext context)
     {
-        if (!CanStand(predicted) || !_allowsSegment(Feet(body, tuning), Feet(predicted, tuning))) return false;
+        if (!CanStand(predicted)) return false;
+        Vector3 from = Feet(body, tuning), to = Feet(predicted, tuning);
+        if (!_allowsSegment(from, to) && _navigation?.Map.AllowsStepBack(from, to) != true) return false;
         return CanLand(predicted, tuning, context);
     }
 

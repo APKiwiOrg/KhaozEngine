@@ -138,10 +138,6 @@ TEST_SUITE("RenderGltfMaterialRepositoryModels") {
     TEST_CASE("RepositoryModelsMatchTheManagedMaterialChoices") {
         const auto root = repository_root();
         const auto models = repository_models();
-        if (!has_repository_models(root, models)) {
-            khaoz::test::skip_case("no model of the repository stands under the root");
-            return;
-        }
         compare_materials(root, "repo ", models);
     }
 }

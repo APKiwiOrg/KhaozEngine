@@ -55,6 +55,7 @@ jobs:
           llvm: ${{ steps.recipe.outputs.llvm }}
           save-layers: 'true'
       - name: Restore the last objects
+        id: objects
         if: github.event_name != 'schedule'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -71,7 +72,10 @@ jobs:
           FRESH: ${{ github.event_name == 'schedule' }}
           NINJA_EXE: ${{ steps.image.outputs.ninja }}
           SANITIZER_PRESET: ${{ steps.recipe.outputs.preset }}
+          RESTORED: ${{ steps.objects.outputs.cache-matched-key }}
         run: |
+          # A restore that broke names no key and can leave half a folder.
+          if [[ -z "$RESTORED" ]]; then rm -rf "$RUNNER_TEMP/native-objects"; fi
           mkdir -p "$RUNNER_TEMP/native-objects"
           docker run --rm --network none --pull never -i -v "$PWD:/src" -v "$BUILD_TOOLS:$BUILD_TOOLS:ro" \
             -v "$RUNNER_TEMP/native-objects:/objects" -w /src -e CCACHE_DIR=/objects -e FRESH \

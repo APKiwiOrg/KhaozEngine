@@ -28,7 +28,7 @@ internal sealed class UnsettledDrops(IRegionPathPlanner settled) : IIncrementalR
         => _settled.ValidateWorkspaces(workspaces, budget);
 
     public PathPlanRequest BeginPath(Vector3 start, NavGoalRegion goal, float agentRadius, PathQueryBudget budget,
-        PathPlanWorkspaces? workspaces) => _settled.BeginPath(start, goal, agentRadius, budget, workspaces);
+        PathPlanWorkspaces? workspaces, PlanningTurn? turn) => _settled.BeginPath(start, goal, agentRadius, budget, workspaces, turn);
 
     private sealed class Map(NavRouteMap settled) : NavRouteMap
     {
@@ -37,7 +37,8 @@ internal sealed class UnsettledDrops(IRegionPathPlanner settled) : IIncrementalR
         internal override NavRouteAnswer OnLevel(NavPath path, int index, Vector2 begin, Vector3 feet)
             => settled.OnLevel(path, index, begin, feet);
 
-        internal override NavRouteAnswer FindRest(NavPath path, Span<Vector3> feet) => settled.FindRest(path, feet);
+        internal override NavRouteAnswer FindRest(NavPath path, Span<Vector3> feet, int first = 0)
+            => settled.FindRest(path, feet, first);
 
         internal override NavRouteAnswer Drop(NavPath path, int index, out NavRouteDrop drop)
         {

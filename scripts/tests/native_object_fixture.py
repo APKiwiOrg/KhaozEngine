@@ -65,7 +65,8 @@ class Fixture(unittest.TestCase):
         self.repo = self.temp / "repo"
         (self.repo / "scripts").mkdir(parents=True)
         fixtures["copy_validation"](self.repo)
-        for name in ("native_object_cache.py", "native_macos_toolchain.py", "native_build_tools.py"):
+        for name in ("native_object_cache.py", "native_macos_toolchain.py", "native_msvc_toolchain.py",
+                     "native_build_tools.py", "compare-object-stores.py", "msvc_static_locals.py"):
             shutil.copy2(fixtures["NATIVE_SCRIPTS"] / name, self.repo / "native/scripts")
         for name in ("native-object-cache.py", "native_object_policy.py"):
             shutil.copy2(SCRIPTS / name, self.repo / "scripts")
@@ -160,6 +161,12 @@ class Fixture(unittest.TestCase):
         with (self.host / f"actions_jobs_{job_id}_logs").open("a") as log:
             log.writelines(f"2026-01-01T00:00:00Z {row}\n" for row in rows)
         return archive
+
+    def list_objects(self, rid, build, worlddata, *, run=77):
+        """The artifacts with the objects of both jobs that GitHub lists for a library run, by number and whether it expired."""
+        for job, listed in (("build", build), ("worlddata", worlddata)):
+            (self.host / f"actions_runs_{run}_artifacts?name=native-objects-{job}-{rid}&per_page=100").write_text(json.dumps(
+                {"artifacts": [{"id": number, "expired": expired} for number, expired in listed.items()]}))
 
     def another_tree(self):
         """A commit after a change outside native/, so the native inputs stay and the tree does not."""

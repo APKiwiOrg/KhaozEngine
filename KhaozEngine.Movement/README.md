@@ -645,8 +645,19 @@ yet.
   | 5,000 near | 5 m | 312 ticks | 417 ticks |
   | 5,000 far | 5 m | 312 ticks | 1,250 ticks |
 
-  These are counted for straight ways in cells of a quarter metre, and the other row asks for ways of the same length. A
-  way of 30 m round a wall costs twice the work, and then all of 200 near movers have their route after 112 ticks.
+  These are counted for straight ways in cells of a quarter metre, and the other row asks for ways of the same length.
+- **When the last one has its route** after an edit, over 30 m. The first one has it in the first tick. A way round a wall
+  costs twice the work.
+
+  | Movers | Straight | Round a wall |
+  | --- | ---: | ---: |
+  | 20 | tick 8 | tick 13 |
+  | 50 | tick 16 | tick 30 |
+  | 200 | tick 64 | tick 112 |
+
+- **The routes are the same** as without the pool, and so is their status. The pool takes the `PathQueryBudget` of
+  each mover as it is, and refuses one beyond its own. A search that ends at the default limit of 4,096 cells before the
+  way round a wall is found gives the same `Partial` route with turns.
 - **The limit counts work, not time.** All searches of a tick together spend at most 2,400,000 units. A unit is a step
   of the search and never a moment of the clock. So every server finds the same routes on the same ticks, and a slower
   one takes longer over the same units. On the development Mac a whole tick of 200 movers took at most 5.6 ms when all

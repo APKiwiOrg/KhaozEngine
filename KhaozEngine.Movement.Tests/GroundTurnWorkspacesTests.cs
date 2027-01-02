@@ -47,18 +47,26 @@ public sealed class GroundTurnWorkspacesTests
     [Fact]
     public void MoversOfEveryProfileShareTheStartsAndGetTheRoutesOfTheirOwn()
     {
-        // The second profile goes round an area in the way, and the third lies in another world.
+        // The second profile goes round an area in the way, and the third lies in another world. The fourth has a wall with a
+        // gap so far off that the default limit of cells ends the search before it, over several ticks.
         using var marked = new PathWorldLoader(Flat(128, 64, PiecesField.Tuning.CapsuleRadius,
             (x, z) => x == 88 && z < 60 ? 1u : 0u), PiecesField.InOneSquare).LoadAll();
         using PathWorldLoader other = Row();
-        GroundNavigation[] maps = [marked.Navigation, marked.Navigation.ExcludingAreas(1), other.Navigation];
+        using var walled = new PathWorldLoader(Flat(128, 128, PiecesField.Tuning.CapsuleRadius,
+            allowsEdge: (x, z, nx, nz) => x < 90 == nx < 90 || (z > 125 && nz > 125)), PiecesField.InOneSquare).LoadAll();
+        GroundNavigation[] maps = [marked.Navigation, marked.Navigation.ExcludingAreas(1), other.Navigation, walled.Navigation];
         using var host = new TurnHost();
-        TurnMover[] movers = [.. Enumerable.Range(0, 24).Select(i => host.Add(maps[i % 3], East, FarEast - new Vector3(0f, 0f, i)))];
+        TurnMover[] movers = [.. Enumerable.Range(0, 24).Select(i => host.Add(maps[i % 4], East, FarEast - new Vector3(0f, 0f, i),
+            i % 4 == 3 ? 20_000 : int.MaxValue))];
 
-        Assert.Equal([16, 8], new[] { host.Tick().Starts, host.Tick().Starts });
+        Assert.Equal(16, host.Tick().Starts);
+        Assert.False(movers[3].IsDone);
+        Assert.Equal(8, host.Tick().Starts);
+        for (int tick = 0; tick < 20 && !Array.TrueForAll(movers, mover => mover.IsDone); tick++) host.Tick();
         for (int i = 0; i < 24; i++)
-            SameRoute(TurnHost.Alone(maps[i % 3], East, FarEast - new Vector3(0f, 0f, i)), movers[i].Request);
+            SameRoute(TurnHost.Alone(maps[i % 4], East, FarEast - new Vector3(0f, 0f, i)), movers[i].Request);
         Assert.NotEqual(movers[0].Request.Result!.Waypoints, movers[1].Request.Result!.Waypoints);
+        Assert.Equal(NavPathStatus.Partial, movers[3].Request.Result!.Status);
         Assert.Equal(8, host.Pool.Waits);
     }
 

@@ -24,7 +24,7 @@ case "$*" in
 *msvc-tools-digest.py*)
     printf 'digest %s %s\n' "$KE_SHELL" "$4" >> "$KE_LOG"
     [ -z "$KE_DOUBT" ] || { echo "ValueError: $KE_DOUBT" >&2; exit "${KE_DOUBT_EXIT:-1}"; }
-    echo "$KE_DIGEST" ;;
+    echo "$KE_DIGEST"; exit "${KE_DIGEST_EXIT:-0}" ;;
 *check-msvc-object-cache.py*) printf 'planted %s\n' "$4" >> "$KE_LOG"; exit "${KE_PLANTED:-0}" ;;
 *build-qualified.py*)
     printf '%s\n' "$@" '' >> "$KE_LOG"
@@ -87,12 +87,12 @@ try {
     Invoke-Ci worlddata 'fill' @{ KE_PLANTED = '1' }
     Assert-Equal $true ($exit -ne 0 -and !$log.Contains('build-qualified.py')) 'a planted change that nothing sees ends the fill before the build'
 
-    foreach ($doubt in @{ KE_DOUBT = 'another ccache' }, @{ KE_DOUBT = 'no digest'; KE_DOUBT_EXIT = '0' }, @{ KE_DIGEST = '' }) {
+    foreach ($doubt in @{ KE_DOUBT = 'another ccache' }, @{ KE_DOUBT = 'no digest'; KE_DOUBT_EXIT = '0' }, @{ KE_DIGEST_EXIT = '3' }) {
         $name = "a doubt ($($doubt.Values -join ', '))"
         Invoke-Ci tools '' $doubt
         Assert-Equal 0 $exit "$name leaves the step green$output"
         Assert-Equal "digest=`n" $answer "$name gives no digest"
-        Assert-Equal $true $summary.Contains("without ccache. $($doubt.KE_DOUBT ? "ValueError: $($doubt.KE_DOUBT)" : '')") "$name is in the summary: $summary"
+        Assert-Equal $true $summary.Contains("without ccache. $($doubt.KE_DOUBT ? "ValueError: $($doubt.KE_DOUBT)" : '')") "$name is in the summary"
     }
     foreach ($objects in 'fill', 'reuse') {
         Invoke-Ci worlddata $objects @{ KE_DOUBT = 'another ccache' }

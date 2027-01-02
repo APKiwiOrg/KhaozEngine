@@ -173,7 +173,7 @@ class WindowsObjectStores(unittest.TestCase):
 
     def compare(self, build, worlddata, stored=None):
         """Each store maps a key to an object. This ccache unpacks an object that is kept as it is."""
-        ccache = script(self.root / "ccache", 'grep -q broken "$2" && exit 1; cp "$2" ccache-result.o')
+        ccache = script(self.root / "ccache", 'cp "$2" ccache-result.o; ! grep -q broken "$2"')
         folders = []
         for name, store in (("build", build), ("worlddata", worlddata), ("stored", stored)):
             folder = self.root / name
@@ -204,9 +204,11 @@ class WindowsObjectStores(unittest.TestCase):
 
     def test_each_pair_of_stores_is_counted_and_a_difference_names_its_object(self):
         same, old, new = windows_object("D:\\same.obj"), windows_object("D:\\x\\a.obj", code=b"1"), windows_object("D:\\x\\a.obj")
-        found = self.compare({"a": new, "b": same, "c": same}, {"a": new, "b": same, "d": same}, {"a": old, "d": same, "e": same})
-        self.assertEqual((2, 1, 2, 0, ["D:/x/a.obj"], False), found)
-        self.assertEqual((0, 0, 1, 1, ["D:/x/a.obj"], False), self.compare({"a": new}, {"a": old}))
+        for stores, counts in ((({"a": new}, {"a": old}), (0, 0, 1, 1)),
+                               (({"a": new, "b": same, "c": same}, {"b": same}, {"a": old, "c": same}), (2, 1, 1, 0)),
+                               (({"b": same}, {"a": new, "b": same}, {"a": old, "d": same}), (1, 1, 1, 0))):
+            with self.subTest(counts):
+                self.assertEqual((*counts, ["D:/x/a.obj"], False), self.compare(*stores))
 
     def test_a_stored_copy_without_a_common_key_is_said_and_passes(self):
         same = windows_object("D:\\same.obj")

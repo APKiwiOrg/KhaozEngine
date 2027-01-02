@@ -338,7 +338,7 @@ class ResolveHostTests(ResolverFixture):
         runner.mkdir()
         result = subprocess.run(["bash", "-e", "-c", command], cwd=self.repo, capture_output=True, text=True,
                                 env={**self.env, "FIXTURE_HOSTED": "true", "RUNNER_TEMP": str(runner),
-                                     "EARLY_LIBRARY": "false"})
+                                     "EARLY_LIBRARY": "false", "GITHUB_OUTPUT": str(runner / "output")})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue((runner / "metal-suite-native/libkhaoz_native.dylib").is_file())
 

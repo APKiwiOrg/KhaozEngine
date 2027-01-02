@@ -72,6 +72,41 @@ internal sealed class MapSceneSlots(MapSceneData data, MapSceneWindows windows, 
     {
         var (frame, pose) = (windows.Frame(surface), windows.Kernel(MapPrefabChildKind.Surface, surface));
         MapSlotRect[] slots = [.. places.Select(p => MapSurfaceRanges.Slots(MapEffectiveGeometry.CellRange(frame, pose, new(p.MinX, p.MinZ), new(p.MaxX, p.MaxZ)))).Distinct()];
-        return data.NativeBySurface.GetValueOrDefault(surface, []).Select(p => p.Key).Where(key => Array.Exists(slots, s => s.Contains(key.SlotX, key.SlotZ)));
+        var rows = data.NativeBySurface.GetValueOrDefault(surface, []);
+        return slots.Length == 1 ? InSlotRange(rows, slots[0]) :
+            slots.SelectMany(range => InSlotRange(rows, range)).Distinct().Order();
+    }
+
+    static IEnumerable<MapPatchKey> InSlotRange(IReadOnlyList<MapSurfaceIndexEntry> rows, MapSlotRect range)
+    {
+        int at = LowerBound(0, range.MinZ);
+        while (at < rows.Count)
+        {
+            var key = rows[at].Key;
+            if (key.SlotZ >= range.MaxZExclusive) yield break;
+            if (range.Contains(key.SlotX, key.SlotZ))
+            {
+                yield return key;
+                at++;
+            }
+            else
+            {
+                long z = key.SlotX >= range.MaxXExclusive ? key.SlotZ + 1 : key.SlotZ;
+                at = LowerBound(at + 1, z);
+            }
+        }
+
+        int LowerBound(int first, long z)
+        {
+            int last = rows.Count;
+            while (first < last)
+            {
+                int middle = first + (last - first) / 2;
+                var key = rows[middle].Key;
+                if (key.SlotZ < z || key.SlotZ == z && key.SlotX < range.MinX) first = middle + 1;
+                else last = middle;
+            }
+            return first;
+        }
     }
 }

@@ -5,6 +5,7 @@
 #include "scene_owners.hpp"
 #include "scene_paint.hpp"
 #include "scene_spatial_index.hpp"
+#include "surface_pages.hpp"
 #include "verified_assets.hpp"
 
 #include <memory>
@@ -35,6 +36,9 @@ struct scene_capture_failure {
 };
 
 struct scene_native_rows {
+    [[nodiscard]] std::vector<patch_key_view> patches_in(std::string_view surface,
+                                                         std::span<const surface_slot_rect> slots) const;
+
     std::map<std::string, const surface_index_entry*, ordinal_less> patches;
     std::map<std::string_view, patch_key_view, ordinal_less> records;
     std::map<std::string_view, std::vector<const surface_index_entry*>, ordinal_less> by_surface;

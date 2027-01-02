@@ -8,6 +8,7 @@ using System.Text.Json.Nodes;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Assets;
+using KhaozEngine.MapDoc.Foliage;
 using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Surfaces;
@@ -204,8 +205,7 @@ public sealed partial class MapSceneAcquisitionTraceTests
             try
             {
                 MapDocumentFile.SaveTiled(document, folder.FullName);
-                Row(trace, ["F", MapScenesMovedSlots.Assets(slot), .. folder.GetFiles("*.json", SearchOption.AllDirectories).OrderBy(f => f.FullName, StringComparer.Ordinal).SelectMany(f => new[]
-                    { Path.GetRelativePath(folder.FullName, f.FullName).Replace('\\', '/'), File.ReadAllText(f.FullName).Replace("\\", "\\\\").Replace("\n", "\\n") })]);
+                TiledRow(trace, MapScenesMovedSlots.Assets(slot), folder);
                 using var source = MapDocumentSource.OpenTiled(folder.FullName);
                 Assert.Equal(MapSceneStatus.CompleteForScope, Window(trace, "tiled", slot + "AsTiles", MapScenesWindow.Open(source, assets), MapScenesMovedSlots.Window, full: true).Status);
             }
@@ -213,6 +213,36 @@ public sealed partial class MapSceneAcquisitionTraceTests
         }
         Compare("scene-windows-slots.tsv", trace);
     }
+
+    [Fact]
+    public void Scene_slot_search_refuses_the_next_tiled_patch_by_bytes()
+    {
+        var (document, assets, scope) = MapScenesMovedSlots.ByteCeiling();
+        const long limit = 4488;
+        const long requested = 4740;
+        DirectoryInfo folder = Directory.CreateTempSubdirectory("khaoz-slot-byte-ceiling-");
+        try
+        {
+            MapDocumentFile.SaveTiled(document, folder.FullName);
+            using var source = MapDocumentSource.OpenTiled(folder.FullName);
+            var scene = MapScenesWindow.Open(source, assets);
+            var native = Assert.IsType<MapStoredSurfaceSource>(source.SceneSurfaces);
+            Assert.Equal(2, native.Index.Directory.Where(d => d.SurfaceId == "probe-vault").Sum(d => native.Index.DirectoryPages[d.Sha256].Count));
+            var admission = new MapSceneAdmission(new(), foliageLimits: new MapFoliageContextLimits(MaxSourceUtf8Bytes: limit));
+            var result = MapSceneAcquisition.Run(scene, scope, admission);
+            Assert.Equal(MapSceneStatus.CapacityExceeded, result.Status);
+            Assert.Equal(new MapSceneCapacity(nameof(MapFoliageContextLimits.MaxSourceUtf8Bytes), requested, limit), result.Capacity);
+            var trace = new StringBuilder();
+            TiledRow(trace, "yard", folder);
+            Row(trace, limit, requested, (int)(scope.Surfaces.LocalMin.X + .25f), (int)(scope.Surfaces.LocalMin.Y + .25f));
+            Compare("scene-windows-slot-bytes.tsv", trace);
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    static void TiledRow(StringBuilder trace, string assetSet, DirectoryInfo folder) =>
+        Row(trace, ["F", assetSet, .. folder.GetFiles("*.json", SearchOption.AllDirectories).OrderBy(f => f.FullName, StringComparer.Ordinal).SelectMany(f => new[]
+            { Path.GetRelativePath(folder.FullName, f.FullName).Replace('\\', '/'), File.ReadAllText(f.FullName).Replace("\\", "\\\\").Replace("\n", "\\n") })]);
 
     static MapSceneStatus Beside(StringBuilder trace, string map, string label, MapDocument document, MapSceneScope scope, bool full = false, IReadOnlyList<MapSurfaceScope>? seats = null) =>
         Beside(trace, map, document, [(label, scope)], full, seats).Single();

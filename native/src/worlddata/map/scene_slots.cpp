@@ -119,18 +119,15 @@ void scene_slots::bounds(const fp::FpScope& scope, const effective_surface& latt
 
 void scene_slots::ask(const fp::FpScope& scope, const effective_surface& surface,
                       std::span<const membership_rect> places) {
-    const auto patches = ground_->rows->by_surface.find(surface.ground.id);
-    if (patches == ground_->rows->by_surface.end())
+    if (!ground_->rows->by_surface.contains(surface.ground.id))
         return;
     std::vector<surface_slot_rect> slots;
     for (const auto& place : places)
         if (const auto around = effective_slots_around(scope, surface, place);
             std::ranges::find(slots, around) == slots.end())
             slots.push_back(around);
-    for (const auto* patch : patches->second)
-        if (const auto key = patch->key.view();
-            std::ranges::any_of(slots, [&](const auto& slot) { return slot.contains(key.slot_x, key.slot_z); }))
-            asked_.push_back(key);
+    const auto keys = ground_->rows->patches_in(surface.ground.id, slots);
+    asked_.insert(asked_.end(), keys.begin(), keys.end());
 }
 
 } // namespace khaoz::worlddata::map

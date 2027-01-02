@@ -37,6 +37,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   records, drawn terrain or collision of patches outside of its window.
 - A window over a long row of houses with shared walls opens. Such a window could hit `MaxRecordDepth` starting at
   ten houses. A chain of records leading away from the window still refuses when it exceeds the depth limit.
+- A scene searches the requested slot ranges and reads the hits by slot Z then slot X, including across tiled index
+  pages. When a byte limit stops a slot search, C# and C++ report the same next payload byte demand.
 - `MapQueryLimits.MaxPageReads` is 128 by default. It was 32. A window holds the ground just beside its border whole, so
   it reads more, and over ground with a patch in every square the old default refused nearly every window. The checks
   that follow from this limit, `MaxPageMetadataChecks` and `MaxPageRangeOperations`, grow with it. The digest of a window

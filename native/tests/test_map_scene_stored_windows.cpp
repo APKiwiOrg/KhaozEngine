@@ -6,6 +6,7 @@
 #include "worlddata/map/effective_acquire.hpp"
 #include "worlddata/map/membership_coordinates.hpp"
 #include "worlddata/map/scene_acquisition.hpp"
+#include "worlddata/map/scene_acquisition_admission.hpp"
 #include "worlddata/map/scene_native.hpp"
 #include "worlddata/map/scene_paint.hpp"
 #include "worlddata/map/scene_surface_admission.hpp"
@@ -213,6 +214,32 @@ TEST_CASE("a scene that ends beside a patch shows all of it or nothing" *
 TEST_CASE("a scene has read what its window asks for by the slots of moved ground" *
           doctest::test_suite("map_scene_acquisition_seeds")) {
     compare_stored_scenes("fixtures/map/scene-windows-slots.tsv", 13);
+}
+
+TEST_CASE("a tiled slot search counts bytes in slot order" * doctest::test_suite("map_scene_acquisition_seeds")) {
+    const auto rows = map_session::lines_of("fixtures/map/scene-windows-slot-bytes.tsv");
+    REQUIRE(rows.size() == 2);
+    map_trace::scratch_folder folder;
+    const auto map = tiled_map(rows[0], folder.path);
+    const auto generation = capture(*map, "yard");
+    const auto row = columns<4>(rows[1], '\t');
+    const auto limit = map_session::number_of<std::int64_t>(row[0]);
+    const auto requested = map_session::number_of<std::int64_t>(row[1]);
+    const auto x = static_cast<float>(map_session::number_of<int>(row[2]));
+    const auto z = static_cast<float>(map_session::number_of<int>(row[3]));
+    const scene_scope scope{{{}, {x - .25F, z - .25F}, {x + .25F, z + .25F}, {}, {}, scene_roles, {}, {}},
+                            {x - .25, -64, z - .25, x + .25, 32, z + .25},
+                            scene_channels::all};
+    scene_acquisition_limits limits;
+    limits.demand.foliage = scene_foliage_limits{.source_bytes = limit};
+    scene_acquisition_admission admission(limits);
+    const auto result = acquire_scene(*map, generation, scope, limits, {}, &admission);
+    CHECK(result.status == scoped_scene_status::capacity_exceeded);
+    REQUIRE(result.capacity);
+    const auto& capacity = filled(result.capacity);
+    CHECK(capacity.budget().view() == "MaxSourceUtf8Bytes");
+    CHECK(capacity.actual_count() == requested);
+    CHECK(capacity.limit() == limit);
 }
 
 TEST_CASE("a window costs the same however many rooms follow in the row" *

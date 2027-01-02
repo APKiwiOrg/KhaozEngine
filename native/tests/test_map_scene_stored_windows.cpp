@@ -3,6 +3,7 @@
 #include "map_scene_window_trace.hpp"
 #include "map_session_folder.hpp"
 #include "worlddata/map/effective_acquire.hpp"
+#include "worlddata/map/patch_ways.hpp"
 #include "worlddata/map/scene_acquisition.hpp"
 #include "worlddata/map/support_selection.hpp"
 #include "worlddata/map/terrain_window.hpp"
@@ -213,9 +214,25 @@ TEST_CASE("a window costs the same however many rooms follow in the row" *
     compare_stored_scenes("fixtures/map/scene-windows-rows.tsv", 20);
 }
 
-TEST_CASE("a window counts shared ground once" *
+TEST_CASE("a window counts shared ground once and takes the shortest way to a far patch" *
           doctest::test_suite("map_scene_acquisition_seeds")) {
-    compare_stored_scenes("fixtures/map/scene-windows-ways.tsv", 2);
+    compare_stored_scenes("fixtures/map/scene-windows-ways.tsv", 6);
+}
+
+TEST_CASE("the shortest way to each patch takes each way once" * doctest::test_suite("map_scene_acquisition_seeds")) {
+    constexpr std::int64_t patches = 1000;
+    const auto patch = [](std::int64_t slot) { return patch_key_view{"ground", slot, 0}; };
+    patch_ways ways;
+    ways.reach(patch(0), 0);
+    for (std::int64_t at = 1; at < patches; ++at)
+        ways.lead(patch(at - 1), patch(at), 1);
+    ways.lead(patch(0), patch(patches), 1);
+    for (std::int64_t at = 2; at <= patches; ++at)
+        ways.lead(patch(at), patch(at - 1), 0);
+    CHECK(ways.at(patch(patches / 2)) == patches / 2);
+    CHECK(ways.shorten() == 2 * patches - 1);
+    for (std::int64_t at = 1; at <= patches; ++at)
+        CHECK(ways.at(patch(at)) == 1);
 }
 
 TEST_CASE("a row of moved houses costs the same however far it goes on" *

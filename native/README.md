@@ -4976,8 +4976,11 @@ the files with `KE_MAP_SESSION_OUTPUT`.
 
 [Scoped acquisition](src/worlddata/map/scoped_acquisition.hpp) asks a pinned session to discover a
 window, then follows record references by depth, anchor and ordinal ID. Only an unread anchor
-charges the record depth and read allowances. [`window_expansion`](src/worlddata/map/window_expansion.hpp)
-chooses the records: a patch that the window meets gives all of them and asks what touches it, and any
+charges the record depth and read allowances. The depth that orders the reads counts the names on the way to a record.
+The one that is charged counts the patches on the shortest way, which [`patch_ways`](src/worlddata/map/patch_ways.hpp)
+knows. A shorter way can come after a longer one, so a patch that is too far waits until no other record leads on, and
+only then does the window look for the shortest way to each patch and refuse.
+[`window_expansion`](src/worlddata/map/window_expansion.hpp) chooses the records: a patch that the window meets gives all of them and asks what touches it, and any
 other patch gives only what the window needs. Such a patch is `space_patch_read::aside`. Its payload is
 whole, `map_effective_view::holds` tells which of its records count, and the terrain mesh takes its paint
 for the fade and none of its faces. A scene keeps the same list for each patch that no window held whole

@@ -306,8 +306,10 @@ its patch is read for another record. The format does not say where stairs run t
 find such a link between its portals. Stairs whose only owner is a ring come like the ring itself when their patch is
 read for another reason. The list of a placed building always finds them. A chain's `SourcePatch` and an opening's
 `Patch` are read for their heights alone. So a window does not grow along a row of connected ground, or of rooms, walls
-and stairs that follow each other. Only parents lead on, one patch for each level of spaces inside each other, up to
-`MaxRecordDepth`.
+and stairs that follow each other. Only parents lead on, up to `MaxRecordDepth`. That limit counts the patches on the
+shortest way to a record and not the names, so spaces inside each other in one patch need one step. A way through a
+record that the window does not take does not count. So a window can be refused although such a way is short, and a
+caller can raise the limit.
 
 The payload of a patch that was read for a record is whole. Whoever serves the patch decides what counts toward
 `MaxWindowRecords`: the source of the placed buildings counts all stored records of a patch when it is first read, and

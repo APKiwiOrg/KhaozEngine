@@ -17,7 +17,6 @@ from .steps import StepFailed
 from .timings import class_file, remember
 from .tree import GateError
 
-MOST_SLICES = 20
 LISTED = 12
 CUT_SHORT = "its part ended before it was done"
 PASSED, FAILED, IN_PART, INCLUDES_OPEN = 0, 1, 3, 4
@@ -224,11 +223,11 @@ def _build_native(gate, runner, summary, *, target=None):
         return True
     if target:
         part = native_part(gate, target)
-    plan = _write_plan(gate, [part], receipts=target is None)
     seconds = 0
-    for _ in range(MOST_SLICES):
+    # A build that one slice does not finish queues once more, and not again after each slice.
+    for part.heavy in (False, True):
         (gate.run / "results" / f"{part.name}.json").unlink(missing_ok=True)
-        runner.run([part], plan)
+        runner.run([part], _write_plan(gate, [part], receipts=target is None))
         result = read_results(gate.run, part.name)[0].get(step.name) or _missing(part)
         seconds += result["seconds"]
         if result["state"] != "unfinished":

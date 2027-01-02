@@ -39,6 +39,7 @@ def failure_text(step, reason, tests=()):
 
 def run_part(gate, name, part, make_step):
     """Run a part's steps and record what became of each. Returns whether all of them passed."""
+    gate.heavy = part["heavy"]
     steps = [make_step(gate, description) for description in part["steps"]]
     logs = gate.run / name
     logs.mkdir(parents=True, exist_ok=True)

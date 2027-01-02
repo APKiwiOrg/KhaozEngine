@@ -14,7 +14,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "scripts")]
-from native_gate.configure_probes import CAPTURE, OVERRIDES, ProbeAnswers, seed_rows
+from native_gate.configure_probes import CAPTURE, OVERRIDES, ProbeAnswers, file_identity, seed_rows
 
 
 class ConfigureProbes(unittest.TestCase):
@@ -62,7 +62,7 @@ file(WRITE "${CMAKE_BINARY_DIR}/header" "${HAVE_X}")
 file(WRITE "${CMAKE_BINARY_DIR}/variant" "${read_by_sdl}")
 """, encoding="utf-8")
         env = {name: value for name, value in os.environ.items() if not OVERRIDES.fullmatch(name)}
-        env.update(self.probes.environment())
+        env = {name: value for name, value in {**env, **self.probes.environment()}.items() if value is not None}
         result = subprocess.run(["cmake", "-S", str(source), "-B", str(build), f"-DCMAKE_PROJECT_SDL3_INCLUDE={self.hook}"],
                                 capture_output=True, text=True, env=env)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -97,6 +97,31 @@ endif()
                                     ("sdl", "set(read_by_sdl 1)", True), ("cmake", "set(CMAKE_C_STANDARD 11)", True)):
             with self.subTest(case):
                 self.assertEqual(runs, (self.configure(case, observer=listing) / "probe-ran").exists())
+
+    def test_agents_with_another_language_share_the_answers(self):
+        names = ("LANG", "LC_ALL", "LC_CTYPE", "LC_MESSAGES")
+        for number, values in enumerate(({"LANG": "C.UTF-8"}, {name: "C.UTF-8" for name in names}, {"LC_ALL": "de_DE.UTF-8"}, {})):
+            with self.subTest(values), mock.patch.dict(os.environ, values):
+                for name in set(names) - values.keys():
+                    os.environ.pop(name, None)
+                self.assertEqual(number == 0, (self.configure(f"language-{number}") / "probe-ran").exists())
+
+    def test_a_tool_stays_the_same_after_a_restart_and_changes_with_its_file(self):
+        tool, stat = self.root / "tool", Path.stat
+        tool.write_text("one")
+        before = file_identity(tool)
+
+        def restarted(path, **options):
+            fields = stat(path, **options)
+            return os.stat_result([*fields[:2], fields.st_dev + 4, *fields[3:]],
+                                  {name: getattr(fields, name) for name in ("st_mtime_ns", "st_ctime_ns")})
+
+        with mock.patch.object(Path, "stat", restarted):
+            self.assertNotEqual(tool.stat().st_dev, stat(tool).st_dev)
+            self.assertEqual(file_identity(tool), before)
+        tool.write_text("two")
+        os.utime(tool, ns=(1, 1))
+        self.assertNotEqual(file_identity(tool), before)
 
     def test_an_environment_override_set_by_a_listing_skips_load_and_save(self):
         listing = 'set(ENV{CPATH} "${CMAKE_CURRENT_SOURCE_DIR}")'
@@ -185,6 +210,10 @@ endif()"""
               mock.patch("native_gate.configure_probes.apple_toolchain", return_value={"sdk": "/sdk", "version": "21"}) as toolchain):
             plain = ProbeAnswers.for_gate(gate)
             self.assertIsNotNone(plain)
+            with mock.patch.dict(os.environ, {"LANG": "de_DE.UTF-8", "LC_CTYPE": "C"}):
+                self.assertEqual(ProbeAnswers.for_gate(gate).context, plain.context)
+            with mock.patch.dict(os.environ, {"SOURCE_DATE_EPOCH": "1"}):
+                self.assertNotEqual(ProbeAnswers.for_gate(gate).context, plain.context)
             toolchain.return_value = {"sdk": "/sdk", "version": "22"}
             self.assertNotEqual(ProbeAnswers.for_gate(gate).context, plain.context)
             gate.ci = True

@@ -6,10 +6,11 @@ import tempfile
 import unittest
 from unittest import mock
 
-from native_gate_fixture import DEV_BUILD, RENDER_CPP, GateCase
+from native_gate_fixture import DEV_BUILD, RENDER_CPP, GateCase, Inside
 from native_gate.configure_probes import CAPTURE, ProbeAnswers
+from native_gate.jobs import job
 from native_gate.native_steps import NativeCompile
-from native_gate.steps import StepFailed
+from native_gate.steps import StepFailed, Unfinished
 
 
 class Builds(GateCase):
@@ -45,6 +46,28 @@ class Builds(GateCase):
         self.assertEqual([file.name for file in left if "BY_HAND" in file.read_text()], [])
         self.build(CXXFLAGS="-O0")
         self.assertTrue(self.configured())
+
+    def test_a_build_that_one_slice_does_not_finish_takes_a_heavy_place_to_its_end(self):
+        call, start, places = NativeCompile.call, Inside.start, []
+
+        def start_in_place(runner, part, plan):
+            places.append([job([part], plan)["parts"]["native-build"].get("heavy", False)])
+            return start(runner, part, plan)
+
+        def compile_for_long(step, log, *command, budget=None, **options):
+            if command[:2] == ("cmake", "--build"):
+                places[-1].append(budget is None)
+                if budget is not None and long:
+                    raise Unfinished("the fixture compiles for long")
+            return call(step, log, *command, **options)
+
+        for long, expected in ((True, [[False, False], [True, True]]), (False, [[False, False]])):
+            with (self.subTest(long=long), mock.patch.object(Inside, "start", start_in_place),
+                  mock.patch.object(NativeCompile, "call", compile_for_long)):
+                places.clear()
+                self.fixture.append(RENDER_CPP, f"int compiled_{long} = 1;\n")
+                self.build(BUILD_SLOT_HELD="1")
+                self.assertEqual(places, expected)
 
     def test_final_configure_is_fresh_when_a_local_folder_enters_ci(self):
         self.fixture.rid = "linux-x64"

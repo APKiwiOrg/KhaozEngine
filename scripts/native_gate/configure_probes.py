@@ -27,7 +27,7 @@ OVERRIDE_NAMES = (
     "DYLD_INSERT_LIBRARIES", "LD_LIBRARY_PATH", "LD_PRELOAD",
 )
 OVERRIDES = re.compile(r"(?:CMAKE_|PKG_CONFIG|DYLD_|LD_|CCC_|CLANG_).*|" + "|".join(OVERRIDE_NAMES))
-PROBE_ENVIRONMENT = re.compile(r"LANG|LC_.*|SOURCE_DATE_EPOCH")
+LANGUAGE = "C.UTF-8"
 APPLE_TOOLS = ("xcrun", "xcode-select", "sysctl", "sw_vers", "install_name_tool", "ar", "ranlib", "strip", "ld")
 SDK_FRAMEWORKS = ("CoreMedia", "GameController", "CoreHaptics")
 PRESET_KEYS = {"name", "hidden", "inherits", "condition", "generator", "binaryDir", "cacheVariables", "displayName", "description"}
@@ -48,10 +48,11 @@ def _query(*command):
     return subprocess.run(command, check=True, capture_output=True, text=True, timeout=15).stdout.strip()
 
 
-def _identity(path):
+def file_identity(path):
+    """What changes when a tool is replaced. macOS numbers its volumes anew at each start, so the device does not count."""
     resolved = path.resolve(strict=True)
     stat = resolved.stat()
-    return [str(path), str(resolved), stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
+    return [str(path), str(resolved), stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
 
 
 def apple_toolchain(tools):
@@ -86,17 +87,17 @@ def apple_toolchain(tools):
 
     return {
         "system": os.uname().release,
-        "developer": _identity(developer),
-        "xcode": _identity(developer.parent / "version.plist") if (developer.parent / "version.plist").is_file() else None,
+        "developer": file_identity(developer),
+        "xcode": file_identity(developer.parent / "version.plist") if (developer.parent / "version.plist").is_file() else None,
         "sdk": str(sdk.resolve(strict=True)),
-        "sdk settings": [_identity(sdk), digest(json.loads((sdk / "SDKSettings.json").read_bytes()))],
-        "drivers": [_identity(path) for path in frontends.values()],
-        "search tools": {name: _identity(Path(path)) if path else None for name, path in
+        "sdk settings": [file_identity(sdk), digest(json.loads((sdk / "SDKSettings.json").read_bytes()))],
+        "drivers": [file_identity(path) for path in frontends.values()],
+        "search tools": {name: file_identity(Path(path)) if path else None for name, path in
                          (apple_tools | {name: shutil.which(name) for name in ("cmake", "ninja", "git")}).items()},
         "prefix": str(prefix),
-        "pkg-config": next((_identity(Path(path)) for folder in [*search, str(prefix / "bin"), "/usr/local/bin"]
+        "pkg-config": next((file_identity(Path(path)) for folder in [*search, str(prefix / "bin"), "/usr/local/bin"]
                             for name in ("pkg-config", "pkgconf") if (path := shutil.which(name, path=folder))), None),
-        "toolchain": [_identity(path) for path in (clang, clang.with_name("ld"), clang.with_name("ar"))],
+        "toolchain": [file_identity(path) for path in (clang, clang.with_name("ld"), clang.with_name("ar"))],
         "versions": [tools.describe(str(clang), "--version"), tools.describe("cmake", "--version"), tools.describe("ninja", "--version")],
     }
 
@@ -197,14 +198,16 @@ class ProbeAnswers:
             if (inputs := probe_inputs(source, gate.tree.files)) is None or (toolchain := apple_toolchain(gate.tools)) is None:
                 return None
             hook = gate.root / "scripts/native_gate/sdl_probes.cmake"
-            context = digest([5, hashlib.sha256(hook.read_bytes()).hexdigest(), toolchain,
-                              result_environment(PROBE_ENVIRONMENT), inputs])
+            context = digest([6, hashlib.sha256(hook.read_bytes()).hexdigest(), toolchain,
+                              os.environ.get("SOURCE_DATE_EPOCH"), inputs])
             return cls(cache_folder() / "configure-probes", context, toolchain["sdk"])
         except (GateError, OSError, AttributeError, KeyError, TypeError, ValueError, subprocess.SubprocessError):
             return None
 
     def environment(self):
-        return {"KHAOZ_SDL_PROBE_CONTEXT": self.context, "KHAOZ_SDL_PROBE_STORE": str(self.store),
+        """What the configure runs with. Agents differ in their language, so it has one of its own."""
+        language = {name: None for name in os.environ if name.startswith("LC_")} | {"LANG": LANGUAGE, "LC_ALL": LANGUAGE}
+        return {**language, "KHAOZ_SDL_PROBE_CONTEXT": self.context, "KHAOZ_SDL_PROBE_STORE": str(self.store),
                 "KHAOZ_SDL_PROBE_PYTHON": sys.executable, "KHAOZ_SDL_PROBE_PATH": os.environ.get("PATH", ""),
                 "KHAOZ_SDL_PROBE_SDK": self.sdk, "KHAOZ_SDL_PROBE_OVERRIDES": ";".join(OVERRIDE_NAMES)}
 

@@ -569,8 +569,10 @@ The gate removes the cache and CMake's own files itself, because `cmake --fresh`
 with them. Ninja then compiles only what changed.
 
 The gate looks up and captures answers inside SDL's project directory. The key includes the variables and cache
-SDL sees there, its vendor inputs, the selected tools, the SDK, and the probe environment. A variable whose name is
-all lowercase counts only when SDL's own files mention it, so a new list in one of our listings keeps the answers. The gate runs the checks
+SDL sees there, its vendor inputs, the selected tools, the SDK and `SOURCE_DATE_EPOCH`. A variable whose name is
+all lowercase counts only when SDL's own files mention it, so a new list in one of our listings keeps the answers.
+The configure runs in a language of its own, because agents start with different ones. A tool counts by its path, file
+number, size and times but not by its volume, which macOS numbers anew at each start. The gate runs the checks
 directly for a custom toolchain, user preset, probe search path, visible probe library target, or project-supplied
 SDL hook. Sharing requires `SDL_HIDAPI_LIBUSB=OFF`. The store trusts that no listing replaces CMake's own check
 commands, the gate refuses first-party functions and macros outside the `khaoz_` namespace and the two existing GPU
@@ -703,7 +705,8 @@ source that something moved, renamed or put back since its last build. A CI envi
 - A second run in the same worktree is refused until every process of the first one has ended.
 
 `--skip gpu,lint` leaves out groups of steps. With `build-slot` on `PATH` the parts run side by side as one job, and a
-run with test suites waits for any other full suite on the machine.
+run with test suites waits for any other full suite on the machine. A native build gives its slot back after 150
+seconds. What is left then runs to its end in a heavy place, so a cold build queues twice and not for every slice.
 
 The non-packable `KhaozEngine.Physics.AotProbe` and `KhaozEngine.Server.AotProbe`
 projects and the native package smoke share a

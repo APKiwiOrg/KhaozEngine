@@ -29,7 +29,7 @@ class NativeCompile(Step):
 
     kind = "build"
     area = "native"
-    # A slot is shared, so a cold build in one gives it back after a while and goes on in the next.
+    # A slot is shared, so a build that takes longer gives it back and goes on in a heavy place.
     SLICE = 150
 
     def outside(self):
@@ -51,7 +51,7 @@ class NativeCompile(Step):
     def perform(self, log):
         gate = self.gate
         started = time.monotonic()
-        budget = self.SLICE if os.environ.get("BUILD_SLOT_HELD") else None
+        budget = self.SLICE if os.environ.get("BUILD_SLOT_HELD") and not self.gate.heavy else None
         folder = gate.build_folder.folder
         paths = [path for path in gate.tree.files if path.startswith("native/")]
         sources = CompileSources(gate, paths)

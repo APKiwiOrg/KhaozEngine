@@ -25,6 +25,8 @@ def job(parts, plan):
         entry = {"kind": part.kind, "run": part_command(plan, part.name), "cache": False}
         if part.needs:
             entry["needs"] = part.needs
+        if part.heavy:
+            entry["heavy"] = True
         entries[part.name] = entry
     group = FULL_SUITE if any(part.name.startswith(SUITES) for part in parts) else {}
     return {"name": "native-gate", "failFast": False, **group, "parts": entries}

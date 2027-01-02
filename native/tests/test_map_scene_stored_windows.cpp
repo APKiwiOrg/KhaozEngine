@@ -213,6 +213,11 @@ TEST_CASE("a window costs the same however many rooms follow in the row" *
     compare_stored_scenes("fixtures/map/scene-windows-rows.tsv", 20);
 }
 
+TEST_CASE("a window counts shared ground once" *
+          doctest::test_suite("map_scene_acquisition_seeds")) {
+    compare_stored_scenes("fixtures/map/scene-windows-ways.tsv", 2);
+}
+
 TEST_CASE("a row of moved houses costs the same however far it goes on" *
           doctest::test_suite("map_scene_acquisition_seeds")) {
     const auto lines = map_session::lines_of("fixtures/map/scene-windows-rows.tsv");

@@ -316,18 +316,18 @@ void window_expansion::follow(const record_need& need, const topology_record& re
         if (!read_for_carriers_.contains(need.reference.anchor) || is_near(key))
             carriers_.insert({need.depth, key});
         auto& standing = standing_[key];
-        if (!standing.empty() && compare_record_ref(standing.back().reference, need.reference) == 0)
+        if (standing.depths.contains(need.reference))
             return;
         reader_.reserve(96);
-        standing.push_back(need);
+        standing.in_order.push_back(&*standing.depths.emplace(need.reference, need.depth).first);
     });
 }
 
 void window_expansion::settle(patch_key_view key) {
     if (const auto standing = standing_.extract(key))
-        for (const auto& need : standing.mapped())
-            if (const auto* record = facts_.stored(need.reference))
-                follow(need, *record);
+        for (const auto* waiting : standing.mapped().in_order)
+            if (const auto* record = facts_.stored(waiting->first))
+                follow({waiting->second, waiting->first}, *record);
 }
 
 const effective_surface& window_expansion::look(std::string_view id) {

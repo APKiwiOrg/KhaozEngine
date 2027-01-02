@@ -35,7 +35,7 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
     // No list names the ring of a room, so a ring waits for its room.
     readonly Dictionary<MapRecordRef, List<MapRecordRef>> _rings = new();
     // No list knows a wall by the real place of its lines. So each patch that is read for its own sake has them read too. A patch that was read only for such a line asks only for those near the window, so no row leads on.
-    readonly Dictionary<MapPatchKey, List<Need>> _standing = new();
+    readonly Dictionary<MapPatchKey, OrderedDictionary<MapRecordRef, int>> _standing = new();
     readonly SortedSet<(int Depth, MapPatchKey Key)> _carriers = new();
     readonly HashSet<MapPatchKey> _readForCarriers = new();
     MapRecordShapes? _shapes;
@@ -206,10 +206,10 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
             foreach (MapPatchKey key in Shapes.Elsewhere(record))
             {
                 if (!_readForCarriers.Contains(need.Reference.Anchor) || Shapes.IsNear(key, Window.Touches)) _carriers.Add((need.Depth, key));
-                if (!_standing.TryGetValue(key, out var standing)) _standing.Add(key, standing = []);
-                else if (standing[^1].Reference == need.Reference) continue;
+                if (!_standing.TryGetValue(key, out var standing)) _standing.Add(key, standing = new());
+                if (standing.ContainsKey(need.Reference)) continue;
                 Scene.MapSceneAdmission.Current?.ReserveBytes(96);
-                standing.Add(need);
+                standing.Add(need.Reference, need.Depth);
             }
     }
 
@@ -217,7 +217,7 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
     void Settle(MapPatchKey key)
     {
         if (_standing.Remove(key, out var standing))
-            foreach (Need need in standing) Follow(need, facts.Stored(need.Reference)!);
+            foreach (var (reference, depth) in standing) Follow(new(reference, depth), facts.Stored(reference)!);
     }
 
     bool LiesOver(MapTopologyRecord record) => Shapes.LiesOver(record, Window.Touches);

@@ -49,8 +49,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   another wall as its line ended the process. A window beside walls or stairs that rest on the same few patches counted
   far too many bytes, and could be refused with `MaxPreparedBytes`. A window whose space stands inside several others
   could be refused with `MaxRecordDepth`, also when most of them lie in one patch. That limit counts patches again, as
-  in the last release. And a window over rooms on many moved floors counted each room again for each floor, up to
-  `MaxPageMetadataChecks`.
+  in the last release, and only on ways through records that the window takes. And a window over rooms on many moved
+  floors counted each room again for each floor, up to `MaxPageMetadataChecks`.
 - `MapQueryLimits.MaxPageReads` is 128 by default. It was 32. A window holds the ground just beside its border whole, so
   it reads more, and over ground with a patch in every square the old default refused nearly every window. The checks
   that follow from this limit, `MaxPageMetadataChecks` and `MaxPageRangeOperations`, grow with it. The digest of a window

@@ -195,7 +195,7 @@ class SwitchTests(Fixture):
         (self.host / "issues").write_text("[]")
         endpoint = f"actions/workflows/native-library.yml/runs?head_sha={self.commit}&event=push&branch=main"
         (self.host / endpoint.replace("/", "_")).write_text('{"workflow_runs": [{"id": 42}]}')
-        mac_cache = f"actions/caches?key={policy.cache_prefix('build', policy.MAC_RID)}&ref=refs/heads/main"
+        mac_cache = f"actions/caches?key={policy.cache_prefix(policy.MAC_RID)}&ref=refs/heads/main"
         (self.host / mac_cache.replace("/", "_")).write_text('{"actions_caches": []}')
         self.run_script("mac-night", "--report")
         summary = self.summary.read_text()

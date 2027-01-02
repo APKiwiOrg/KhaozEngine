@@ -1,6 +1,7 @@
 #pragma once
 
 #include "scene_acquisition.hpp"
+#include "water_cell_leaf.hpp"
 #include "water_cell_storage.hpp"
 #include "water_scope_witness.hpp"
 
@@ -14,6 +15,7 @@ struct water_scoped_request {
     water_work_limits limits{};
     std::size_t slice_size = std::numeric_limits<std::size_t>::max();
     scene_acquisition_admission* admission = nullptr;
+    water_dependency_provider dependency_provider = nullptr;
 };
 
 struct water_scoped_result {

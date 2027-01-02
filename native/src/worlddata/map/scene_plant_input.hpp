@@ -22,13 +22,15 @@ struct plant_chunk_request {
 
 class scene_plant_input {
   public:
-    explicit scene_plant_input(const scene_foliage_kernel& kernel) noexcept : kernel_(kernel) {}
+    explicit scene_plant_input(const scene_foliage_kernel& kernel, const map_effective_view* source = nullptr) noexcept
+        : kernel_(kernel), source_(source) {}
 
     [[nodiscard]] plant_failure prepare(const fp::FpScope& scope, plant_chunk_view& chunk, plant_work& work);
     [[nodiscard]] const asset_graph& assets() const noexcept;
 
   private:
     const scene_foliage_kernel& kernel_;
+    const map_effective_view* source_;
     std::shared_ptr<const scoped_acquisition> acquired_;
     map_effective_view view_{};
     std::vector<foliage_paint_target> paint_;

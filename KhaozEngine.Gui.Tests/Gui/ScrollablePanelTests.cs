@@ -280,6 +280,16 @@ namespace KhaozEngine.Tests.Gui
             Assert.Equal(400f, sp.CurrentBounds.Height, 3);
         }
 
+        [Fact]
+        public void A_max_height_below_the_min_height_wins()
+        {
+            var sp = Make();
+            sp.Resizable = true;
+            sp.MinHeight = 150f;
+            sp.MaxHeight = 90f;
+            Assert.Equal(90f, sp.CurrentBounds.Height);
+        }
+
         [Theory]
         [InlineData(165f, 250f)]
         [InlineData(65f, 350f)]

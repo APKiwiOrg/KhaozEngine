@@ -1,0 +1,172 @@
+{
+  "formatVersion": 9,
+  "id": "paint-gap",
+  "displayName": "",
+  "bounds": {
+    "minX": -32,
+    "minZ": -32,
+    "maxX": 1400,
+    "maxZ": 32
+  },
+  "tileSize": 512,
+  "terrain": {
+    "seed": 1,
+    "waterLevel": 0,
+    "biomeBlend": 24,
+    "gentleFrequency": 0.02,
+    "gentleAmplitude": 1.5,
+    "detailFrequency": 0.03,
+    "detailOctaves": 4,
+    "biomes": [],
+    "features": []
+  },
+  "scatterLayers": [],
+  "companionLayers": [],
+  "exclusions": [],
+  "scatterOverrides": [],
+  "placements": [],
+  "spawns": [],
+  "playerSpawns": [],
+  "regions": [],
+  "prefabs": {
+    "payloadVersion": 1,
+    "expansionVersion": 1,
+    "instances": [
+      {
+        "id": "a",
+        "resourceId": "hut",
+        "resourceSha256": "d02e6fea1e8edd7e1960fbcfa6dc21deef1f28cc3740623488f34ebf09fd9782",
+        "transform": {
+          "position": {
+            "x": 2.25,
+            "y": 9,
+            "z": -2.125
+          },
+          "yawRadians": 0.371,
+          "scale": 1
+        },
+        "bindings": {
+          "entries": [
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "item"
+              },
+              "worldId": "a/item",
+              "numericId": "101",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Surface",
+                "key": "paint"
+              },
+              "worldId": "a/paint",
+              "numericId": null,
+              "removed": false
+            }
+          ]
+        },
+        "overrides": []
+      },
+      {
+        "id": "east",
+        "resourceId": "hut",
+        "resourceSha256": "d02e6fea1e8edd7e1960fbcfa6dc21deef1f28cc3740623488f34ebf09fd9782",
+        "transform": {
+          "position": {
+            "x": 258.25,
+            "y": 9,
+            "z": -2.125
+          },
+          "yawRadians": 0.371,
+          "scale": 1
+        },
+        "bindings": {
+          "entries": [
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "item"
+              },
+              "worldId": "east/item",
+              "numericId": "201",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Surface",
+                "key": "paint"
+              },
+              "worldId": "east/paint",
+              "numericId": null,
+              "removed": false
+            }
+          ]
+        },
+        "overrides": []
+      }
+    ],
+    "transfers": []
+  },
+  "supportRecipe": "AuthoredBindingsV2",
+  "surfaces": [
+    {
+      "id": "ground",
+      "frame": {
+        "cellUnitMetres": {
+          "numerator": 1,
+          "denominator": 1
+        },
+        "heightUnitMetres": {
+          "numerator": 1,
+          "denominator": 100
+        },
+        "rowDirection": "NegativeZ",
+        "datum": "WorldY0"
+      },
+      "role": "SupportFloor",
+      "presencePolicy": "Native",
+      "semanticSha256": "740d8fb103928c6cbc46748b130dcf066b759c39a0740cc0d368aa79ed7be98a"
+    },
+    {
+      "id": "ledge",
+      "frame": {
+        "cellUnitMetres": {
+          "numerator": 1,
+          "denominator": 1
+        },
+        "heightUnitMetres": {
+          "numerator": 1,
+          "denominator": 100
+        },
+        "rowDirection": "NegativeZ",
+        "datum": "WorldY0"
+      },
+      "role": "SupportFloor",
+      "presencePolicy": "Native",
+      "semanticSha256": "53a95558c8619742b48de9148f4c74d1aceed03e9cdd6543625ec303bb739e9e"
+    }
+  ],
+  "surfacePatches": [{"key":{"surfaceId":"ground","slotX":"0","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":8,"depth":8,"heights":"AAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAA","cells":"AwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAA=","presence":"//////////8=","cornerDependencies":[],"edgeSubdivisions":[],"records":[]},{"key":{"surfaceId":"ground","slotX":"2","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":8,"depth":8,"heights":"AAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAA","cells":"AwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAA=","presence":"//////////8=","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"chain","id":"middle-chain","kind":0,"sourcePatch":{"surfaceId":"ledge","slotX":"20","slotZ":"0"},"vertices":[{"vertex":{"surfaceId":"ledge","address":{"x":"1280","z":"0","d":1}},"heightUnits":null},{"vertex":{"surfaceId":"ledge","address":{"x":"1282","z":"0","d":1}},"heightUnits":null}]}]},{"key":{"surfaceId":"ground","slotX":"4","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":8,"depth":8,"heights":"AAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAAAAAAABkAAAAyAAAASwAAAGQAAAB9AAAAlgAAAK8AAADIAAAA","cells":"AwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAADAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAA=","presence":"//////////8=","cornerDependencies":[],"edgeSubdivisions":[],"records":[]},{"key":{"surfaceId":"ledge","slotX":"20","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":4,"depth":2,"heights":"yAAAAMgAAADIAAAAyAAAAMgAAADIAAAAyAAAAMgAAADIAAAAyAAAAMgAAADIAAAAyAAAAMgAAADIAAAA","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAA==","presence":"/wAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[]}
+  ],
+  "playableBounds": {
+    "minX": -32,
+    "minZ": -32,
+    "maxX": 32,
+    "maxZ": 32
+  },
+  "nativeAssets": [
+    {
+      "id": "manifest",
+      "path": "assets/manifest",
+      "sha256": "c03d7c239eb5ac6871afcebe5f24dc61c52e74e2f3379673b43588db3fa6c4d4",
+      "payloadVersion": 1
+    }
+  ],
+  "numericIdHighWaterMark": "201",
+  "resolverIdentity": {
+    "payloadVersion": 1,
+    "resolverVersion": 2
+  }
+}

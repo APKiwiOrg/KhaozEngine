@@ -1,0 +1,153 @@
+{
+  "formatVersion": 9,
+  "id": "through-line-wall",
+  "displayName": "",
+  "bounds": {
+    "minX": -32128,
+    "minZ": -32128,
+    "maxX": 32128,
+    "maxZ": 32128
+  },
+  "tileSize": 16,
+  "terrain": {
+    "seed": 1,
+    "waterLevel": 0,
+    "biomeBlend": 24,
+    "gentleFrequency": 0.02,
+    "gentleAmplitude": 1.5,
+    "detailFrequency": 0.03,
+    "detailOctaves": 4,
+    "biomes": [],
+    "features": []
+  },
+  "scatterLayers": [],
+  "companionLayers": [],
+  "exclusions": [],
+  "scatterOverrides": [],
+  "placements": [],
+  "spawns": [],
+  "playerSpawns": [],
+  "regions": [],
+  "buildingIntent": {
+    "payloadVersion": 1,
+    "roofLinks": [],
+    "roofGroups": [],
+    "lights": [],
+    "markers": []
+  },
+  "nativeResourceTransforms": [
+    {
+      "kind": "Surface",
+      "ownerId": "patch-q",
+      "transform": {
+        "x": 128,
+        "y": 0,
+        "z": 0,
+        "yawRadians": 0,
+        "scale": 1
+      },
+      "sourceDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "kind": "Surface",
+      "ownerId": "patch-r",
+      "transform": {
+        "x": 256,
+        "y": 0,
+        "z": 0,
+        "yawRadians": 0,
+        "scale": 1
+      },
+      "sourceDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ],
+  "supportRecipe": "AuthoredBindingsV2",
+  "surfaces": [
+    {
+      "id": "base",
+      "frame": {
+        "cellUnitMetres": {
+          "numerator": 1,
+          "denominator": 1
+        },
+        "heightUnitMetres": {
+          "numerator": 1,
+          "denominator": 100
+        },
+        "rowDirection": "PositiveZ",
+        "datum": "WorldY0"
+      },
+      "role": "SupportFloor",
+      "presencePolicy": "Native",
+      "semanticSha256": "630970264af839cd41be6ce2e653f12a1dc81a311c3d139d6024bea9bbf0dd75"
+    },
+    {
+      "id": "patch-p",
+      "frame": {
+        "cellUnitMetres": {
+          "numerator": 1,
+          "denominator": 1
+        },
+        "heightUnitMetres": {
+          "numerator": 1,
+          "denominator": 100
+        },
+        "rowDirection": "PositiveZ",
+        "datum": "WorldY0"
+      },
+      "role": "SupportFloor",
+      "presencePolicy": "Native",
+      "semanticSha256": "62ce42c696e0341ebf11f81ab3bfa7a2b4c95d9812efb9ac9deff74b952d569a"
+    },
+    {
+      "id": "patch-q",
+      "frame": {
+        "cellUnitMetres": {
+          "numerator": 1,
+          "denominator": 1
+        },
+        "heightUnitMetres": {
+          "numerator": 1,
+          "denominator": 100
+        },
+        "rowDirection": "PositiveZ",
+        "datum": "WorldY0"
+      },
+      "role": "Ceiling",
+      "presencePolicy": "Native",
+      "semanticSha256": "ff1f53743b879c707ae48f582281336fc5bfc2e6fc26af3b7ae6f6f0d0ed078f"
+    },
+    {
+      "id": "patch-r",
+      "frame": {
+        "cellUnitMetres": {
+          "numerator": 1,
+          "denominator": 1
+        },
+        "heightUnitMetres": {
+          "numerator": 1,
+          "denominator": 100
+        },
+        "rowDirection": "PositiveZ",
+        "datum": "WorldY0"
+      },
+      "role": "SupportFloor",
+      "presencePolicy": "Native",
+      "semanticSha256": "ae5489f0af245b67d733590a8c675889e5c024aa3fd2813eedca891c703c4109"
+    }
+  ],
+  "surfacePatches": [{"key":{"surfaceId":"base","slotX":"0","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":2,"depth":2,"heights":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAA=","presence":"DwAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"footprint","id":"window-footprint","space":{"id":"outdoor","anchor":{"surfaceId":"patch-p","slotX":"3","slotZ":"0"}},"lattice":{"surfaceId":"base","slotX":"0","slotZ":"0"},"slotCells":[0,1,64,65],"lower":{"kind":0,"surfaceId":"base","opening":null},"upper":{"kind":3,"surfaceId":null,"opening":null}}]},{"key":{"surfaceId":"patch-p","slotX":"3","slotZ":"0"},"cellMinX":8,"cellMinZ":0,"width":2,"depth":2,"heights":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAA=","presence":"DwAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"space","id":"outdoor","kind":1,"parent":null,"aliasOf":null,"domainTags":[],"walls":[],"portals":[],"links":[]},{"type":"strip","id":"wall-one","lowerChain":{"id":"first-low","anchor":{"surfaceId":"patch-q","slotX":"-2","slotZ":"0"}},"upperChain":{"id":"first-high","anchor":{"surfaceId":"patch-q","slotX":"-2","slotZ":"0"}},"facing":2,"materialId":1}]},{"key":{"surfaceId":"patch-q","slotX":"-2","slotZ":"0"},"cellMinX":16,"cellMinZ":0,"width":2,"depth":2,"heights":"kAEAAJABAACQAQAAkAEAAJABAACQAQAAkAEAAJABAACQAQAA","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAA=","presence":"DwAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"chain","id":"first-high","kind":1,"sourcePatch":null,"vertices":[{"vertex":{"surfaceId":"patch-q","address":{"x":"-112","z":"1","d":1}},"heightUnits":300},{"vertex":{"surfaceId":"patch-q","address":{"x":"-110","z":"1","d":1}},"heightUnits":300}]},{"type":"chain","id":"first-low","kind":1,"sourcePatch":null,"vertices":[{"vertex":{"surfaceId":"patch-q","address":{"x":"-112","z":"1","d":1}},"heightUnits":100},{"vertex":{"surfaceId":"patch-q","address":{"x":"-110","z":"1","d":1}},"heightUnits":100}]},{"type":"strip","id":"wall-two","lowerChain":{"id":"second-low","anchor":{"surfaceId":"patch-r","slotX":"-4","slotZ":"0"}},"upperChain":{"id":"second-high","anchor":{"surfaceId":"patch-r","slotX":"-4","slotZ":"0"}},"facing":2,"materialId":1}]},{"key":{"surfaceId":"patch-r","slotX":"-4","slotZ":"0"},"cellMinX":24,"cellMinZ":0,"width":2,"depth":2,"heights":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","cells":"AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAA=","presence":"DwAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"chain","id":"second-high","kind":1,"sourcePatch":null,"vertices":[{"vertex":{"surfaceId":"patch-r","address":{"x":"-256","z":"1","d":1}},"heightUnits":300},{"vertex":{"surfaceId":"patch-r","address":{"x":"-254","z":"1","d":1}},"heightUnits":300}]},{"type":"chain","id":"second-low","kind":1,"sourcePatch":null,"vertices":[{"vertex":{"surfaceId":"patch-r","address":{"x":"-256","z":"1","d":1}},"heightUnits":100},{"vertex":{"surfaceId":"patch-r","address":{"x":"-254","z":"1","d":1}},"heightUnits":100}]}]}
+  ],
+  "playableBounds": {
+    "minX": -32128,
+    "minZ": -32128,
+    "maxX": 32128,
+    "maxZ": 32128
+  },
+  "nativeAssets": [],
+  "numericIdHighWaterMark": "0",
+  "resolverIdentity": {
+    "payloadVersion": 1,
+    "resolverVersion": 2
+  }
+}

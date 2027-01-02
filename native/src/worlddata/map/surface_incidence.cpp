@@ -298,7 +298,6 @@ class incidence {
             open_.push_back(row);
     }
 
-    // C# follows a link along every path without a circle. Each record once gives the same patches.
     void add(std::uint32_t row) {
         row_ = row;
         open(row);

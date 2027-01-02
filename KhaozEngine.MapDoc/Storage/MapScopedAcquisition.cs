@@ -23,6 +23,8 @@ internal sealed class MapScopedAcquisition : IMapWindowReader
     readonly MapAcquiredFacts _facts = new();
     readonly SortedSet<MapPatchKey> _reserved = new();
     readonly MapWindowExpansion _expansion;
+    // All slots that a bound needs are read in its own round, so no later one asks for them again.
+    readonly HashSet<MapSpaceFootprint> _boundFootprints = new(ReferenceEqualityComparer.Instance);
     string _phase = "";
     readonly string _snapshot, _root;
     int _recordReads;
@@ -166,7 +168,7 @@ internal sealed class MapScopedAcquisition : IMapWindowReader
     public IReadOnlyList<MapPatchKey> Bounds(IReadOnlySet<MapPatchKey> forLines)
     {
         _phase = "bound slots";
-        return MapBoundAcquisition.Collect(_scope, _facts.OwnedRecords.OfType<MapSpaceFootprint>(),
+        return MapBoundAcquisition.Collect(_scope, _facts.OwnedRecords.OfType<MapSpaceFootprint>().Where(_boundFootprints.Add),
             forLines.Count == 0 ? _reserved : new SortedSet<MapPatchKey>(_reserved.Except(forLines)), Surface, _work);
     }
     public IReadOnlyList<MapRecordRef> Over() => (_session as IMapPlacedSession)?.Over(_scope.WorldRectangle()) ?? [];
@@ -189,13 +191,15 @@ internal sealed class MapScopedAcquisition : IMapWindowReader
     }
     public MapSurfaceRef Surface(string id)
     {
-        if (_facts.TrySurface(id, out MapSurfaceRef? captured)) return captured!;
-        MapSurfaceRef found = Look(id);
-        _facts.AddSurface(found);
-        ReconcileReservations();
-        if (found.PaintTargetSurfaceId is { } target) Surface(target);
+        for (string? next = id; next is not null && !_facts.TrySurface(next, out _);)
+        {
+            MapSurfaceRef found = Look(next);
+            _facts.AddSurface(found);
+            ReconcileReservations();
+            next = found.PaintTargetSurfaceId;
+        }
         // AddSurface just captured this exact id in the same owned dictionary.
-        return _facts.TrySurface(id, out captured) ? captured! : throw new InvalidOperationException("surface capture failed");
+        return _facts.TrySurface(id, out MapSurfaceRef? captured) ? captured! : throw new InvalidOperationException("surface capture failed");
     }
     public MapSurfaceRef Look(string id)
     {

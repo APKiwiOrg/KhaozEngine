@@ -1553,12 +1553,12 @@ add_subdirectory(math)
 
 target_sources(khaoz_native_worlddata_objects PRIVATE
     map/acquisition_facts.cpp map/native_bound_slots.cpp map/scoped_acquisition.cpp map/scene_native.cpp
-    map/window_expansion.cpp map/room_rings.cpp map/scene_reach.cpp map/scene_slots.cpp
+    map/window_expansion.cpp map/patch_ways.cpp map/room_rings.cpp map/scene_reach.cpp map/scene_slots.cpp
     map/stored_records.cpp)
 set_property(SOURCE map/scoped_acquisition.cpp map/scene_native.cpp map/window_expansion.cpp map/scene_reach.cpp
     map/scene_slots.cpp APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 if(BUILD_TESTING)
-    khaoz_add_doctest(worlddata.MapAcquisition 2 --test-suite=map_acquisition)
+    khaoz_add_doctest(worlddata.MapAcquisition 3 --test-suite=map_acquisition)
     khaoz_add_doctest(worlddata.MapAcquisitionSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_acquisition_seeds)
     khaoz_add_doctest(worlddata.MapAcquisitionAllocations 1 TARGET khaoz_native_tiles_allocation_tests
@@ -2010,16 +2010,160 @@ set_property(SOURCE map/scene_acquisition.cpp map/placement_cell_scene.cpp APPEN
 if(BUILD_TESTING)
     target_sources(khaoz_native_worlddata_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/tests/map_scene_window_trace.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_damaged_names.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_scene_acquisition.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_scene_names.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_scene_stored_windows.cpp")
     target_sources(khaoz_native_tiles_allocation_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/tests/test_map_scene_acquisition_memory.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_scene_growth.cpp")
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/map_scene_window_trace.cpp"
         APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+    target_sources(khaoz_native_map_seed_tests PRIVATE
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_observations.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_mix.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_clip.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_content.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_crossed_floors.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_far_ring.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_findings.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_fixture.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_floor_paint.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_footprints.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_hidden_roofs.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_maps.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_plants.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_paint.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_paint_bounds.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_paint_cut.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_records.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_seats.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_sweep.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_unread_wall.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_water.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_wet_area.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_whole.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_window_oracle.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_window_oracle_hidden_roofs.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_window_oracle_long_fractions.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_window_oracle_moved_paint.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_window_oracle_presence.cpp")
+    khaoz_add_doctest(worlddata.MapWindowOracle 18 TARGET khaoz_native_map_seed_tests --test-suite=map_window_oracle)
+    khaoz_add_doctest(worlddata.MapWindowOracleSeeds 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_window_oracle_seeds)
+    khaoz_add_doctest(worlddata.MapWindowOracleSeamStair 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_window_oracle_seam_stair)
+    khaoz_add_doctest(worlddata.MapWindowOracleFilters 3 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_window_oracle_filters)
+    khaoz_add_doctest(worlddata.MapWindowOracleDegenerate 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_window_oracle_degenerate)
+    khaoz_add_doctest(worlddata.MapWindowOracleCarrierControls 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_window_oracle_carrier_controls)
+    khaoz_add_doctest(worlddata.MapWindowOraclePlacedGeometry 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_window_oracle_placed_geometry)
+    khaoz_add_doctest(worlddata.MapWindowOraclePresence 7 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_window_oracle_presence)
+    khaoz_add_doctest(worlddata.MapWindowOracleHiddenRoofs 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_window_oracle_hidden_roofs)
+    khaoz_add_doctest(worlddata.MapWindowOracleSoftOutline 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_window_oracle_soft_outline)
+    khaoz_add_doctest(worlddata.MapWindowOracleMovedWalls 4 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_window_oracle_moved_walls)
+    khaoz_add_doctest(worlddata.MapWindowOracleLongStairs 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_window_oracle_long_stairs)
+    khaoz_add_doctest(worlddata.MapWindowOraclePorches 2 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_window_oracle_porches)
+    khaoz_add_doctest(worlddata.MapWindowOracleFarMask 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_window_oracle_far_mask)
+    khaoz_add_doctest(worlddata.MapWindowOraclePaintedPlants 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_window_oracle_painted_plants)
+    khaoz_add_doctest(worlddata.MapWindowOraclePaintInside 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_window_oracle_paint_inside)
+    khaoz_add_doctest(worlddata.MapWindowOraclePaintOutside 2 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_window_oracle_paint_outside)
+    khaoz_add_doctest(worlddata.MapWindowOraclePaintBuilding 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_window_oracle_paint_building)
+    khaoz_add_doctest(worlddata.MapWindowOraclePaintEdge 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_window_oracle_paint_edge)
+    khaoz_add_doctest(worlddata.MapWindowOracleLongFractions 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_window_oracle_long_fractions)
+    khaoz_add_doctest(worlddata.MapWindowOracleMixed 2 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_window_oracle_mixed)
+    set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/map_window_oracle.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_clip.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_content.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_crossed_floors.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_floor_paint.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_footprints.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_hidden_roofs.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_maps.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_mix.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_paint.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_paint_bounds.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_paint_cut.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_plants.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_seats.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_water.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_wet_area.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_window_oracle_presence.cpp" APPEND
+        PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+    set_tests_properties(worlddata.MapWindowOracle worlddata.MapWindowOracleSeeds worlddata.MapWindowOracleMixed
+        worlddata.MapWindowOracleMovedWalls
+        worlddata.MapWindowOracleLongStairs worlddata.MapWindowOraclePorches worlddata.MapWindowOracleSoftOutline
+        worlddata.MapWindowOracleHiddenRoofs worlddata.MapWindowOraclePresence worlddata.MapWindowOraclePlacedGeometry worlddata.MapWindowOracleCarrierControls
+        worlddata.MapWindowOracleSeamStair worlddata.MapWindowOracleDegenerate worlddata.MapWindowOracleFilters
+        worlddata.MapWindowOracleFarMask worlddata.MapWindowOraclePaintedPlants worlddata.MapWindowOraclePaintInside
+        worlddata.MapWindowOraclePaintOutside worlddata.MapWindowOraclePaintBuilding worlddata.MapWindowOraclePaintEdge worlddata.MapWindowOracleLongFractions
+        PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    foreach(fixture fine-ring rim-wall rim-chain rim-chain-turned rim-seat rim-ground paint-gap far-mask paint-plant-gap paint-edge-gap paint-rounded-cut paint-distant-plants)
+        configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/window-oracle/${fixture}.json"
+                       "${PROJECT_BINARY_DIR}/fixtures/map/window-oracle/${fixture}.json" COPYONLY)
+    endforeach()
+    foreach(fixture
+            seed-neither.json
+            seed-only-strip.json
+            seed-porch-east-plain.json
+            seed-porch-east-turned-scaled.json
+            seed-porch-north-plain.json
+            seed-porch-north-turned-scaled.json
+            seed-porch-south-plain.json
+            seed-porch-south-turned-scaled.json
+            seed-porch-west-plain.json
+            seed-porch-west-turned-scaled.json
+            seed-read-strip.json
+            seed-stair-diagonal-far.json
+            seed-stair-diagonal-near.json
+            seed-stair-straight-far.json
+            seed-stair-straight-near.json
+            seed-through-line-ceiling-bound.json
+            seed-through-line-wall.json
+            seed-unread-moved-wall.json
+            seed-unseen-strip.json
+            stairs-over-other-floor.json
+            wall-beside-ground.json
+            wall-over-floor-of-lines.json
+            wall-over-other-floor.json
+            wall-over-storing-floor.json
+            windows.tsv)
+        configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/window-oracle/solid/${fixture}"
+                       "${PROJECT_BINARY_DIR}/fixtures/map/window-oracle/solid/${fixture}" COPYONLY)
+    endforeach()
+    foreach(fixture paint-on-moved-floor.json moved-paint-windows.tsv)
+        configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/window-oracle/${fixture}"
+                       "${PROJECT_BINARY_DIR}/fixtures/map/window-oracle/${fixture}" COPYONLY)
+    endforeach()
+    foreach(asset assets/deck-support assets/doorway.collider assets/glow-light assets/hut assets/item.selection assets/light assets/manifest assets/material assets/mesh assets/pool-material assets/roof.collider assets/surface
+            assets/oracle-structure assets/oracle-structure-manifest)
+        configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/window-oracle/${asset}"
+                       "${PROJECT_BINARY_DIR}/fixtures/map/window-oracle/${asset}" COPYONLY)
+    endforeach()
     khaoz_add_doctest(worlddata.MapSceneAcquisition 10 --test-suite=map_scene_acquisition)
-    khaoz_add_doctest(worlddata.MapSceneAcquisitionSeeds 14 TARGET khaoz_native_map_seed_tests
+    khaoz_add_doctest(worlddata.MapSceneAcquisitionSeeds 17 TARGET khaoz_native_map_seed_tests
         --test-suite=map_scene_acquisition_seeds)
+    khaoz_add_doctest(worlddata.MapSceneNames 1 TARGET khaoz_native_map_seed_tests --test-suite=map_scene_names)
+    configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/scene-names.tsv"
+                   "${PROJECT_BINARY_DIR}/fixtures/map/scene-names.tsv" COPYONLY)
     khaoz_add_doctest(worlddata.MapSceneSharedByteCeilings 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_scene_shared_byte_ceilings)
     set_tests_properties(worlddata.MapSceneSharedByteCeilings PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
@@ -2037,10 +2181,10 @@ if(BUILD_TESTING)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/scene-growth/${file}"
                        "${PROJECT_BINARY_DIR}/fixtures/map/scene-growth/${file}" COPYONLY)
     endforeach()
-    set_tests_properties(worlddata.MapSceneAcquisition worlddata.MapSceneAcquisitionSeeds
+    set_tests_properties(worlddata.MapSceneAcquisition worlddata.MapSceneAcquisitionSeeds worlddata.MapSceneNames
         worlddata.MapSceneAcquisitionAllocations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     foreach(fixture border cave far-record ledge parted porch river rooms rows seats slots shore stacked tower
-        uneven-cells yard damage foliage limits)
+        uneven-cells ways yard damage damaged-names foliage limits)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/scene-windows-${fixture}.tsv"
                        "${PROJECT_BINARY_DIR}/fixtures/map/scene-windows-${fixture}.tsv" COPYONLY)
     endforeach()

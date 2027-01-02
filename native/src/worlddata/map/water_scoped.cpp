@@ -156,7 +156,8 @@ class scoped_compiler {
         for (std::size_t start = 0; start < remaining.size();) {
             const auto size = std::min(request_.slice_size, remaining.size() - start);
             if (!run_water_cell_leaves(fp_, map_, scene_, schedule, grid_, remaining.subspan(start, size),
-                                       request_.limits, pairs_, admission_, dispatch, &dependencies_))
+                                       request_.limits, pairs_, admission_, dispatch, &dependencies_,
+                                       request_.dependency_provider))
                 return false;
             start += size;
         }

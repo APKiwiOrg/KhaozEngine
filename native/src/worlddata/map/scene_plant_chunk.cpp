@@ -47,10 +47,12 @@ bool valid_scene_plant_limits(const scene_plant_limits& limits) noexcept {
            limits.query_chunks >= 0;
 }
 
-scene_plant_batch scan_scene_plant_chunk(const fp::FpScope& scope, const scene_foliage_kernel& kernel,
-                                         const foliage::layer& layer, plant_chunk_request request,
-                                         plant_retention& retention, plant_work& work,
-                                         plant_clearance_work& clearance_work) {
+namespace {
+
+scene_plant_batch scan_with_view(const fp::FpScope& scope, const scene_foliage_kernel& kernel,
+                                 const foliage::layer& layer, plant_chunk_request request, plant_retention& retention,
+                                 plant_work& work, plant_clearance_work& clearance_work,
+                                 const map_effective_view* source) {
     const auto initial_clearance = clearance_work.used();
     plant_ledger ledger(request.admission, work, request.limits);
     const auto failed = [&](plant_failure failure) {
@@ -73,7 +75,7 @@ scene_plant_batch scan_scene_plant_chunk(const fp::FpScope& scope, const scene_f
     chunk.ledger = &ledger;
     plant_dependency_parts parts;
     chunk.dependencies = &parts;
-    scene_plant_input inputs(kernel);
+    scene_plant_input inputs(kernel, source);
     auto rows = plant_instances(scope, chunk, {},
                                 {.work = &work,
                                  .inputs = &inputs,
@@ -103,8 +105,8 @@ scene_plant_batch scan_scene_plant_chunk(const fp::FpScope& scope, const scene_f
     }
 }
 
-scene_plant_batch generate_scene_plant_chunk(const scene_foliage_kernel& kernel, std::string_view layer,
-                                             foliage::coord key, scene_plant_limits limits) noexcept {
+scene_plant_batch generate_with_view(const scene_foliage_kernel& kernel, std::string_view layer, foliage::coord key,
+                                     scene_plant_limits limits, const map_effective_view* source) noexcept {
     plant_work work;
     try {
         const auto* captured = kernel.captured_layer(layer);
@@ -114,13 +116,33 @@ scene_plant_batch generate_scene_plant_chunk(const scene_foliage_kernel& kernel,
         const auto& description = *captured->description;
         plant_compact_budget budget(description, limits.chunk, work, limits.bytes);
         plant_clearance_work clearance_work(limits.clearance_limit);
-        return scan_scene_plant_chunk(scope, kernel, description, {key, limits.chunk, {}, limits.admission}, budget,
-                                      work, clearance_work);
+        return scan_with_view(scope, kernel, description, {key, limits.chunk, {}, limits.admission}, budget, work,
+                              clearance_work, source);
     } catch (const std::bad_alloc&) {
         return {plant_status::capacity_exceeded, refusal_reason::out_of_memory, {}, work};
     } catch (const std::length_error&) {
         return {plant_status::capacity_exceeded, {}, {}, work};
     }
+}
+
+} // namespace
+
+scene_plant_batch scan_scene_plant_chunk(const fp::FpScope& scope, const scene_foliage_kernel& kernel,
+                                         const foliage::layer& layer, plant_chunk_request request,
+                                         plant_retention& retention, plant_work& work,
+                                         plant_clearance_work& clearance_work) {
+    return scan_with_view(scope, kernel, layer, request, retention, work, clearance_work, nullptr);
+}
+
+scene_plant_batch generate_scene_plant_chunk(const scene_foliage_kernel& kernel, std::string_view layer,
+                                             foliage::coord key, scene_plant_limits limits) noexcept {
+    return generate_with_view(kernel, layer, key, limits, nullptr);
+}
+
+scene_plant_batch generate_scene_plant_chunk(const scene_foliage_kernel& kernel, std::string_view layer,
+                                             foliage::coord key, const map_effective_view& source,
+                                             scene_plant_limits limits) noexcept {
+    return generate_with_view(kernel, layer, key, limits, &source);
 }
 
 } // namespace khaoz::worlddata::map

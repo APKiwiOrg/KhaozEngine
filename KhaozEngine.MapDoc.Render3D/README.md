@@ -509,6 +509,13 @@ its own stamp, process-local generation counters are not identities shared betwe
 Every logical owner retains all intersecting memberships, all LODs, light radius and explicit motion
 padding. Last-membership release retires the resource, retaining its charge until renderer completion.
 
+Known limit (#2637): a roof whose layer has no merged distant models is hidden only for an observer inside the window
+that holds it. Somebody in a linked room of the next window still sees it. `MapCaptureDependencies.Compute` cuts a draw
+area into windows of 64 m, so a larger picture can have such a border inside a building. A draw area of up to 64 m on
+each side is one window of that grid and has no such border. One case remains there: the picture also loads windows for
+its shadows and its lights. A hidden roof whose layer casts no shadow writes no draw at all, so the window of a
+shadow or a light that holds the same roof but not the observer can still draw it.
+
 `MapSnapshotRequest` freezes closure, scope, framing, observer, roof mode, time, wind seed, style, AA,
 lighting and completeness requirement. Explicit focus is a `MapFramePoint`. Omitted View focus uses the
 eye. TopDown focus uses `MapCaptureFocus.Resolve` over the declared support domain. No frame consumer

@@ -34,10 +34,13 @@ struct water_cell_leaf {
     std::optional<water_body_result> compiled;
 };
 
+using water_dependency_provider = scene_acquisition_result (*)(const scoped_scene&, const scene_scope&);
+
 [[nodiscard]] water_cell_leaf prepare_water_cell(const fp::FpScope& fp, const open_map& map, const scoped_scene& scene,
                                                  const water_cell_source& source, water_cell_grid grid,
                                                  water_cell_address address, const water_work_limits& limits,
                                                  scene_acquisition_admission& admission,
-                                                 scene_dependency_store* dependencies = nullptr);
+                                                 scene_dependency_store* dependencies = nullptr,
+                                                 water_dependency_provider provider = nullptr);
 
 } // namespace khaoz::worlddata::map

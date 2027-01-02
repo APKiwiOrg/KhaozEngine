@@ -19,9 +19,10 @@ internal sealed class MapSurfaceIncidence
         if (patches.Length != 0)
         {
             Node tree = Build(patches, 0);
+            var links = new MapLinkPlaces(set);
             foreach (MapSurfacePatch anchor in set.Patches.Values)
                 foreach (MapTopologyRecord record in anchor.Records)
-                    foreach (Shape shape in Geometry(set, frames, record, new HashSet<string>(StringComparer.Ordinal)))
+                    foreach (Shape shape in record is MapVerticalLink link ? links.Of(link).SelectMany(place => Geometry(set, frames, place)) : Geometry(set, frames, record))
                         foreach (Leaf leaf in Visit(tree, shape.Bounds))
                             if (leaf.Key != anchor.Key && shape.Touches(leaf.Bounds)) lists[leaf.Key].Add(new(record.Id, anchor.Key));
         }
@@ -53,10 +54,8 @@ internal sealed class MapSurfaceIncidence
     static MapExactValue Max(MapExactValue a, MapExactValue b) => a.CompareTo(b) >= 0 ? a : b;
     static MapExactRect Union(MapExactRect a, MapExactRect b) => new(Min(a.MinX, b.MinX), Min(a.MinZ, b.MinZ), Max(a.MaxX, b.MaxX), Max(a.MaxZ, b.MaxZ));
 
-    static IEnumerable<Shape> Geometry(MapSurfaceSet set, Dictionary<string, MapLatticeFrame> frames,
-        MapTopologyRecord record, HashSet<string> visiting)
+    static IEnumerable<Shape> Geometry(MapSurfaceSet set, Dictionary<string, MapLatticeFrame> frames, MapTopologyRecord record)
     {
-        if (!visiting.Add(record.Id)) yield break;
         switch (record)
         {
             case MapBoundaryChain chain:
@@ -96,13 +95,7 @@ internal sealed class MapSurfaceIncidence
                     }
                 }
                 break;
-            case MapVerticalLink link:
-                foreach (MapRecordRef reference in MapSurfaceReferences.Carriers(link))
-                    if (set.TryGetRecord(reference, out MapTopologyRecord? target))
-                        foreach (Shape shape in Geometry(set, frames, target!, visiting)) yield return shape;
-                break;
         }
-        visiting.Remove(record.Id);
     }
     static IEnumerable<Shape> Lines(MapExactXz[] points)
     {

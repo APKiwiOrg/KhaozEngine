@@ -180,5 +180,15 @@ namespace KhaozEngine.Tests.Render2D
             var c = cam.ClampPosition(new Vector2(9999, -9999), bounds, W, H);
             Assert.Equal(new Vector2(100, 50), c); // centred regardless of desired
         }
+
+        [Fact]
+        public void ClampPosition_centers_a_world_exactly_as_large_as_the_view()
+        {
+            // In float, the lower limit of this axis lies one step above the upper one.
+            var bounds = new Rect(-37.358765f, 0, 2853.3735f, 100);
+            var cam = new Camera2D { Zoom = 330 / bounds.Width };
+            var c = cam.ClampPosition(new Vector2(5000, 0), bounds, 330, 330);
+            Assert.Equal(bounds.X + bounds.Width / 2f, c.X, 2);
+        }
     }
 }

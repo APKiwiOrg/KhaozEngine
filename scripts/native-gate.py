@@ -19,6 +19,7 @@ import signal
 import sys
 
 from native_gate.gate import Options
+from native_gate.object_store import empty_store, store_root
 from native_gate.planner import GROUPS
 from native_gate.run import list_steps, run_gate, run_planned_part
 from native_gate.tree import GateError
@@ -28,6 +29,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def names(text):
     return sorted(set(filter(None, text.replace(";", ",").split(","))))
+
+
+def empty():
+    size = empty_store()
+    if size is None:
+        raise GateError("A build uses the object store now. Run this again when it is done")
+    print(f"native-gate: removed {size / 1024 ** 3:.1f} GiB from {store_root()}")
+    return 0
 
 
 def main():
@@ -42,19 +51,23 @@ def main():
     parser.add_argument("--no-receipts", action="store_true", help="run every step, as a CI environment always does")
     parser.add_argument("--list", action="store_true", help="print the steps a run would take and why, and run nothing")
     parser.add_argument("--jobs", type=int, default=8, help="compile jobs of the native build")
+    parser.add_argument("--no-object-store", action="store_true", help="compile every object here and take none from the store")
+    parser.add_argument("--empty-object-store", action="store_true", help="remove all objects of the store and run nothing")
     parser.add_argument("--part", help=argparse.SUPPRESS)
     parser.add_argument("--plan", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if unknown := set(args.skip) - set(GROUPS):
         parser.error(f"no group {', '.join(sorted(unknown))} to skip. There are {', '.join(GROUPS)}")
     try:
+        if args.empty_object_store:
+            return empty()
         if args.part:
             # Its keeper ends what it started, so an interrupted part has nothing left to do.
             signal.signal(signal.SIGINT, lambda *_: os._exit(130))
             return run_planned_part(ROOT, args.part, args.plan)
         return (list_steps if args.list else run_gate)(ROOT, Options(
             base=args.base, final=args.final, skip=args.skip, receipts=not args.no_receipts, jobs=args.jobs,
-            go_on=args.go_on))
+            go_on=args.go_on, object_store=not args.no_object_store))
     except GateError as error:
         print(f"native-gate: {error}", file=sys.stderr)
         return 2

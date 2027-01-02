@@ -295,10 +295,6 @@ TEST_SUITE("RenderGltfGeometryRepositoryModels") {
     TEST_CASE("RepositoryModelsMatchManagedGeometryAndNamedNodes") {
         const auto root = repository_root();
         const auto models = repository_models();
-        if (!has_repository_models(root, models)) {
-            khaoz::test::skip_case("no model of the repository stands under the root");
-            return;
-        }
         for (const auto& arithmetic : arithmetic_forms)
             compare_geometry(arithmetic, root, "repo ", models);
 
@@ -322,10 +318,6 @@ TEST_SUITE("RenderGltfRepositoryModels") {
     TEST_CASE("EveryModelOfTheRepositoryReadsAsSharpGltfReadsIt") {
         const auto root = repository_root();
         const auto models = repository_models();
-        if (!has_repository_models(root, models)) {
-            khaoz::test::skip_case("no model of the repository stands under the root");
-            return;
-        }
         compare(lines_of(read_text(repository_list)), root, models);
     }
 }

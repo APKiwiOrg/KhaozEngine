@@ -75,27 +75,54 @@ def compiler_options(entry, rid):
     return options
 
 
+def same_path(path):
+    """One spelling for a path. CMake writes forward slashes into its cache and backslashes into Ninja's commands."""
+    return os.path.normcase(os.path.normpath(path))
+
+
+def check_target_namespace(entry, arguments):
+    """Refuse a compile whose object would hold something that is not in the key of ccache."""
+    setting, _, folder = arguments[0].partition("=")
+    output = same_path(Path(entry["directory"]) / entry["output"])
+    if setting != "namespace" or not output.startswith(os.path.join(same_path(folder), "")):
+        raise ValueError(f"{entry['file']}: {arguments[0]} does not name the folder of {entry['output']}")
+    options = [f"/{argument[1:]}" if argument.startswith("-") else argument for argument in arguments[2:]]
+    target = Path(folder).stem
+    program_databases = {same_path(folder), same_path(Path(folder) / f"{target}.pdb")}
+    for option in options:
+        if option.startswith("/Fd") and same_path(Path(entry["directory"]) / option[3:]) not in program_databases:
+            raise ValueError(f"{entry['file']}: ccache does not see that {option} is outside the folder of its target")
+    # ccache passes a compile with a precompiled header on and stores nothing.
+    if "/MP" in options and not any(option.startswith(("/Yc", "/Yu")) for option in options):
+        raise ValueError(f"{entry['file']}: ccache does not see /MP, which the object records")
+
+
 def unlaunch_compile_commands(build, entries, *, launcher=None, configured_ccache=False, require_launcher=False):
     cache = (build / "CMakeCache.txt").read_text(encoding="utf-8")
     settings = re.findall(r"^CMAKE_(?:C|CXX|OBJC|OBJCXX|ASM)_COMPILER(_LAUNCHER)?:\w+=(.+)$", cache, re.M)
-    compilers = {os.path.normcase(os.path.normpath(value)) for suffix, value in settings if not suffix}
+    compilers = {same_path(value) for suffix, value in settings if not suffix}
     configured = {value for suffix, value in settings if suffix}
     allowed = {str(launcher)} if launcher else set()
     if configured_ccache:
-        allowed = {value for value in configured if Path(value).name == "ccache"}
+        allowed = {value for value in configured if Path(value.partition(";")[0]).name in ("ccache", "ccache.exe")}
     if configured - allowed:
         raise ValueError("Native compiler launcher does not match the allowed ccache")
+    programs = {same_path(program): bool(namespace) for program, _, namespace in
+                (value.partition(";") for value in configured)}
     normalized = []
     for entry in entries:
         arguments = compile_arguments(entry, windows=os.name == "nt")
-        if not require_launcher and os.path.normcase(os.path.normpath(arguments[0])) in compilers:
+        program = same_path(arguments[0])
+        if not require_launcher and program in compilers:
             normalized.append(entry)
-        elif (arguments[0] in configured and len(arguments) > 1
-              and os.path.normcase(os.path.normpath(arguments[1])) in compilers):
-            normalized.append({**{key: value for key, value in entry.items() if key != "command"},
-                               "arguments": arguments[1:]})
-        else:
+            continue
+        command = arguments[1:]
+        if programs.get(program) and len(command) > 1:
+            check_target_namespace(entry, command)
+            command = command[1:]
+        if program not in programs or not command or same_path(command[0]) not in compilers:
             raise ValueError(f"{entry['file']}: unexpected compiler or launcher {arguments[0]}")
+        normalized.append({**{key: value for key, value in entry.items() if key != "command"}, "arguments": command})
     return normalized
 
 

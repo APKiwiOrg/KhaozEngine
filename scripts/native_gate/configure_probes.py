@@ -184,10 +184,11 @@ def seed_rows(store, key):
 
 
 class ProbeAnswers:
-    def __init__(self, store, context, sdk=""):
+    def __init__(self, store, context, sdk="", toolchain=None):
         self.store = store.resolve()
         self.context = context
         self.sdk = sdk
+        self.toolchain = toolchain
 
     @classmethod
     def for_gate(cls, gate):
@@ -202,7 +203,7 @@ class ProbeAnswers:
             hook = gate.root / "scripts/native_gate/sdl_probes.cmake"
             context = digest([6, hashlib.sha256(hook.read_bytes()).hexdigest(), toolchain,
                               os.environ.get("SOURCE_DATE_EPOCH"), inputs])
-            return cls(cache_folder() / "configure-probes", context, toolchain["sdk"])
+            return cls(cache_folder() / "configure-probes", context, toolchain["sdk"], toolchain)
         except (GateError, OSError, AttributeError, KeyError, TypeError, ValueError, subprocess.SubprocessError):
             return None
 

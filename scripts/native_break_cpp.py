@@ -15,6 +15,7 @@ from native_break_faults import ROOT, ControlFailure
 from native_break_objects import MARKS, Marks, dev_sources, header_of, is_header, own_command
 from native_break_runs import LIMIT, Trial, clone, copy_outputs, ending_of, first_error, prove, run_limited
 from native_break_work import Workspace
+from native_gate.object_store_folder import launcher
 
 DEV_BUILD = dev_sources.DEV_BUILD
 GUARDED_SUFFIXES = {".cpp", ".h", ".hpp"}
@@ -162,13 +163,13 @@ class Variant:
 
     def compile(self, sources, paths, jobs):
         """Compile the objects with these sources. Return the object and the output of each that failed."""
-        overlay = self.overlay(sources)
+        overlay, start = self.overlay(sources), launcher(self.build.folder)
 
         def run(path):
             entry = self.build.entries[path]
             output = self.folder / "objects" / path.relative_to(self.build.folder)
             output.parent.mkdir(parents=True, exist_ok=True)
-            command = own_command(entry, header=not self.build.header_holds(path, sources.keys()))
+            command = [*start, *own_command(entry, header=not self.build.header_holds(path, sources.keys()))]
             command += ["-ivfsoverlay", str(overlay), "-w", "-ferror-limit=0", "-c", "-o", str(output), entry["file"],
                         "-MD", "-MF", f"{output}.d", "-MT", "khaoz_inputs"]
             return output, subprocess.run(command, cwd=entry["directory"], stdout=subprocess.PIPE,

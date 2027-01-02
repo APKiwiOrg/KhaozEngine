@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Decide what a Product CI run may reuse, take over and save of the native builds."""
+"""Decide what a Product CI run may reuse and take over of the native builds, and what main may save of them."""
 
 import argparse
 from datetime import datetime, timedelta, timezone
 from functools import cache
+from importlib import import_module
 import json
 import os
 from pathlib import Path
@@ -17,15 +18,17 @@ from urllib.parse import quote
 from zipfile import BadZipFile
 
 RESOLVER = runpy.run_path(str(Path(__file__).with_name("resolve-native-stage.py")))
-from native_object_policy import (CACHE_ENTRIES, CLEAN_TITLE, COMPARE_JOB, COMPARED_RIDS, LIBRARY_RUNS, LINUX_RIDS,
-                                  MAC_RID, NO_PARTNER_STEP, REUSE_EVENTS, SWITCH_LABEL, TAKEOVER_RIDS,
-                                  byte_check_passed, cache_prefix, library_runs, switched_off)
+from native_object_policy import (CACHE_ENTRIES, CLEAN_TITLE, COMPARE_JOB, FILL_RECORD, LANDING_RIDS, LIBRARY_RUNS,
+                                  MAC_RID, NO_PARTNER_STEP, REUSE_EVENTS, SAVED_STATUSES, STORE_JOBS, STORED_RIDS, SWITCH_LABEL,
+                                  TAKEOVER_RIDS, WINDOWS_RID, byte_check_passed, cache_prefix, library_runs, store_artifacts,
+                                  store_key, switched_off)
 from native_source import NATIVE, git_command, pack_source_identity
 from native_object_cache import mac_cache_digest
 from native_stage import (domain_set, inventory_files, object_reuse_count, read_inventory, require_fresh_objects, sha256, validate,
                           write_inventory)
 
 REPO = RESOLVER["REPO"]
+STORES = import_module("compare-object-stores")
 StageUnavailable = RESOLVER["StageUnavailable"]
 MAC_RECEIPT_MAX_BYTES = 256 * 1024
 MAC_OBJECT_ROW = re.compile(r"([0-9a-f]{64})  ((?:[A-Za-z0-9_.+-]+/)*[A-Za-z0-9_.+-]+\.(?:o|pch))")
@@ -75,10 +78,10 @@ def confirmed_rids():
         # A run that a newer one replaced while it waited has no job and judged nothing.
         if not jobs and run["conclusion"] == "cancelled" and run["run_attempt"] == 1:
             continue
-        return {rid for rid in LINUX_RIDS if byte_check_passed(jobs, rid, run["conclusion"])}
+        return {rid for rid in STORED_RIDS if byte_check_passed(jobs, rid, run["conclusion"])}
     if listing["total_count"] > len(listing["workflow_runs"]):
         raise ValueError("The newest library run is older than the listed runs")
-    return set(LINUX_RIDS)
+    return set(STORED_RIDS)
 
 
 def mac_comparison(run, attempt):
@@ -142,7 +145,7 @@ def mac_night(args):
         summarize(f"Last passing Mac object comparison: {last}. Reuse {'off: ' + reason if reason else 'on'}.")
         landing = native_landing()
         runs = RESOLVER["github_object"](f"actions/workflows/native-library.yml/runs?head_sha={landing}&event=push&branch=main")
-        keys = RESOLVER["github_object"](f"actions/caches?key={cache_prefix('build', MAC_RID)}&ref=refs/heads/main")
+        keys = RESOLVER["github_object"](f"actions/caches?key={cache_prefix(MAC_RID)}&ref=refs/heads/main")
         if not {str(run['id']) for run in runs['workflow_runs']} & {entry['key'].rsplit('-', 1)[-1] for entry in keys['actions_caches']}:
             summarize(f"::warning::The newest native landing {landing[:12]} has no Mac object cache entry.")
         return
@@ -166,12 +169,12 @@ def read_switch_issues():
 
 
 def switch(_args):
-    off = set(LINUX_RIDS)
+    off = set(STORED_RIDS)
     mac_reuse = False
     if os.environ["GITHUB_EVENT_NAME"] in REUSE_EVENTS:
         try:
             issues = read_switch_issues()
-            unconfirmed = set(LINUX_RIDS) - confirmed_rids()
+            unconfirmed = set(STORED_RIDS) - confirmed_rids()
             if unconfirmed:
                 summarize(f"The newest library run on main did not confirm {', '.join(sorted(unconfirmed))}, "
                           "so it compiles everything.")
@@ -179,7 +182,7 @@ def switch(_args):
             if foreign:
                 summarize(f"Main did not save the object cache entries of {', '.join(foreign)}, so this run compiles "
                           "everything until they are deleted.")
-            off = set(LINUX_RIDS) if foreign else issues | unconfirmed
+            off = set(STORED_RIDS) if foreign else issues | unconfirmed
         except Exception as error:  # Any doubt about the switch compiles everything.
             summarize(f"The object cache switch could not be read, so this run compiles everything: {error}")
         else:
@@ -189,7 +192,7 @@ def switch(_args):
                 except (*RESOLVER["INVALID_INVENTORY"], RESOLVER["GitHubTransientFailure"],
                         subprocess.CalledProcessError) as error:
                     summarize(f"The Mac object verdict could not be read: {error}")
-    output("reuse", [rid for rid in LINUX_RIDS if rid not in off])
+    output("reuse", [rid for rid in STORED_RIDS if rid not in off])
     output("mac-reuse", mac_reuse)
     output("hash", os.environ["IMAGE_HASH"])
 
@@ -311,14 +314,16 @@ def compare(args):
     heads = landing_heads()
     landing = [run for run in runs if run["headSha"] in heads]
     others = [run for run in runs if run["headSha"] not in heads]
-    finding = {"rid": rid, "status": "no-partner", "commit": source["commit"], "differences": [], "partner": None}
+    finding = {"rid": rid, "status": "no-partner", "commit": source["commit"], "differences": [], "partner": None,
+               "key": None, "artifacts": None}
     refused, compared = [], []
     with tempfile.TemporaryDirectory() as temp:
         # Another pull request can have built the same inputs, so a run beside the landing never speaks for it.
         libraries = [library_of([run], temp, domains, source, rid, refused) for run in landing]
         refused.extend(rerun_runs(heads, {run["databaseId"] for run in runs}))
         stands_in = not any(libraries) and not refused
-        if stands_in and rid != MAC_RID:
+        on_main = os.environ["GITHUB_REF"] == "refs/heads/main"
+        if stands_in and on_main and rid != MAC_RID:
             libraries = [library_of(others, temp, domains, source, rid, refused)]
         for stage, record in filter(None, libraries):
             producer, reused = record["producer"], record["reused_objects"] or 0
@@ -351,13 +356,105 @@ def compare(args):
         summarize(f"`{rid}`: not compared, because a library of these native inputs could not be read. Nothing is "
                   f"saved and no switch opens. Rerun this job to repair it.{causes}")
     elif finding["status"] == "no-partner":
-        summarize(f"`{rid}`: no pull request or merge group run has this library to compare with.")
-    args.finding.parent.mkdir(parents=True, exist_ok=True)
-    args.finding.write_text(json.dumps(finding, indent=2) + "\n", encoding="utf-8")
-    output("status", finding["status"])
+        summarize(f"`{rid}`: " + ("no pull request or merge group run has this library to compare with." if on_main else
+                                  "this branch has no landing to compare with."))
+    if finding["status"] in SAVED_STATUSES and rid in STORED_RIDS:
+        # A rerun replaces the objects of this attempt, so the finding says for which ones it stands.
+        finding["artifacts"] = object_artifacts(rid)
+        if finding["artifacts"] is None:
+            summarize(f"`{rid}`: GitHub did not list the objects of this run, so they are not saved.")
+        elif on_main:
+            finding["key"] = store_key(rid, args.objects_hash, os.environ["GITHUB_RUN_ID"])
     # Only a comparison with a build of the landing that reused objects says something about the cache.
     output("reused", 0 if stands_in or not compared else finding["partner"]["reused_objects"])
+    return write_finding(args.finding, finding)
+
+
+def object_artifacts(rid):
+    """The numbers of the artifacts in which the two jobs of this run hand over their objects, or nothing without both."""
+    numbers = {}
+    try:
+        for job, name in zip(STORE_JOBS, store_artifacts(rid)):
+            path = f"actions/runs/{os.environ['GITHUB_RUN_ID']}/artifacts?name={name}&per_page=100"
+            numbers[job] = max(artifact["id"] for artifact in RESOLVER["github_object"](path)["artifacts"]
+                               if artifact["expired"] is False)
+    except (*RESOLVER["INVALID_INVENTORY"], RESOLVER["GitHubTransientFailure"], subprocess.CalledProcessError) as error:
+        print(f"native-object-cache: {error}", file=sys.stderr)
+        return None
+    return numbers
+
+
+def write_finding(path, finding):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(finding, indent=2) + "\n", encoding="utf-8")
+    output("status", finding["status"])
     return 1 if finding["status"] in ("different", "unreadable") else 0
+
+
+def windows_fills(folder):
+    """What the two Windows jobs of this run say about their fill: the tools, the planted cases that failed, an error."""
+    return [json.loads((folder / job / FILL_RECORD).read_text(encoding="utf-8")) for job in STORE_JOBS]
+
+
+def common_tools(fills):
+    """The tools with which both jobs filled a store, or nothing."""
+    tools = {fill["tools"] for fill in fills}
+    return tools.pop() if len(tools) == 1 and not any(fill["failed"] or fill["error"] for fill in fills) else ""
+
+
+def windows_tools(args):
+    tools = common_tools(windows_fills(args.fills))
+    if tools:
+        artifacts = object_artifacts(WINDOWS_RID)
+        # The tools start the downloads, and a download without a number would fetch every artifact of the run.
+        if artifacts is None:
+            raise ValueError("GitHub does not list the objects of this run")
+        for job, number in artifacts.items():
+            output(job, number)
+    output("tools", tools)
+
+
+def windows_evidence(args):
+    """What the finding says about the objects of this run, which were all compiled from nothing."""
+    fills = windows_fills(args.fills)
+    if planted := sorted({name for fill in fills for name in fill["failed"]}):
+        summarize(f"`{WINDOWS_RID}`: ccache or the comparison did not see {', '.join(planted)} on the real cl. That job filled "
+                  "nothing, and the library was built without ccache.")
+        return {"status": "different", "differences": [f"planted/{name}" for name in planted]}
+    if errors := [fill["error"] for fill in fills if fill["error"]]:
+        raise ValueError(f"The planted cases could not run: {' '.join(errors)}")
+    tools = common_tools(fills)
+    if not tools:
+        summarize(f"`{WINDOWS_RID}`: nothing was compared and nothing is kept, because the two jobs had other Visual C++ tools "
+                  "or one of them could use no ccache.")
+        return {"status": "no-partner"}
+    if not all(args.artifacts):
+        raise ValueError("The objects of this run were not fetched, because GitHub did not number them")
+    artifacts = {job: int(number) for job, number in zip(STORE_JOBS, args.artifacts)}
+    prefix = store_key(WINDOWS_RID, tools, "")
+    if not args.restored and RESOLVER["github_object"](f"actions/caches?key={prefix}&ref=refs/heads/main")["total_count"]:
+        raise ValueError("GitHub lists a stored copy for these tools, and this job could not restore it")
+    result = STORES.compare(args.ccache, *(args.objects / job for job in STORE_JOBS), args.stored if args.restored else None)
+    summarize(STORES.report(result))
+    for warning in STORES.warnings(result):
+        print(f"::warning::{warning}", file=sys.stderr)
+    compared = {"stored": int(args.restored.removeprefix(prefix)) if args.restored else None,
+                "stored_objects": result.stored, "job_objects": result.jobs}
+    names = [re.sub(r"[^A-Za-z0-9._+/-]", "_", re.sub(r".*/native/out/build/[^/]+/", "", name)) for name in result.differences]
+    kept = not names and os.environ["GITHUB_REF"] == "refs/heads/main"
+    return {"status": "different" if names else "equal" if result.stored else "no-partner", "partner": compared,
+            "differences": [f"objects/{WINDOWS_RID}/{name}" for name in names[:32]], "artifacts": artifacts,
+            "key": store_key(WINDOWS_RID, tools, os.environ["GITHUB_RUN_ID"]) if kept else None}
+
+
+def compare_windows(args):
+    finding = {"rid": WINDOWS_RID, "status": "unreadable", "commit": pack_source_identity()["commit"], "differences": [],
+               "partner": None, "key": None, "artifacts": None}
+    try:
+        finding.update(windows_evidence(args))
+    except (*RESOLVER["INVALID_INVENTORY"], RESOLVER["GitHubTransientFailure"], subprocess.CalledProcessError) as error:
+        summarize(f"`{WINDOWS_RID}`: not compared. Nothing is saved and no switch opens. {error}")
+    return write_finding(args.finding, finding)
 
 
 def landing_runs_first():
@@ -417,7 +514,7 @@ def takeover(args):
             try:
                 # The same tree is every source and script byte for byte, whichever commit and event built it.
                 stage, record = hosted_stage(Path(temp) / "stage", domains, source, rid, Path(temp) / "proof.json",
-                                             runs, tree=source["tree"], allow_reused_objects=rid == MAC_RID)
+                                             runs, tree=source["tree"], allow_reused_objects=True)
                 object_reuse_count(rid, record)
             except (ValueError, StageUnavailable, RESOLVER["GitHubTransientFailure"]) as error:
                 summarize(f"`{rid}`: no qualified library of this tree to take over, so it is built. {error}")
@@ -436,8 +533,6 @@ def verify_takeover(args):
     source = pack_source_identity()
     domains = shipping_domains()
     entries = validate(stage, domains, {args.rid}, source)
-    if args.rid != MAC_RID:
-        require_fresh_objects(entries)
     entry = entries[args.rid]
     object_reuse_count(args.rid, entry)
     origin = entry["source"]
@@ -451,18 +546,6 @@ def verify_takeover(args):
     summarize(f"`{args.rid}`: stage of {origin['commit']} from {run_url(producer['run'])} taken over.")
 
 
-def world_data(args):
-    name = f"Test: native-worlddata-{args.rid}"
-    run_id, attempt = (args.producers[args.rid][key] for key in ("run", "attempt"))
-    run = RESOLVER["github_object"](f"actions/runs/{run_id}/attempts/{attempt}")
-    if run.get("path") != f".github/workflows/{RESOLVER['WORKFLOW']}" or not RESOLVER["same_repository"](run):
-        raise ValueError(f"{run_url(run_id)} is no Product CI run of this repository")
-    jobs = [job for job in RESOLVER["jobs_in_attempt"](run_id, attempt, run["head_sha"]) if job["name"] == name]
-    if len(jobs) != 1 or not RESOLVER["successful_job"](jobs[0]):
-        raise ValueError(f"{name} did not pass in attempt {attempt} of {run_url(run_id)}")
-    summarize(f"Taking over `{name}` from {run_url(run_id)}, attempt {attempt}.")
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True)
@@ -474,18 +557,27 @@ def main():
 
     command("switch", switch)
     added = command("compare", compare)
-    added.add_argument("--rid", required=True, choices=COMPARED_RIDS)
+    added.add_argument("--rid", required=True, choices=LANDING_RIDS)
     added.add_argument("--stage", required=True, type=Path)
     added.add_argument("--results", type=Path)
+    added.add_argument("--finding", required=True, type=Path)
+    added.add_argument("--objects-hash", required=True, help="What the objects of this run depend on beside the sources")
+    command("windows-tools", windows_tools).add_argument("fills", type=Path)
+    added = command("compare-windows", compare_windows)
+    added.add_argument("--fills", required=True, type=Path, help="The results of the build and the world data job")
+    added.add_argument("--objects", required=True, type=Path, help="The objects of both jobs")
+    added.add_argument("--artifacts", required=True, nargs=2, help="The numbers of the artifacts that held them")
+    added.add_argument("--stored", required=True, type=Path, help="The folder of the restored copy")
+    added.add_argument("--restored", required=True, help="The key of the restored copy, or nothing")
+    added.add_argument("--ccache", required=True, type=Path)
     added.add_argument("--finding", required=True, type=Path)
     command("mac-night", mac_night).add_argument("--report", action="store_true")
     command("promote-mac", promote_mac).add_argument("destination", type=Path)
     command("takeover", takeover).add_argument("destination", type=Path)
-    taken = {"verify-takeover": command("verify-takeover", verify_takeover), "world-data": command("world-data", world_data)}
-    for added in taken.values():
-        added.add_argument("--rid", required=True, choices=TAKEOVER_RIDS)
-        added.add_argument("--producers", required=True, type=json.loads, help="The producers that takeover reported")
-    taken["verify-takeover"].add_argument("stage", type=Path)
+    added = command("verify-takeover", verify_takeover)
+    added.add_argument("--rid", required=True, choices=TAKEOVER_RIDS)
+    added.add_argument("--producers", required=True, type=json.loads, help="The producers that takeover reported")
+    added.add_argument("stage", type=Path)
     args = parser.parse_args()
     try:
         return args.handler(args) or 0

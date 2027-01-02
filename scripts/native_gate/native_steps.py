@@ -1,5 +1,6 @@
 """Steps that build the native library, run its tests and check it, and the guards of the repository."""
 
+from contextlib import nullcontext
 from functools import partial
 import math
 import os
@@ -11,8 +12,12 @@ from check_conventions import CHECKS
 from required_test_lists import SCRIPT as REQUIRED_NAMES_SCRIPT, input_path as required_names_input
 
 from .compile_sources import CompileSources
+from .compiler_answers import CompilerAnswers
 from .configure_probes import CAPTURE, SDL, ProbeAnswers
 from .native_build import DATABASE
+from .object_store import StoreUnusable
+from .object_store_folder import LAUNCHER_RECORD, emptied
+from .object_tally import ObjectTally
 from .receipts import read_json, stamp, write_json
 from .sources import include_readers, renew
 from .steps import Step, StepFailed, Unfinished, python
@@ -36,7 +41,8 @@ class NativeCompile(Step):
     COLD = 400
 
     def outside(self):
-        return self.gate.preset
+        store, why = self.gate.object_store
+        return [self.gate.preset, store.key if store else why]
 
     def tools(self):
         tools = self.gate.tools
@@ -68,27 +74,46 @@ class NativeCompile(Step):
             renew(gate, gate.preset, paths, digest(self.compiler(gate)), list(folder.glob(".ninja_log")),
                   readers=partial(include_readers, gate.tree), doubtful=doubtful)
             sources.begin()
+        store, why = self._store()
+        tally = ObjectTally(gate.run, store, why)
         with sources.held():
-            self._configure(log, folder)
-            left = budget - (time.monotonic() - started) if budget else None
-            if budget and left < budget / 3:
-                raise Unfinished("cmake took the time of this part, so ninja starts in the next one")
+            self._configure(log, folder, store)
             jobs = min(gate.options.jobs, os.cpu_count() or 1)
             target = self.details.get("target")
             targets = ("--target", target) if target else ()
-            written = log.stat().st_size
-            try:
-                self.call(log, "cmake", "--build", "--preset", gate.preset, *targets, "-j", jobs,
-                          folder=gate.root / "native", budget=left, watch=partial(self._still_wanted, sources))
-            except Unfinished as error:
-                error.cold = self._steps_left(log, written) >= self.COLD
-                raise
+            with store.session(gate.children, gate.temporary) if store else nullcontext({}) as environment:
+                if store and emptied(folder):
+                    self.call(log, *python("scripts/native_gate/object_store_folder.py", folder), environment=environment)
+                left = budget - (time.monotonic() - started) if budget else None
+                if budget and left < budget / 3:
+                    raise Unfinished("what comes before ninja took the time of this part, so ninja starts in the next one")
+                written = log.stat().st_size
+                try:
+                    self.call(log, "cmake", "--build", "--preset", gate.preset, *targets, "-j", jobs, environment=environment,
+                              folder=gate.root / "native", budget=left, watch=partial(self._still_wanted, sources))
+                except Unfinished as error:
+                    error.cold = self._steps_left(log, written) >= self.COLD
+                    raise
+                finally:
+                    tally.add(log, written)
             if not target:
                 self.call(log, *python("native/scripts/check-native-dev-sources.py", "--build", folder, "--database-only"))
+                if store:
+                    self.call(log, *python("native/scripts/check-worktree-paths.py", "--build", folder))
         if target:
             return {}
         gate.trust_build()
-        return {"outputs": gate.built}
+        return {"outputs": gate.built, **tally.data()}
+
+    def _store(self):
+        """The store that this compile uses and what the verdict says about it. One that fails its own check is left out."""
+        store, why = self.gate.object_store
+        try:
+            if store:
+                why = store.prepare(self.gate.children, self.gate.temporary)
+        except StoreUnusable as error:
+            return None, str(error)
+        return store, why
 
     @staticmethod
     def _steps_left(log, start):
@@ -112,7 +137,7 @@ class NativeCompile(Step):
         for record in self._configured().values():
             record.unlink(missing_ok=True)
 
-    def _configure(self, log, folder):
+    def _configure(self, log, folder, store):
         """Configure from nothing unless the last one still stands, and share SDL probe answers between local builds."""
         gate, final = self.gate, self.gate.options.final
         # Working and final runs share the folder. A final run takes no configure that a working run made or changed.
@@ -122,25 +147,33 @@ class NativeCompile(Step):
         def settings(kind):
             read = {path: files[path] for path in files if matches(path, LISTINGS if kind else PRESETS)}
             left = [cache.read_text(encoding="utf-8"), stamp(folder / "build.ninja")] if kind else None
-            return digest([4, gate.ci, self.compiler(gate), gate.domains, read, left])
+            return digest([5, gate.ci, self.compiler(gate), gate.domains, store.options(gate.root) if store else None, read, left])
 
         if cache.exists() and read_json(records[final]) == settings(final):
             return
 
         self._forget_configured()
-        (folder / CAPTURE).unlink(missing_ok=True)
+        for name in (CAPTURE, LAUNCHER_RECORD):
+            (folder / name).unlink(missing_ok=True)
         probes = ProbeAnswers.for_gate(gate)
         forget_configure(folder)
         hook = gate.root / "scripts/native_gate/sdl_probes.cmake"
         options = [f"-DCMAKE_PROJECT_SDL3_INCLUDE={hook}"] if probes else []
+        options += store.options(gate.root) if store else []
+        presets = {path: files[path] for path in files if matches(path, PRESETS)}
+        compilers = CompilerAnswers(probes.toolchain, presets, gate.domains, gate.root) if probes and probes.toolchain else None
+        known = compilers.load(folder) if compilers else []
+        options += known
         self.call(log, "cmake", "--preset", gate.preset, *options,
                   f"-DKHAOZ_NATIVE_DOMAINS={';'.join(gate.domains)}", folder=gate.root / "native",
                   environment=probes.environment() if probes else None)
-        if probes and (folder / CAPTURE).exists():
+        if probes and ((captured := (folder / CAPTURE).exists()) or compilers and not known):
             current = ProbeAnswers.for_gate(gate)
-            if current and current.context == probes.context and not any(
-                    path.startswith("native/" + SDL) for path in gate.tree.moved()):
-                probes.publish(folder)
+            if current and current.context == probes.context:
+                if captured and not any(path.startswith("native/" + SDL) for path in gate.tree.moved()):
+                    probes.publish(folder)
+                if compilers and not known:
+                    compilers.publish(folder)
         for kind in {False, final}:
             write_json(records[kind], settings(kind))
 

@@ -1,10 +1,12 @@
 # Everything that needs write rights for the native object caches lives here. GitHub takes this file from main, so a
 # pull request cannot change what it does. https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run
-# Turning reuse off does not depend on it, since Scope reads the newest library run itself. The workflow_run job
-# only trims the caches and records a difference.
-# A token-dispatched library run cannot wake maintenance. Product CI and Shader stage cache completions wake it
-# without supplying any data for deletion.
+# Turning reuse off does not depend on it, since Scope reads the newest library run itself.
+# A push or the schedule starts a library run and waits for it, because its end wakes nobody. Then maintenance saves its
+# objects, deletes what they replace and records a difference.
 # https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs
+# The ends of Product CI, Shader stage cache and Native sanitizer cache wake maintenance too. They supply no data, only
+# the kind of event that says whether GitHub lets the job write caches.
+# https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#cache-access-for-low-trust-workflow-triggers
 name: Native library
 
 on:
@@ -15,7 +17,7 @@ on:
   schedule:
     - cron: '10 18 * * *'
   workflow_run:
-    workflows: [Product CI, Shader stage cache]
+    workflows: [Product CI, Shader stage cache, Native sanitizer cache]
     types: [completed]
 
 permissions:
@@ -34,6 +36,8 @@ jobs:
     permissions:
       actions: write
       contents: read
+    outputs:
+      run: ${{ steps.library.outputs.run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -69,27 +73,62 @@ jobs:
           fi
           echo "::warning::$message"
           echo "$message" >> "$GITHUB_STEP_SUMMARY"
+      # The library run starts whether or not this works, and maintenance tries again.
+      - name: Delete the Mac object archives that the new one replaces
+        if: github.event_name == 'push' && steps.promote.outputs.toolchain
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: native-objects-v1-build-osx-arm64-${{ steps.promote.outputs.toolchain }}-${{ github.run_id }}
+        run: python3 -B scripts/native_cache_copies.py "$KEY"
       - id: mac-due
         if: github.event_name == 'schedule'
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -B scripts/native-object-cache.py mac-night >> "$GITHUB_OUTPUT"
-      - if: github.event_name == 'push' || steps.mac-due.outputs.build == 'true'
+      - id: library
+        name: Start the library run
+        if: github.event_name == 'push' || steps.mac-due.outputs.build == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           CARRY_NATIVE: ${{ github.event_name == 'push' }}
-        run: >-
-          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/product-ci.yml/dispatches"
-          -f ref=main -f 'inputs[native-library]=true' -f "inputs[carry-native]=$CARRY_NATIVE"
+        run: |
+          run=$(gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/product-ci.yml/dispatches" \
+            -f ref=main -f 'inputs[native-library]=true' -f "inputs[carry-native]=$CARRY_NATIVE" \
+            -F return_run_details=true --jq .workflow_run_id)
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  # A replaced or cancelled run is completed too. An answer that fails only costs its minute.
+  wait:
+    name: Wait for the library run
+    needs: dispatch
+    if: needs.dispatch.outputs.run
+    runs-on: ubuntu-26.04
+    timeout-minutes: 200
+    permissions:
+      actions: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ needs.dispatch.outputs.run }}
+        run: |
+          for _ in {1..180}; do
+            status=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq .status) || status=
+            if [[ "$status" == completed ]]; then exit 0; fi
+            sleep 60
+          done
+          echo "Library run $RUN has not ended after three hours. A later maintenance job saves its objects." >> "$GITHUB_STEP_SUMMARY"
 
   maintain:
     name: 'Deploy: native object caches'
-    if: github.event_name == 'workflow_run'
+    needs: [dispatch, wait]
+    if: ${{ !cancelled() && (github.event_name == 'workflow_run' || github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    # A waiting one may go when a later one comes, since each looks for itself what is due.
+    timeout-minutes: 40
+    # None that waits may go, since a later one is not always allowed to write caches.
     concurrency:
       group: native-library-maintenance
+      queue: max
       cancel-in-progress: false
     permissions:
       contents: read
@@ -97,7 +136,8 @@ jobs:
       issues: write
     steps:
       # An artifact marks each attempt of a library run that is done. The oldest one after the last mark is due, and only
-      # the newest one where nothing holds a mark. An artifact of another branch or of a fork is no mark.
+      # the newest one where nothing holds a mark. An artifact of another branch or of a fork is no mark. A run that a newer
+      # one replaced while it waited has no job, and an older one can still build, so it is neither due nor a mark.
       - id: due
         name: Find the library run that is due
         env:
@@ -109,11 +149,16 @@ jobs:
               .event == "workflow_dispatch" and .head_branch == "main" and
               (.display_title == "Product CI native library" or .display_title == "Product CI native library carry" or
                 .display_title == "Product CI native library clean") and
-              .head_repository.full_name == $repository)] | sort_by(-.id)[:10][] |
-              "\(.id) \(.run_attempt) \(.head_sha) \(.updated_at)"')
-          newest='' oldest='' marked=''
-          while read -r run attempt head ended; do
-            [ -n "$run" ] || break
+              .head_repository.full_name == $repository)] | sort_by(-.id)[] |
+              "\(.id) \(.run_attempt) \(.head_sha) \(.updated_at) \(.conclusion)"')
+          newest='' oldest='' marked='' looked=0
+          while read -r run attempt head ended conclusion; do
+            [ -n "$run" ] && [ "$looked" -lt 10 ] || break
+            if [ "$attempt $conclusion" = '1 cancelled' ]; then
+              jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=1" | jq .total_count)
+              if [ "$jobs" = 0 ]; then continue; fi
+            fi
+            looked=$((looked + 1))
             marks=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=native-library-done-$run-$attempt&per_page=100" |
               jq '[.artifacts[].workflow_run | select(.head_branch == "main" and .head_repository_id == .repository_id)] | length')
             if [ "$marks" != 0 ]; then marked=yes; break; fi
@@ -133,18 +178,54 @@ jobs:
           path: ${{ runner.temp }}/findings
           run-id: ${{ steps.due.outputs.run }}
           github-token: ${{ github.token }}
+      # A refused finding turns the job red at its end, after the other platforms have their copies.
       - id: report
         name: Trim the caches and report a difference
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
+          CACHE_WRITES: >-
+            ${{ github.event_name != 'workflow_run' ||
+                contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event.workflow_run.event) }}
           LIBRARY_RUN_ID: ${{ steps.due.outputs.run }}
           LIBRARY_HEAD_SHA: ${{ steps.due.outputs.head }}
           LIBRARY_ENDED: ${{ steps.due.outputs.ended }}
         run: python3 -B scripts/native-object-report.py "$RUNNER_TEMP/findings"
+      # Each platform follows only where the one before it has one copy, so there is never a second copy of two stores.
+      - uses: ./.github/actions/native-object-store
+        if: steps.report.outputs.linux-x64
+        with:
+          rid: linux-x64
+          key: ${{ steps.report.outputs.linux-x64 }}
+          build: ${{ steps.report.outputs.linux-x64-build }}
+          worlddata: ${{ steps.report.outputs.linux-x64-worlddata }}
+          run-id: ${{ steps.due.outputs.run }}
+          github-token: ${{ github.token }}
+      - uses: ./.github/actions/native-object-store
+        if: steps.report.outputs.linux-arm64
+        with:
+          rid: linux-arm64
+          key: ${{ steps.report.outputs.linux-arm64 }}
+          build: ${{ steps.report.outputs.linux-arm64-build }}
+          worlddata: ${{ steps.report.outputs.linux-arm64-worlddata }}
+          run-id: ${{ steps.due.outputs.run }}
+          github-token: ${{ github.token }}
+      - uses: ./.github/actions/native-object-store
+        if: steps.report.outputs.win-x64
+        with:
+          rid: win-x64
+          key: ${{ steps.report.outputs.win-x64 }}
+          build: ${{ steps.report.outputs.win-x64-build }}
+          worlddata: ${{ steps.report.outputs.win-x64-worlddata }}
+          run-id: ${{ steps.due.outputs.run }}
+          github-token: ${{ github.token }}
       # A finding that was refused stays refused, so its run is done too. Without the mark the next job tries again.
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: ${{ !cancelled() && steps.due.outputs.run && steps.report.outputs.done == 'true' }}
+        if: steps.due.outputs.run && steps.report.outputs.done == 'true'
         with:
           name: native-library-done-${{ steps.due.outputs.run }}-${{ steps.due.outputs.attempt }}
           path: scripts/native_object_policy.py
           retention-days: 90
+      - name: Fail for what the report could not do
+        if: ${{ !cancelled() && steps.report.outcome == 'failure' }}
+        run: exit 1

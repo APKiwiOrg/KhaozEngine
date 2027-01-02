@@ -398,15 +398,7 @@ if(BUILD_TESTING)
                          render.Cpu.GltfMaterialParity render.Cpu.GltfMaterialRepositoryModels
                          render.Cpu.GltfParity render.Cpu.GltfRepositoryModels render.Cpu.GltfRefusalFiles
                          PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    # A build without the models skips, which the required tests refuse on a hosted job.
-    set_tests_properties(render.Cpu.GltfRepositoryModels render.Cpu.GltfGeometryRepositoryModels
-                         render.Cpu.GltfSkinRepositoryModels render.Cpu.GltfMaterialRepositoryModels
-                         PROPERTIES SKIP_RETURN_CODE 77)
-    set_source_files_properties("${PROJECT_SOURCE_DIR}/tests/test_render_gltf_parity.cpp"
-                                "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_skin_parity.cpp"
-                                "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_material_parity.cpp"
-                                "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_refusal_files.cpp"
-        TARGET_DIRECTORY khaoz_native_tests PROPERTIES COMPILE_DEFINITIONS "KHAOZ_REPOSITORY_ROOT=\"${PROJECT_SOURCE_DIR}/..\"")
+    file(WRITE "${PROJECT_BINARY_DIR}/fixtures/gltf/repository-root.txt" "${PROJECT_SOURCE_DIR}/..\n")
 
     function(khaoz_add_render_driver_tests)
         set(portable)

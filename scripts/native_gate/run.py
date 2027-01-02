@@ -18,6 +18,8 @@ from .timings import class_file, remember
 from .tree import GateError
 
 LISTED = 12
+# Seconds from which a step says what it shared the machine with.
+LONG = 60
 # A build that is not done after so many goes on in a heavy place, however little it seems to have left.
 MOST_SLICES = 4
 CUT_SHORT = "its part ended before it was done"
@@ -110,8 +112,13 @@ class Summary:
         if "tests" in data:
             skipped = f", {data['skipped']} skipped" if data.get("skipped") else ""
             detail += f", {data['tests']} tests{skipped}"
+        if data.get("objects"):
+            detail += f", {data['objects']}"
         if data.get("known failures"):
             detail += f", {data['known failures']} known failures"
+        if row["seconds"] >= LONG and (machine := row.get("machine")):
+            load, parts = (" to ".join(f"{moment[name]}" for moment in machine) for name in ("load", "parts"))
+            detail += f", load {load}, {parts} parts at once"
         if row.get("reason"):
             detail += f", {row['reason']}"
         if row["state"] == "failed":

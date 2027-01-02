@@ -1413,9 +1413,10 @@ its existing route.
   while it waits. At a crease even a hold can move the feet sideways. A hold leaves the body at rest when the feet
   move at most one micrometre in any direction, the resolution of the controller's sweep. A driven step must gain more
   than a hundredth of its length in the plane or change the height by more than that resolution.
-- If neither taking the step nor standing still helps, the mover says `Unreachable` at once. While the feet and map stay
-  the same it tries the live step again after `ReplanCooldownSeconds`. The follower still tracks the goal. The body
-  resumes without a new order once the obstacle is gone.
+- If neither taking the step nor standing still helps, the mover says `Unreachable` at once. To spread retries by
+  bodies stopped together, the feet determine a first wait of one to two replan cooldowns, then the mover tries
+  again every `ReplanCooldownSeconds`. The follower still tracks the goal. The body resumes without a new order
+  once the obstacle is gone.
 - On both maps the return has six seconds without a new best horizontal distance to the stand. This replaces the
   [time of a stuck walk](#a-profile-over-loaded-blocks) during the return. New plans give no time back. The clock
   pauses during suspension, a root, a wait for a plan or the map, and while the answer is `Unreachable`. A cycle

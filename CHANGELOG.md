@@ -559,8 +559,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - When the nearest stand changes, the body keeps a step that still leads towards it or turns without a new plan.
     It can get a new route once it may stand.
   - A ledge that is narrower than the body still answers `Unreachable`. A blocked way back, as on a crate that the
-    map does not know, answers the same and retries after the replan cooldown. A body that only rises and falls
-    has six seconds to make ground.
+    map does not know, answers the same. The first retry waits one to two replan cooldowns according to the body's
+    position. The next retries wait one cooldown each. A body that only rises and falls has six seconds to make ground.
 - A body that runs for an edge goes on with its run when its goal moves and the new route leads over the same edge
   first. A goal that moved on every tick called it back from each run, so it never left the ledge.
 - Before a body leaves the ground over an edge, or goes onto a slope that it only comes down, `MoveToRange` checks that its

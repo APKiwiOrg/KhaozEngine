@@ -2,6 +2,7 @@ using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Navigation;
+using KhaozEngine.Primitives;
 using static KhaozEngine.Movement.RangeApproachCore;
 
 namespace KhaozEngine.Movement;
@@ -42,6 +43,14 @@ public sealed partial class MoveToRange
         }
         retry = refusal;
         return false;
+    }
+
+    // A mover has no body id. The same feet must choose the same first retry on every machine.
+    private float FirstWait(Vector3 feet)
+    {
+        static uint Bits(float value) => value == 0f ? 0u : BitConverter.SingleToUInt32Bits(value);
+        uint place = StableHash.Mix(Bits(feet.X), Bits(feet.Y), Bits(feet.Z));
+        return _retrySeconds * (1f + StableHash.ToUnitFloat(place));
     }
 
     private bool AllowsReturn(GroundMap map, Vector3 feet, Vector2 command, in MoveState predicted,
@@ -95,8 +104,12 @@ public sealed partial class MoveToRange
         if (allowed)
         {
             Vector3 to = Feet(predicted, tuning);
-            bool gains = Gains(feet, to, aim, bound * command.Length());
-            if (gains || (!expired && MathF.Abs(to.Y - feet.Y) > SettleResolution))
+            float step = bound * command.Length();
+            bool gains = Gains(feet, to, aim, step) && (retry is not { } rest || Gains(rest.Feet, to, aim, step));
+            // A shake can put the body just above its support. Landing back there is no lift.
+            float height = prior?.Refused is { } stopped
+                ? to.Y - MathF.Max(stopped.Feet.Y, feet.Y) : MathF.Abs(to.Y - feet.Y);
+            if (gains || (!expired && height > SettleResolution))
             {
                 _wayBack = state with { Advanced = gains };
                 command = StopAtRange(body, tuning, target, range, run, dt, context, command, predicted, _admits);
@@ -116,7 +129,8 @@ public sealed partial class MoveToRange
         if (!refused && !expired &&
             Vector3.Distance(context.Step(body, Vector2.Zero, false, dt, tuning).Position, body.Position) > SettleResolution)
             return Counted(body, Hold(RangeMoveStatus.Following));
-        _wayBack = state with { Refused = new(retry?.Feet ?? feet, stand, _follower.ActivePath, _retrySeconds) };
+        float wait = refused ? _retrySeconds : FirstWait(feet);
+        _wayBack = state with { Refused = new(retry?.Feet ?? feet, stand, _follower.ActivePath, wait) };
         return Hold(RangeMoveStatus.Unreachable);
     }
 }

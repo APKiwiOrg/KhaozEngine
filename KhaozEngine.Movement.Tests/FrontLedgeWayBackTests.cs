@@ -16,13 +16,17 @@ public sealed class FrontLedgeWayBackTests
 
     // Every rise is a step that the body can take: from the ground to the front ledge, and from there to the carrying one.
     [Theory]
+    [Trait("Issue", "2595")]
     [InlineData(0.11f, -0.15f, 0.25f, 0.3f)]
     [InlineData(0.11f, -0.15f, 0.36f, 0.37f)]
     [InlineData(-0.05f, 0.01f, 0.25f, 0.3f)]
-    public void ABodyBesideALowerLedgeComesBackToIt(float x, float z, float lower, float drop)
+    [InlineData(0.03f, -0.07f, 0.25f, 0.3f, 1f, 0.3f)]
+    public void ABodyBesideALowerLedgeComesBackToIt(float x, float z, float lower, float drop,
+        float cell = 0.25f, float offset = 0f)
     {
         float high = drop + lower;
-        using var scene = new ContactDropFixture(drop, Tuning, new(-2f, -2f, 2f, 2f, 0.25f, 10, 14, Tuning.MaxSlopeRadians, 4096, 16384),
+        using var scene = new ContactDropFixture(drop, Tuning, new(-2f - offset, -2f - offset, 2f - offset, 2f - offset,
+            cell, 10, 14, Tuning.MaxSlopeRadians, 4096, 16384),
             install: (world, builder) =>
             {
                 ContactNavigationFixture.Box(world, builder, "carrying", new(-8, 0, -8), new(0, high, 0));
@@ -38,7 +42,8 @@ public sealed class FrontLedgeWayBackTests
             var walk = new PiecesWalk(new MoveToRange(map, null, new() { Stall = new(15, 0.01f) }), body, Tuning,
                 ReachTarget.Point(new Vector3(-1.5f, drop, 0.75f) + Up), 0.65f, run: false, scene.Context);
             Vector3 start = walk.Feet;
-            RangeMoveStatus status = walk.Go(200)[^1].Status;
+            RangeMoveStatus status = RangeMoveStatus.Following;
+            for (int tick = 0; tick < 200 && status == RangeMoveStatus.Following; tick++) status = walk.Tick().Status;
             Assert.True(status == RangeMoveStatus.InRange, FormattableString.Invariant($"From {start} it ends {status} at {walk.Feet}. The way back from the start leads to {map.Map.WayBack(start)}."));
         }
     }

@@ -3,13 +3,14 @@ using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
+using KhaozEngine.Physics;
 using KhaozEngine.Tests.Movement.Fixtures;
 using Xunit;
 
 namespace KhaozEngine.Tests.Movement;
 
 /// <summary>A walk that comes no nearer to anything ends within its time, without <see cref="RouteApproachOptions.Stall"/>.</summary>
-public sealed class StuckWalkTests
+public sealed class StuckWalkTests(StuckWalkTests.Walls walls) : IClassFixture<StuckWalkTests.Walls>
 {
     // The first tick gives the distance to beat. The time runs out once before the new plan and once after it.
     private static readonly int GivesUp = 1 + 2 * (int)Math.Round(WaypointProgress.PatienceSeconds / PiecesWalk.Dt);
@@ -162,22 +163,60 @@ public sealed class StuckWalkTests
         else Assert.Equal(RangeMoveStatus.InRange, walk.Go(GivesUp)[^1].Status);
     }
 
+    // The two sets of positions cover each first retry tick at the two floor heights.
+    public static TheoryData<int, int, int, int> ShakenPlaces()
+    {
+        int[] low = [34, 11, 2, 14, 7, 1, 17, 6, 9, 18, 13, 10, 0, 45, 19];
+        int[] high = [40, 3, 2, 1, 4, 29, 42, 28, 20, 6, 22, 17, 5, 0, 12];
+        var rows = new TheoryData<int, int, int, int>();
+        foreach (int cycle in new[] { 2, 3, 5 })
+            for (int i = 0; i < low.Length; i++) rows.Add(cycle, i, low[i], high[i]);
+        return rows;
+    }
+
     [Theory]
     [Trait("Issue", "2595")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void SmallPushesAlongAWallDoNotRestoreARefusedWayBack(bool overPieces)
+    [MemberData(nameof(ShakenPlaces))]
+    public void SmallPushesAlongAWallDoNotRestoreARefusedWayBack(int cycle, int slot, int low, int high)
     {
-        using var scene = new Scene(Reason.WallBeforeTheStand);
-        PiecesWalk walk = scene.Begin(overPieces, new(), run: false);
-        Assert.Contains(walk.Go(GivesUp), tick => tick.Status == RangeMoveStatus.Unreachable);
-        MoveState held = walk.Body;
-        for (int tick = 0; tick < 2 * GivesUp; tick++)
+        Scene scene = walls.Low, raised = walls.High;
+        int cooldown = (int)Math.Ceiling(PathFollowConfig.Default.ReplanCooldownSeconds / PiecesWalk.Dt);
+        var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true));
+        try
         {
-            walk.Body = held with { Position = held.Position + new Vector3(0f, 0.0002f, 0.0005f) * (tick % 2) };
-            Assert.Equal(RangeMoveStatus.Unreachable, walk.Tick().Status);
+            foreach (bool overPieces in new[] { false, true })
+            foreach (bool higher in new[] { false, true })
+            foreach (float speed in new[] { 2f, 0.3f, 0.05f })
+            {
+                PiecesWalk walk = (higher ? raised : scene).Begin(overPieces, new(), run: false);
+                int first = cooldown + 1 + slot;
+                float z = (higher ? high : low) / 65536f;
+                var feet = new Vector3(0.101f, higher ? 4f + Walls.Lift : 4f, z);
+                MoveState held = walk.Body = walk.Body with { Position = feet + Up, SpeedScale = speed / Tuning.WalkSpeed };
+                Assert.Equal(RangeMoveStatus.Unreachable, walk.Steer().Status);
+                walk = scene.AtTheWall(walk);
+                int attempts = 0, last = 0;
+                for (int tick = 1; tick <= 4 * cooldown; tick++)
+                {
+                    bool opposite = (tick - first) % cycle == 0;
+                    Vector3 offset = opposite ? new(0f, higher ? -Walls.Lift : Walls.Lift, 0.0005f) : default;
+                    walk.Body = held with { Position = held.Position + offset };
+                    SupportQueryDiagnostics.Reset();
+                    RangeMoveStatus status = walk.Steer().Status;
+                    Assert.True(status == RangeMoveStatus.Unreachable,
+                        $"At {speed} m/s from {feet} with a push every {cycle} ticks the answer on tick {tick} was {status}.");
+                    if (SupportQueryDiagnostics.Snapshot().GroundSubsteps == 0) continue;
+                    if (last == 0) Assert.Equal(first, tick);
+                    else Assert.InRange(tick - last, cooldown, cooldown + 1);
+                    attempts++;
+                    last = tick;
+                }
+                Assert.InRange(attempts, 2, 4);
+                walk.Body = held with { SpeedScale = 1f };
+                Assert.Contains(scene.WithoutTheUnknown(walk).Go(cooldown + 1), step => step.Direction != Vector2.Zero);
+            }
         }
-        Assert.Equal(RangeMoveStatus.InRange, scene.WithoutTheUnknown(walk).Go(GivesUp)[^1].Status);
+        finally { SupportQueryDiagnostics.Exchange(prior); }
     }
 
     [Fact]
@@ -223,15 +262,26 @@ public sealed class StuckWalkTests
 
     [Theory]
     [Trait("Issue", "2595")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ABodyGoesBackWithoutANewOrderWhenWhatStoodInItsWayIsGone(bool overPieces)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void ABodyGoesBackWithoutANewOrderWhenWhatStoodInItsWayIsGone(bool overPieces, bool firstWait)
     {
         using var scene = new Scene(Reason.WallBeforeTheStand);
         PiecesWalk walk = scene.Begin(overPieces, new(), run: false);
         int tick = 0;
         while (walk.Tick().Status != RangeMoveStatus.Unreachable) Assert.InRange(++tick, 1, 2 * GivesUp);
-        Assert.Equal(RangeMoveStatus.Unreachable, walk.Steer().Status);
+        int cooldown = (int)Math.Ceiling(PathFollowConfig.Default.ReplanCooldownSeconds / PiecesWalk.Dt);
+        if (!firstWait)
+        {
+            MoveState held = walk.Body;
+            for (int t = 0; t < 2 * GivesUp; t++)
+            {
+                walk.Body = held with { Position = held.Position + new Vector3(0f, Walls.Lift, 0.0005f) * (t % 2) };
+                Assert.Equal(RangeMoveStatus.Unreachable, walk.Tick().Status);
+            }
+        }
 
         PiecesWalk control = scene.WithoutTheUnknown(scene.Begin(overPieces, new(), run: false));
         control.Body = walk.Body;
@@ -239,9 +289,10 @@ public sealed class StuckWalkTests
         Assert.Equal(RangeMoveStatus.InRange, unimpeded[^1].Status);
 
         PiecesWalk free = scene.WithoutTheUnknown(walk);
-        int cooldown = (int)Math.Ceiling(PathFollowConfig.Default.ReplanCooldownSeconds / PiecesWalk.Dt);
-        Assert.Equal(RangeMoveStatus.Unreachable, free.Tick().Status);
-        Assert.Equal(RangeMoveStatus.InRange, free.Go(cooldown + unimpeded.Count)[^1].Status);
+        int allowance = firstWait ? 2 * cooldown : cooldown;
+        var after = free.Go(allowance + unimpeded.Count);
+        if (firstWait) Assert.Equal(RangeMoveStatus.Unreachable, after[0].Status);
+        Assert.Equal(RangeMoveStatus.InRange, after[^1].Status);
     }
 
     [Fact]
@@ -250,6 +301,44 @@ public sealed class StuckWalkTests
         using var scene = new Scene(Reason.LowCrate);
         foreach (bool overPieces in new[] { false, true })
             Assert.True(scene.Walk(overPieces, goalMoves: false, new(), RangeMoveStatus.InRange).Ended > 0);
+    }
+
+    [Fact]
+    [Trait("Issue", "2595")]
+    public void BodiesThatMeetOneWallTogetherSpreadTheirRetries()
+    {
+        using var scene = new Scene(Reason.WallBeforeTheStand);
+        PiecesWalk probe = scene.Begin(false, new(), run: false);
+        int tick = 0;
+        while (probe.Tick().Status != RangeMoveStatus.Unreachable) Assert.InRange(++tick, 1, GivesUp);
+        const int count = 100;
+        int period = 1 + (int)Math.Ceiling(PathFollowConfig.Default.ReplanCooldownSeconds / PiecesWalk.Dt);
+        int[] retries = new int[3 * period];
+        int busiest = 0;
+        var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true));
+        try
+        {
+            for (int i = 0; i < count; i++)
+            {
+                PiecesWalk walk = scene.Begin(false, new(), run: false);
+                walk.Body = probe.Body with { Position = probe.Body.Position + Vector3.UnitZ * ((i - count / 2) / 8192f) };
+                Assert.Equal(RangeMoveStatus.Unreachable, walk.Steer().Status);
+                int last = 0, attempts = 0;
+                for (int t = 1; t <= retries.Length; t++)
+                {
+                    SupportQueryDiagnostics.Reset();
+                    Assert.Equal(RangeMoveStatus.Unreachable, walk.Steer().Status);
+                    if (SupportQueryDiagnostics.Snapshot().GroundSubsteps == 0) continue;
+                    busiest = Math.Max(busiest, ++retries[t - 1]);
+                    attempts++;
+                    Assert.InRange(t - last, period - 1, last == 0 ? 2 * period : period);
+                    last = t;
+                }
+                Assert.InRange(attempts, 2, 3);
+            }
+        }
+        finally { SupportQueryDiagnostics.Exchange(prior); }
+        Assert.InRange(busiest, 1, count - 1);
     }
 
     [Theory]
@@ -311,14 +400,28 @@ public sealed class StuckWalkTests
         return before is null && status != RangeMoveStatus.Unreachable || walk.Mover.ActivePathForTests is { } after && !ReferenceEquals(before, after) ? 1 : 0;
     }
 
-    private readonly record struct Walked(int Ended, int Stands, int Plans, Vector3 At)
+    internal readonly record struct Walked(int Ended, int Stands, int Plans, Vector3 At)
     {
         public override string ToString()
             => FormattableString.Invariant($"ends on tick {Ended}, stands since {Stands}, {Plans} plans, at {At}");
     }
 
+    public sealed class Walls : IDisposable
+    {
+        internal const float Lift = 0.0002f;
+        private Scene? _low, _high;
+        internal Scene Low => _low ??= new(Reason.WallBeforeTheStand);
+        internal Scene High => _high ??= new(Reason.WallBeforeTheStand, Lift);
+
+        public void Dispose()
+        {
+            _high?.Dispose();
+            _low?.Dispose();
+        }
+    }
+
     /// <summary>A map, and live shapes that it does not know: crates, boards, walls and a pit.</summary>
-    private sealed class Scene : IDisposable
+    internal sealed class Scene : IDisposable
     {
         private readonly OrdinaryContactScene _known, _live;
         private readonly GroundMoveContext _knownContext, _context;
@@ -328,10 +431,10 @@ public sealed class StuckWalkTests
         private readonly MoveState _body;
         private readonly Vector3 _goal;
 
-        internal Scene(Reason reason)
+        internal Scene(Reason reason, float lift = 0f)
         {
             (Vector3, Vector3)[] front = [(new(-8, 0, 0), new(0, 0.3f, 8)), (new(-8, 0, -8), new(0, 0.6f, 0))];
-            (Vector3, Vector3)[] ledge = [(new(-8, 0, -8), new(0, 4, 8))];
+            (Vector3, Vector3)[] ledge = [(new(-8, 0, -8), new(0, 4 + lift, 8))];
             Vector3 acrossTheFront = new(-1.5f, 0.3f, 0.75f), onTheLedge = new(-1.5f, 4, 0), onTheFloor = new(1.5f, 0, 0.875f);
             (Vector3 feet, _goal, (Vector3, Vector3)[] known, (Vector3, Vector3)? unknown) = reason switch
             {
@@ -346,7 +449,7 @@ public sealed class StuckWalkTests
                 Reason.FloorBelowAFrontLedgeNearer => (new(0.14f, 0.6f, 0.21f), acrossTheFront, front, null),
                 Reason.BoardOverAFrontLedge => (new(0.15f, 0.95f, 0.25f), acrossTheFront, front, (new(-1, 0.6f, -1), new(1, 0.95f, 1))),
                 Reason.WedgedOnAFrontLedge => (new(0.03f, 0.55f, 0.01f), acrossTheFront, [(new(-8, 0, 0), new(0, 0.3f, 8)), (new(-8, 0, -8), new(0, 0.55f, 0))], null),
-                Reason.WallBeforeTheStand => (new(0.15f, 4, 0f), onTheLedge, ledge, (new(-0.4f, 4, -3), new(-0.2f, 7, 3))),
+                Reason.WallBeforeTheStand => (new(0.15f, 4 + lift, 0f), onTheLedge, ledge, (new(-0.4f, 4, -3), new(-0.2f, 7, 3))),
                 Reason.WallOnTheFloor => (new Vector3(-1, 0, 0), new Vector3(1.5f, 0, 0), Array.Empty<(Vector3, Vector3)>(),
                     ((Vector3, Vector3)?)(new(0, 0, -3), new(0.2f, 3, 3))),
                 Reason.WallMetAtASlant => (new(-1, 0, 0.1f), new(1.5f, 0, 0.1f), [], (new(0, 0, -3), new(0.2f, 3, 3))),
@@ -369,6 +472,9 @@ public sealed class StuckWalkTests
 
         internal PiecesWalk Begin(bool overPieces, RouteApproachOptions options, bool run, PathFollowConfig? follow = null)
             => new(new MoveToRange(overPieces ? _pieces.Navigation : _whole, follow, options), _body, Tuning, ReachTarget.Point(_goal + Up), 0.25f, run, _context);
+
+        internal PiecesWalk AtTheWall(PiecesWalk walk)
+            => new(walk.Mover, walk.Body, Tuning, walk.Target, 0.25f, run: false, _context);
 
         internal PiecesWalk WithoutTheUnknown(PiecesWalk walk)
             => new(walk.Mover, walk.Body, Tuning, walk.Target, 0.25f, run: false, _knownContext);

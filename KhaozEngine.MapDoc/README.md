@@ -304,9 +304,10 @@ missing, and no other window does. Neither the index nor the list of a building 
 its patch is read for another record. The format does not say where stairs run that name no owner, so a map does not
 find such a link between its portals. Stairs whose only owner is a ring come like the ring itself when their patch is
 read for another reason. The list of a placed building always finds them. A chain's `SourcePatch` and an opening's
-`Patch` are read for their heights alone. So a window does not grow along a row of connected ground, or of rooms, walls
-and stairs that follow each other. Only parents lead on, one patch for each level of spaces inside each other, up to
-`MaxRecordDepth`.
+`Patch` are read for their heights alone. Reading those heights does not extend the window along connected ground,
+rooms, walls or stairs. Reading an unread record anchor still checks `MaxRecordDepth`. When a record reference
+brings a patch into the window, its records start at depth zero. Parents outside the window continue at the incoming
+depth, one patch for each level of spaces inside each other.
 
 The payload of a patch that was read for a record is whole. Whoever serves the patch decides what counts toward
 `MaxWindowRecords`: the source of the placed buildings counts all stored records of a patch when it is first read, and

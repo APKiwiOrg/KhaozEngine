@@ -102,6 +102,11 @@ public sealed partial class MapSceneAcquisitionTraceTests
             Assert.All(Beside(trace, "shore", MapScenesThroughLine.Row(houses).Document,
                 [.. new[] { ("First", 0), ("Middle", houses / 2), ("Last", houses - 1) }.Select(w => (FormattableString.Invariant($"Houses{houses}{w.Item1}"), MapScenesThroughLine.House(w.Item2, 0, pages: 96)))]),
                 status => Assert.Equal(MapSceneStatus.CompleteForScope, status));
+        Assert.All(Beside(trace, "shore", MapScenesThroughLine.Row(10, posed: false).Document,
+            [("StillHousesFirst", MapScenesThroughLine.House(0, 0, new MapQueryLimits().MaxPageReads)),
+             ("StillHousesMiddle", MapScenesThroughLine.House(5, 0, new MapQueryLimits().MaxPageReads)),
+             ("StillHousesLast", MapScenesThroughLine.House(9, 0, new MapQueryLimits().MaxPageReads))]),
+            status => Assert.Equal(MapSceneStatus.CompleteForScope, status));
         foreach (int side in new[] { 8, 12 })
             Assert.Equal(side == 8 ? MapSceneStatus.CompleteForScope : MapSceneStatus.CapacityExceeded,
                 Beside(trace, "shore", FormattableString.Invariant($"Block{side}"), MapScenesThroughLine.Block(side).Document, MapScenesThroughLine.House(side / 2, side / 2, pages: 128)));

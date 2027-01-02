@@ -149,7 +149,7 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
         }
         if ((fresh || facts.IsAside(reference.Anchor)) && facts.OwnedPatch(reference.Anchor) is { } patch)
         {
-            if (reader.Meets(patch)) Whole(reference.Anchor, need.Depth);
+            if (reader.Meets(patch)) Whole(reference.Anchor, 0);
             else if (fresh) Beside(reference.Anchor, need.Depth);
         }
         if (facts.HasRecord(reference) || Withheld(reference.Anchor)) return;

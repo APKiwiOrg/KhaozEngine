@@ -217,7 +217,7 @@ TEST_CASE("a scene has read what its window asks for by the slots of moved groun
 
 TEST_CASE("a window costs the same however many rooms follow in the row" *
           doctest::test_suite("map_scene_acquisition_seeds")) {
-    compare_stored_scenes("fixtures/map/scene-windows-rows.tsv", 20);
+    compare_stored_scenes("fixtures/map/scene-windows-rows.tsv", 23);
 }
 
 TEST_CASE("a row of moved houses costs the same however far it goes on" *

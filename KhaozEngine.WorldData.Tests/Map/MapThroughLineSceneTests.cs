@@ -76,6 +76,19 @@ public sealed class MapThroughLineSceneTests
         }
     }
 
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(5, 4)]
+    [InlineData(9, 8)]
+    public void ARowOfStillHouses_HoldsSharedWallsOverTheWindow(int house, int neighbour)
+    {
+        var (document, assets) = MapScenesThroughLine.Row(10, posed: false);
+        using var stored = MapDocumentSource.FromDocument(document);
+        var scene = MapScenesWindow.Require($"house-{house}",
+            MapScenesWindow.Open(stored, assets).Acquire(MapScenesThroughLine.House(house, 0, Usual)));
+        Assert.Contains(scene.SurfaceView.Witness.Records, record => record.Id == $"house-{neighbour}-0-to-house-{house}-0");
+    }
+
     /// <summary>The exception from the quarter that stays free. Houses that share walls on all four sides lead a window on in both directions, and a large block is refused by name.</summary>
     [Theory]
     [InlineData(8, 122, true)]

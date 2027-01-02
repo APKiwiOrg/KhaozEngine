@@ -188,7 +188,7 @@ void window_expansion::next_record() {
     }
     if (read->patch && (fresh || read->aside)) {
         if (reader_.meets(*read->patch))
-            whole(reference.anchor, depth);
+            whole(reference.anchor, 0);
         else if (fresh)
             beside(reference.anchor, depth);
     }

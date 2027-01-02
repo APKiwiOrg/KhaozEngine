@@ -53,24 +53,25 @@ internal static class MapScenesThroughLine
     }
 
     /// <summary>A row of houses eight metres apart. Each house has a wall on the lines of the house before it and one on the lines of the next.</summary>
-    internal static (MapDocument Document, MapAssetClosure Assets) Row(int houses) => Houses(houses, 1);
+    internal static (MapDocument Document, MapAssetClosure Assets) Row(int houses, bool posed = true) => Houses(houses, 1, posed);
 
     /// <summary>A block with so many houses on each side, eight metres apart. Each house shares walls with the houses on all four sides.</summary>
     internal static (MapDocument Document, MapAssetClosure Assets) Block(int side) => Houses(side, side);
 
-    static (MapDocument Document, MapAssetClosure Assets) Houses(int east, int south)
+    static (MapDocument Document, MapAssetClosure Assets) Houses(int east, int south, bool posed = true)
     {
         var (document, assets, _) = MapScenesBuilder.Build("shore");
         (int X, int Z)[] places = [.. from z in Enumerable.Range(0, south) from x in Enumerable.Range(0, east) select (x, z)];
-        // Each floor is stored in a slot of its own, and its pose brings it into the block.
-        var floors = places.ToDictionary(p => p, p => Ground(document.Surfaces, $"house-{p.X}-{p.Z}", 128 * (p.X + east * p.Z + 20), 2));
+        var floors = places.ToDictionary(p => p, p => Ground(document.Surfaces, $"house-{p.X}-{p.Z}",
+            posed ? 128 * (p.X + east * p.Z + 20) : West + 8 * p.X, 2));
         foreach (var ((x, z), floor) in floors)
         {
-            Lines(floor, 64 * floor.Key.SlotX);
+            Lines(floor, 64 * floor.Key.SlotX + floor.CellMinX);
             foreach (var next in new[] { (x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1) })
                 if (floors.TryGetValue(next, out MapSurfacePatch? other)) floor.Records.Add(Wall($"{floor.Key.SurfaceId}-to-{other.Key.SurfaceId}", floor, other));
         }
-        document.NativeResourceTransforms = [.. floors.Select(f => Shifted(f.Value, West + 8 * f.Key.X - 64 * f.Value.Key.SlotX, -8 * f.Key.Z))];
+        if (posed)
+            document.NativeResourceTransforms = [.. floors.Select(f => Shifted(f.Value, West + 8 * f.Key.X - 64 * f.Value.Key.SlotX, -8 * f.Key.Z))];
         MapScenesBuilder.Seal(document);
         return (document, assets);
     }

@@ -1401,8 +1401,8 @@ anew on the first step that is refused.
   either, so a body whose straight way ends in such a drop has no way back. Along each axis the stand is at most two
   radii and one and a half columns away. At an inner corner it is on the nearer side, and at an outer corner diagonally
   inside.
-- A body whose feet are more than a step above all ground that the columns show near it stands on something that the
-  map does not know, as on a crate. It has no way back, also beside an edge.
+- On something that the map does not know, as on a crate, a body can be taken for one near an edge. It then goes towards
+  the nearest stand as far as it gets, never down by more than a step at once, and hears `Unreachable` there.
 - A way back is none when its step is refused or brings the body no nearer, and no other route is left to try. The
   mover then says `Unreachable` on that tick, on a whole map and over pieces. It asks again on every tick, so a body
   goes back without a new order once what stood in its way is gone.

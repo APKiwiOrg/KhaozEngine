@@ -169,7 +169,8 @@ rows::rows(const fp::FpScope& active, folder_budget& account, const map_root& so
 
 std::string_view rows::keep(std::string text) {
     charge(budget, text.capacity() + 1);
-    return texts_.emplace_back(std::move(text));
+    texts_.push_back(std::move(text));
+    return texts_.back();
 }
 
 std::string typed_member(const fp::FpScope& scope, const map_root& root, std::string_view name) {

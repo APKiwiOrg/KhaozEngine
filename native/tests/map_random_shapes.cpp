@@ -106,10 +106,14 @@ void append_floor(std::string& shape, const scene_generation& scene, std::string
 void child_dependencies(shape_index& shapes, const scene_generation& scene) {
     for (const auto& entry : scene.contents().owners) {
         const auto& rows = entry.second;
-        if (!rows.instance && !rows.placement)
+        std::string key_of_shape;
+        if (rows.instance)
+            key_of_shape = name("instance", rows.instance->id);
+        else if (rows.placement)
+            key_of_shape = name("placement", rows.placement->id);
+        else
             continue;
-        auto& shape =
-            shapes[rows.instance ? name("instance", rows.instance->id) : name("placement", rows.placement->id)];
+        auto& shape = shapes[key_of_shape];
         std::set<std::string_view, ordinal_less> possible_floors, chains;
         for (const auto key : rows.resources) {
             if (key.kind != "Record")
@@ -182,8 +186,8 @@ shape_index authored_shapes(const row& document, const scene_generation& scene) 
     return result;
 }
 
-reach_changes compare_reach(const shape_index& before_shapes, const shape_index& after_shapes,
-                            const incoming_index& before, const incoming_index& after, bool reach_changed) {
+reach_changes compare_reach(const shape_index& before_shapes, const incoming_index& before,
+                            const shape_index& after_shapes, const incoming_index& after, bool reach_changed) {
     reach_changes result;
     bool received_change = false;
     for (const auto& [key, digest] : before) {

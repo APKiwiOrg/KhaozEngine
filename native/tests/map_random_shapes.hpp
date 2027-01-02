@@ -27,8 +27,8 @@ struct reach_changes {
     bool extra_reach = false;
 };
 
-[[nodiscard]] reach_changes compare_reach(const shape_index& before_shapes, const shape_index& after_shapes,
-                                          const incoming_index& before, const incoming_index& after,
+[[nodiscard]] reach_changes compare_reach(const shape_index& before_shapes, const incoming_index& before,
+                                          const shape_index& after_shapes, const incoming_index& after,
                                           bool reach_changed);
 
 } // namespace map_random

@@ -101,9 +101,10 @@ void compare_map(folder_library& library, row_coverage& seen) {
             for (const auto square : squares) {
                 CAPTURE(square.x);
                 CAPTURE(square.z);
-                const auto rows = kept->at(square);
-                REQUIRE(rows.has_value());
-                seen.compare(*rows, page ? &*page : nullptr, square);
+                if (const auto rows = kept->at(square))
+                    seen.compare(*rows, page ? &*page : nullptr, square);
+                else
+                    FAIL("a kept square has no rows");
                 const auto opposite_x = square.x + (square.x % 2 == 0 ? 1 : -1);
                 CHECK_FALSE(kept->at({opposite_x, square.z}).has_value());
             }

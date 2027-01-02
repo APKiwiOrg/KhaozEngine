@@ -388,7 +388,7 @@ compare_windows(const map_random::old_map& old, const map_random::pages& pages,
             if (edit.plant_edit && !edit.moves_plant_owner &&
                 (previous[index].incoming != current.incoming || previous[index].reach != current.reach))
                 report.remember({position, "a plant-only edit changed incoming or reach digests"});
-            const auto changes = map_random::compare_reach(before_shapes, after_shapes, previous[index].incoming,
+            const auto changes = map_random::compare_reach(before_shapes, previous[index].incoming, after_shapes,
                                                            current.incoming, previous[index].reach != current.reach);
             report.stale_things += changes.stale_thing;
             for (const auto& [kind, count] : changes.extra_things) {

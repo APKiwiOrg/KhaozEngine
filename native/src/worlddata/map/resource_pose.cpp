@@ -58,12 +58,11 @@ lattice_result<posed_point> place_point(const fp::FpScope& scope, const std::opt
     if (!pose)
         return point;
     auto placed = compose_pose(scope, *pose, {point.x, point.y, point.z, 0, 1});
+    if (const auto* stands = std::get_if<effective_transform>(&placed))
+        return posed_point{stands->x, stands->y, stands->z};
     if (auto* error = std::get_if<refusal>(&placed))
         return std::move(*error);
-    if (const auto* status = std::get_if<exact_status>(&placed))
-        return *status;
-    const auto& stands = std::get<effective_transform>(placed);
-    return posed_point{stands.x, stands.y, stands.z};
+    return *std::get_if<exact_status>(&placed);
 }
 
 lattice_result<exact_value> freeze_coordinate(const fp::FpScope&, double value) noexcept {

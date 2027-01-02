@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Text;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
@@ -269,6 +270,40 @@ internal static class ThemeWindowCases
         public void Dispose() { }
     }
 
+    /// <summary>The window gets another size while the device takes no picture, while the theme has a mistake, and before its theme gets its first picture.</summary>
+    private static void Together(StringBuilder output) => With(window =>
+    {
+        WindowTheme theme = window.Open();
+        void Frame(string name, double time, int width)
+        {
+            theme.BeginFrame(width, width * 9 / 16, time);
+            window.Show(output, name, theme);
+            Wait(theme);
+        }
+        Frame("first", 0, 1920);
+        window.Rig.RefuseTextureUpload = true;
+        Frame("larger", 10, 2560);
+        Frame("no picture is taken", 20, 2560);
+        window.Rig.RefuseTextureUpload = false;
+        foreach (double time in (double[])[30, 40, 50]) Frame("pictures could be taken", time, 2560);
+        window.Files.Theme.WriteFile("theme.json", "{"u8);
+        foreach (double time in (double[])[1100, 1101, 1102]) Frame("larger and a mistake", time, 3200);
+        foreach (double time in (double[])[2200, 2201]) Frame("the same mistake", time, 3200);
+        foreach (double time in (double[])[2300, 2301, 3400, 3401]) Frame("another size and the same mistake", time, 3840);
+        theme.Dispose();
+
+        window.Files.Theme.WriteSmall(ThemeFixture.Main, _ => { });
+        window.Files.Theme.WriteRenderableFont();
+        window.Files.Theme.WriteFile("stamp.png", File.ReadAllBytes(Path.Combine(window.Files.Theme.Folder("detail"), "stamp.png")));
+        theme = window.Open();
+        Frame("without a picture", 0, 2560);
+        JsonObject pictured = ThemeFixture.SmallNode();
+        ThemeFixture.Set(pictured, "pictures/a", """{"file":"stamp.png","density":1}""");
+        window.Files.Theme.WriteTheme(pictured);
+        foreach (double time in (double[])[1100, 1101]) Frame("with its first picture", time, 2560);
+        theme.Dispose();
+    });
+
     internal static IEnumerable<(string, Action<StringBuilder>)> All =>
-        [("the first frames of a window theme and its end", Starts), ("sizes of the window", Sizes), ("checks of the files and the log", Checks), ("scopes closed out of order", Scopes)];
+        [("the first frames of a window theme and its end", Starts), ("sizes of the window", Sizes), ("checks of the files and the log", Checks), ("scopes closed out of order", Scopes), ("a window and its theme that change together", Together)];
 }

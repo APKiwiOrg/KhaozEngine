@@ -20,7 +20,7 @@ internal static class SharedDrawingCases
         public Vector2 Measure(string text) => new(text.Length * letter, line);
     }
 
-    private sealed class Draws(uint seed)
+    internal sealed class Draws(uint seed)
     {
         private uint _seed = seed;
         internal int Next(int range) => (int)((_seed = _seed * 1_664_525 + 1_013_904_223) >> 16) % range;

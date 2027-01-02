@@ -667,7 +667,8 @@ yet.
 - **While a mover waits** it does what it does during its cooldown. It walks on along its old route, and each step is
   checked as ever. It stands with `WaitingForPath` when it has no current route, at the end of its route and before a
   drop. After an answer that nothing leads to the goal it goes on to say `Unreachable`, and so does one whose way [back
-  from an edge](#back-from-an-edge) leads nowhere. `PlanningPending` is true in all of these cases.
+  from an edge](#back-from-an-edge) leads nowhere. `PlanningPending` is true in all of these cases. Once its own search
+  runs it stands until the route is there, as in any pool.
 - **After an edit** every mover whose route crosses a replaced block stands until its turn, also when the edit changed
   nothing under its way.
 - **Waiting is no stall.** The three seconds of a walk over loaded blocks do not pass. The `Stall` window of the caller

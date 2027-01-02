@@ -28,7 +28,8 @@ public sealed partial class PathFollower
         _followingRegion = followingRegion;
     }
 
-    // The question is only put when its search begins, from where the body is then to where the goal is then.
+    // The question is only put when its search begins, from where the body is then to where the goal is then. Until then the
+    // follower asks on every tick, and a cooldown that still runs would keep it from that.
     bool HasTurn()
     {
         if (Turn is null || _turns!.HasTurn(Turn)) return true;

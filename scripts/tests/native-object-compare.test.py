@@ -6,7 +6,7 @@ import unittest
 
 from side_by_side import SideBySide
 from native_object_fixture import MAC_NOTICE_INPUTS, RID, TODAY, Fixture
-from native_object_policy import MAC_RID
+from native_object_policy import LINUX_RIDS, MAC_RID, store_key
 from native_stage import library_path, read_inventory, symbol_path, write_inventory
 
 MAC_OBJECT = "src/physics/CMakeFiles/Jolt.dir/body.cpp.o"
@@ -60,8 +60,9 @@ class CompareTests(Fixture):
             for name, contents in mac_evidence(part, "a", "1").items():
                 (results / name).write_text(contents)
             args = ["--results", str(results)]
-        outputs = self.run_script("compare", "--rid", rid, "--stage", str(part), "--finding", str(finding), *args, code=code,
-                                  **environment)
+        outputs = self.run_script("compare", "--rid", rid, "--stage", str(part), "--finding", str(finding),
+                                  "--objects-hash", "d" * 64, *args, code=code,
+                                  **{"GITHUB_REF": "refs/heads/main", "GITHUB_RUN_ID": "77", **environment})
         if not finding.exists():
             return None
         record = json.loads(finding.read_text())
@@ -70,6 +71,9 @@ class CompareTests(Fixture):
             reused = record["partner"]["reused_objects"] if record["partner"] else 0
         self.assertEqual(str(reused), outputs["reused"])
         self.assertEqual((rid, self.commit), (record["rid"], record["commit"]))
+        # Objects are only saved behind a green check, and only those of main.
+        saved = rid in LINUX_RIDS and record["status"] in ("equal", "no-partner") and "GITHUB_REF" not in environment
+        self.assertEqual(store_key(rid, "d" * 64, 77) if saved else None, record["key"])
         return record
 
     def test_a_differing_byte_is_red_and_names_the_file(self):
@@ -83,8 +87,10 @@ class CompareTests(Fixture):
 
     def test_equal_bytes_are_green(self):
         self.publish_pull_request(self.stage("partner", reused=7), run_id=42, head=self.head)
-        finding = self.compare()
-        self.assertEqual(("equal", []), (finding["status"], finding["differences"]))
+        for environment in ({}, {"GITHUB_REF": "refs/heads/feature/x"}):
+            with self.subTest(environment):
+                finding = self.compare(**environment)
+                self.assertEqual(("equal", []), (finding["status"], finding["differences"]))
 
     def test_mac_compares_shipping_objects_from_the_logged_upload(self):
         for digest, sdk, object_name, corrupt, expected in (

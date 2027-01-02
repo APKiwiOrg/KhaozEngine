@@ -1,6 +1,7 @@
 """Names and rules that Product CI and the workflow on main share about the native object caches."""
 
 import re
+from typing import NamedTuple
 
 # Only these platforms have an object cache, and only these events compile from it.
 LINUX_RIDS = ("linux-x64", "linux-arm64")
@@ -8,13 +9,17 @@ MAC_RID = "osx-arm64"
 COMPARED_RIDS = (*LINUX_RIDS, MAC_RID)
 TAKEOVER_RIDS = (MAC_RID, "win-x64")
 REUSE_EVENTS = ("pull_request", "merge_group")
-CACHE_JOBS = ("build", "worlddata")
+# A library run hands over the objects of these platforms, and maintenance saves them as one copy each.
+STORED_RIDS = LINUX_RIDS
+STORE_JOBS = ("build", "worlddata")
+SAVED_STATUSES = ("equal", "no-partner")
 SANITIZER_CACHE_PREFIX = "native-sanitizer-objects-v1-"
 SHADER_CACHE_PREFIXES = tuple(f"shader-stages-v1-{platform}-"
                               for platform in ("Linux-X64", "Linux-ARM64", "macOS-ARM64", "Windows-X64"))
 # Each change of their inputs stores one more complete copy. No other kind of download is ever trimmed.
-DOWNLOAD_CACHE_PREFIXES = ("nuget-Windows-", *(f"native-build-tool-archives-{rid}-" for rid in COMPARED_RIDS))
-KEPT_CACHE_ENTRIES = 1
+# Raise the number in the NuGet name when its copy passes 2 GB. A copy starts from the one before and only grows.
+NUGET_CACHE_PREFIX = "nuget-Windows-v2-"
+DOWNLOAD_CACHE_PREFIXES = (NUGET_CACHE_PREFIX, *(f"native-build-tool-archives-{rid}-" for rid in COMPARED_RIDS))
 
 SWITCH_LABEL = "native-object-cache-off"
 FINDING = "native-object-compare"
@@ -42,8 +47,36 @@ def byte_check_passed(jobs, rid, run_conclusion):
     return found == ["success"] or found == ["skipped"] and run_conclusion == "success"
 
 
-def cache_prefix(job, rid):
-    return f"native-objects-v1-{job}-{rid}-"
+def cache_prefix(rid):
+    return f"native-objects-v1-build-{rid}-" if rid == MAC_RID else f"native-objects-v2-{rid}-"
+
+
+def store_key(rid, digest, run_id):
+    return f"{cache_prefix(rid)}{digest}-{run_id}"
+
+
+def store_artifacts(rid):
+    return [f"native-objects-{job}-{rid}" for job in STORE_JOBS]
+
+
+class CacheKind(NamedTuple):
+    """The copies of which main keeps one: their name, what follows it, their platform and the names they had before."""
+    prefix: str
+    suffix: str
+    rid: str | None = None
+    old_prefixes: tuple[str, ...] = ()
+
+
+DIGEST = r"[0-9a-f]{64}"
+CACHE_KINDS = (
+    *(CacheKind(cache_prefix(rid), DIGEST + "-[0-9]+", rid, tuple(f"native-objects-v1-{job}-{rid}-" for job in STORE_JOBS))
+      for rid in STORED_RIDS),
+    CacheKind(cache_prefix(MAC_RID), DIGEST + "-[0-9]+", MAC_RID),
+    *(CacheKind(prefix, DIGEST + "-[0-9]+") for prefix in SHADER_CACHE_PREFIXES),
+    CacheKind(SANITIZER_CACHE_PREFIX, "[0-9]+"),
+    *(CacheKind(prefix, DIGEST, None, ("nuget-Windows-",) if prefix == NUGET_CACHE_PREFIX else ())
+      for prefix in DOWNLOAD_CACHE_PREFIXES),
+)
 
 
 def names(title, rid):

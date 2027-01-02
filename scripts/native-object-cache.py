@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decide what a Product CI run may reuse, take over and save of the native builds."""
+"""Decide what a Product CI run may reuse and take over of the native builds, and what main may save of them."""
 
 import argparse
 from datetime import datetime, timedelta, timezone
@@ -18,8 +18,8 @@ from zipfile import BadZipFile
 
 RESOLVER = runpy.run_path(str(Path(__file__).with_name("resolve-native-stage.py")))
 from native_object_policy import (CACHE_ENTRIES, CLEAN_TITLE, COMPARE_JOB, COMPARED_RIDS, LIBRARY_RUNS, LINUX_RIDS,
-                                  MAC_RID, NO_PARTNER_STEP, REUSE_EVENTS, SWITCH_LABEL, TAKEOVER_RIDS,
-                                  byte_check_passed, cache_prefix, library_runs, switched_off)
+                                  MAC_RID, NO_PARTNER_STEP, REUSE_EVENTS, SAVED_STATUSES, STORED_RIDS, SWITCH_LABEL,
+                                  TAKEOVER_RIDS, byte_check_passed, cache_prefix, library_runs, store_key, switched_off)
 from native_source import NATIVE, git_command, pack_source_identity
 from native_object_cache import mac_cache_digest
 from native_stage import (domain_set, inventory_files, object_reuse_count, read_inventory, require_fresh_objects, sha256, validate,
@@ -142,7 +142,7 @@ def mac_night(args):
         summarize(f"Last passing Mac object comparison: {last}. Reuse {'off: ' + reason if reason else 'on'}.")
         landing = native_landing()
         runs = RESOLVER["github_object"](f"actions/workflows/native-library.yml/runs?head_sha={landing}&event=push&branch=main")
-        keys = RESOLVER["github_object"](f"actions/caches?key={cache_prefix('build', MAC_RID)}&ref=refs/heads/main")
+        keys = RESOLVER["github_object"](f"actions/caches?key={cache_prefix(MAC_RID)}&ref=refs/heads/main")
         if not {str(run['id']) for run in runs['workflow_runs']} & {entry['key'].rsplit('-', 1)[-1] for entry in keys['actions_caches']}:
             summarize(f"::warning::The newest native landing {landing[:12]} has no Mac object cache entry.")
         return
@@ -311,7 +311,8 @@ def compare(args):
     heads = landing_heads()
     landing = [run for run in runs if run["headSha"] in heads]
     others = [run for run in runs if run["headSha"] not in heads]
-    finding = {"rid": rid, "status": "no-partner", "commit": source["commit"], "differences": [], "partner": None}
+    finding = {"rid": rid, "status": "no-partner", "commit": source["commit"], "differences": [], "partner": None,
+               "key": None}
     refused, compared = [], []
     with tempfile.TemporaryDirectory() as temp:
         # Another pull request can have built the same inputs, so a run beside the landing never speaks for it.
@@ -352,6 +353,8 @@ def compare(args):
                   f"saved and no switch opens. Rerun this job to repair it.{causes}")
     elif finding["status"] == "no-partner":
         summarize(f"`{rid}`: no pull request or merge group run has this library to compare with.")
+    if finding["status"] in SAVED_STATUSES and rid in STORED_RIDS and os.environ["GITHUB_REF"] == "refs/heads/main":
+        finding["key"] = store_key(rid, args.objects_hash, os.environ["GITHUB_RUN_ID"])
     args.finding.parent.mkdir(parents=True, exist_ok=True)
     args.finding.write_text(json.dumps(finding, indent=2) + "\n", encoding="utf-8")
     output("status", finding["status"])
@@ -478,6 +481,7 @@ def main():
     added.add_argument("--stage", required=True, type=Path)
     added.add_argument("--results", type=Path)
     added.add_argument("--finding", required=True, type=Path)
+    added.add_argument("--objects-hash", required=True, help="What the objects of this run depend on beside the sources")
     command("mac-night", mac_night).add_argument("--report", action="store_true")
     command("promote-mac", promote_mac).add_argument("destination", type=Path)
     command("takeover", takeover).add_argument("destination", type=Path)

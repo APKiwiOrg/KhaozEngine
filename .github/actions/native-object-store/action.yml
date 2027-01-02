@@ -1,0 +1,48 @@
+name: Native object store
+description: Save the objects that a library run compiled for one platform as one copy, then delete the copies it replaces.
+inputs:
+  rid:
+    description: Platform whose objects are saved
+    required: true
+  key:
+    description: Key of the new copy, from a finding that native-object-report.py has checked
+    required: true
+  run-id:
+    description: Library run on main that compiled the objects
+    required: true
+  github-token:
+    description: Token that may read the artifacts of that run and delete caches
+    required: true
+runs:
+  using: composite
+  steps:
+    # ccache names an entry by its content key, so both jobs of the platform fill one folder.
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: native-objects-build-${{ inputs.rid }}
+        path: native/out/native-objects
+        run-id: ${{ inputs.run-id }}
+        github-token: ${{ inputs.github-token }}
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: native-objects-worlddata-${{ inputs.rid }}
+        path: native/out/native-objects
+        run-id: ${{ inputs.run-id }}
+        github-token: ${{ inputs.github-token }}
+    # GitHub compares the path as it is written here and the system, so each restore repeats both lines.
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: native/out/native-objects
+        key: ${{ inputs.key }}
+        enableCrossOsArchive: true
+    # A refused save only warns, so the listing is what says that the copy exists.
+    - name: Confirm the new copy and delete the older ones
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        KEY: ${{ inputs.key }}
+      run: python3 -B scripts/native_cache_copies.py "$KEY"
+    - name: Empty the object folder
+      if: always()
+      shell: bash
+      run: rm -rf native/out/native-objects

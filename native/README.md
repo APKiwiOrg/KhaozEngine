@@ -8796,10 +8796,19 @@ all four RIDs to have been built by the run itself. Gate 3 requires zero in its 
 ### Object cache of Product CI
 
 The Linux jobs `Build: native-linux-<arch>` and `Test: native-worlddata-linux-<arch>` of a pull request
-or merge group restore the objects that the last build on `main` saved and compile with `--objects`.
-The key is `native-objects-v1-<build or worlddata>-<rid>-<hash>-<run id>`, restored by prefix. The hash
-covers the build recipe, the manylinux Dockerfile, its package lists and their install script. A failed
-restore compiles everything. Every other event compiles everything, and no pull request or merge group saves.
+or merge group restore the objects that `main` saved last and compile with `--objects`. Both jobs of a platform restore
+one store, which holds what both compiled in a library run, since ccache names an entry by its content key.
+The key is `native-objects-v2-<rid>-<hash>-<run id>`, restored by prefix. The hash
+covers the build recipe, the manylinux Dockerfile, its package lists and their install script. The folder is the
+ignored `native/out/native-objects`. GitHub offers a copy only to a job that names the same path, character for
+character, and a Windows job sees a copy of another system only with `enableCrossOsArchive`. So the save and every
+restore state both alike. Every other event compiles everything, and no pull request or merge group saves.
+
+A restore that finds nothing or breaks compiles everything. `actions/cache` unpacks a copy only after it has all of it,
+so a copy that is deleted while a job fetches it costs that job a warning and the time of a build or a download from the
+source. An unpacking that breaks, such as on a full disk, can leave half a folder. The jobs empty the object and NuGet
+folders when the restore names no key. The shader stages and the build tool archives carry their own digests.
+
 A build that compiles everything still runs GCC through ccache, with `--compile-all`. ccache adds
 `-fdiagnostics-urls=always` to each GCC command, and GCC writes its options into the debug file, so a build without
 ccache has another build ID.
@@ -8827,9 +8836,10 @@ and `CI passed`. Linux compiles everything with `--objects DIR --compile-all`. `
 then compares the library and symbols from nothing byte for byte with those that the landing tested, which can
 hold reused objects. The landing is the newest first-parent commit that changed `native/`, and its runs are the
 pull request and merge group runs whose head is that commit or one of its parents. Every one of them that holds a
-library is compared, and one that differs makes the result `different`. When they are equal, or no run has such a
-library, the job saves the objects of that platform, on `main` only. When one differs the job is red, saves
-nothing and names the files in its `native-object-compare-<rid>` artifact.
+library is compared, and one that differs makes the result `different`. The job writes its finding into the artifact
+`native-object-compare-<rid>`. When all are equal, or no run has such a library, the finding of a run on `main` names
+the key under which the objects of that platform may be saved. When one differs the job is red, and the finding names
+the files and no key. Product CI saves no objects itself, since none of its jobs has a write right.
 
 Another pull request can build the same native inputs, so its run says nothing about the library that landed. It
 stands in only where no run of the landing holds a library, because it built none or its artifact expired after
@@ -8840,7 +8850,7 @@ failed the result is `unreadable`, unless another run differs.
 `no-partner` means that no run holds such a library. A run that built none, one whose artifact expired and one
 from a fork hold none. A run that does hold one and cannot be read, such as after a missing log, a changed log
 format or an artifact that differs from its logged digest, makes the result `unreadable`, unless another run
-differs. The job is then red and saves nothing. Maintenance can still trim old generations. An unreadable
+differs. The job is then red, and its finding names no key. Maintenance still trims older copies. An unreadable
 finding triggers neither a difference purge nor a switch issue. Rerun the failed job within the day for which the
 compiled objects are kept, or dispatch a new library run.
 
@@ -8868,7 +8878,7 @@ GitHub takes it from `main`. A push to `main` that changes `native/` dispatches 
 Before dispatch, Ubuntu can promote the Mac object folder from the successful same-repository PR or merge
 group that tested the exact landing tree. It checks the producing job's upload digest and build receipt against
 the qualified stage. A refusal leaves the previous archive available and the dispatch continues. The Mac archive
-key includes the Xcode and SDK digest. The next cache maintenance run keeps the newest generation. Promotion
+key includes the Xcode and SDK digest. The same job deletes the older archive once GitHub lists the new one. Promotion
 takes no Mac runner time.
 At 18:10 UTC the same workflow dispatches a clean run unless the newest finished Mac comparison covers the current
 native tree and is `different`, or `equal` and at most four days old. The artifacts of a landing live seven days, so
@@ -8885,21 +8895,35 @@ Nightly Mac reports the last passing comparison and its age, reuse status and th
 when the newest native landing has no Mac cache entry.
 
 The end of a library run wakes nothing, because the token of a workflow started it and GitHub sends no event for
-such a run. The second job, `Deploy: native object caches`, wakes when Product CI or Shader stage cache completes.
-It takes nothing from the run that woke it. It asks GitHub for the finished library runs of `main` and for the
-artifact `native-library-done-<run>-<attempt>`, with which the job marks each one it is done with. It takes the
-oldest one after the last mark. A rerun counts only while no newer one is done. One job works at a time.
+such a run. So the job `Wait for the library run` asks for the state of that run once a minute, for three hours at most.
+A run that was cancelled or replaced ends the wait like any other, and a question without an answer does not end it.
+Then `Deploy: native object caches` starts. The ends of Product CI, Shader stage cache and Native sanitizer cache wake
+that job too, which covers a wait that broke and a library run that someone dispatched by hand.
+It takes nothing from the run that woke it but the kind of event behind it. It asks GitHub for the finished library runs
+of `main` and for the artifact `native-library-done-<run>-<attempt>`, with which the job marks each one it is done with.
+It takes the oldest one after the last mark. A rerun counts only while no newer one is done. One job works at a time,
+and the others wait in turn.
 
-Maintenance keeps the newest archive on `main` for each Linux object job and platform, the Mac build,
-each shader runner OS and architecture, and the sanitizer objects. It trims even when no library is due.
-Of the downloads that `DOWNLOAD_CACHE_PREFIXES` names, the Windows NuGet packages and the build tool archives of Linux
-and macOS, an older copy goes only after a job has restored a newer one. A branch that still needs the older copy goes
-on without it. On Windows that took about 15 seconds more for NuGet, which starts from the newest copy. Windows keeps no
-copy of its build tools, because its jobs needed 12 to 16 seconds to restore and install them and 5 to 10 to install
-them straight from their releases.
+The job saves the stores. For each platform whose finding names a key, it fetches the objects of both jobs into one
+folder, saves them, waits until GitHub lists the key, deletes the copies that the new one replaces and empties the folder.
+Only then comes the next platform. A key that names another platform or run refuses the finding. Without the key in the
+listing nothing is deleted, the run keeps no mark and a later job tries again. The objects are artifacts that live for
+one day. When they are gone the summary says so, and the run counts as done.
+GitHub lets a job save under `main` only when a push, a schedule or a dispatch stands behind it. A job that a pull
+request or a merge group woke can delete copies but save none, so it leaves the run to a later job.
+
+Maintenance keeps one copy on `main` of each object store, each shader runner OS and architecture, the sanitizer
+objects and the downloads that `DOWNLOAD_CACHE_PREFIXES` names, which are the Windows NuGet packages and the build tool
+archives of Linux and macOS. An older copy goes as soon as GitHub lists a newer one, and a copy without a newer one
+stays. `CACHE_KINDS` also lists the former names of a store. Their copies go with the first copy under the present name.
+It trims even when no library is due. A branch that still needs an older download goes on without it. On Windows that
+took about 15 seconds more for NuGet, which starts from the newest copy. A new NuGet copy holds all that the one before
+held, so its name carries a number. Raise it when the copy passes 2 GB, and the next copy starts from an empty folder.
+Windows keeps no copy of its build tools, because its jobs needed 12 to 16 seconds to restore and install them and 5 to
+10 to install them straight from their releases.
 An incomplete or failed cache listing
-leaves the archives alone. If the pages disagree, maintenance logs the deferral and exits successfully unless a
-difference purge is due. A failed list request leaves the job red. An archive already removed counts as deleted.
+leaves the copies alone. If the pages disagree, maintenance logs the deferral and exits successfully unless a
+difference purge is due. A failed list request leaves the job red. A copy already removed counts as deleted.
 A due library run also supplies its `native-object-compare-<rid>` artifacts as data. When a `status` says
 `different` it deletes all entries of that platform created at or before the end of that run and opens the switch
 issue, or comments on the open one, with the differing files and every landing since the last good comparison of
@@ -8908,19 +8932,16 @@ those of the landing and a run of the landing reused objects, since any other sa
 reports a difference once, also after the issue was closed. A library run that failed for any other reason reports
 no difference. When GitHub lets the job down it leaves no mark, and the next one tries again.
 
-The repository budgets 8.5 GB for lasting caches and 10 GB during fills. One entry of each kind came to 5.9 GB on 2
-January 2027. The four Linux object jobs held 2.14 GB of it, the Mac objects 0.54 GB, the sanitizer objects 0.47 GB,
-Windows NuGet 1.55 GB, the build tool archives 0.21 GB, shader stages 0.12 GB and the other caches 0.85 GB. NuGet grows
-with every save, because a new copy starts from the one before. One replacement each for the native, sanitizer and
-shader archives brings the total to 9.2 GB. A landing that also changes the build recipe and a project file reaches 10.9
-GB, which is over GitHub's limit of 10 GB. The next trimming, at the end of the next Product CI or Shader stage cache
-run, removes the older objects. The older downloads go at the first trimming after a job has restored the new ones, and
-until then up to 7.6 GB stay.
-A second library run can save more archives before then.
+The caches may hold 8 GB at their highest moment, and GitHub's limit is 10 GB. One copy of each comes to 4.4 GB, as
+measured on 2 January 2027: the two Linux stores 1.62 GB, the Mac objects 0.54 GB, the sanitizer objects 0.47 GB, a fresh
+copy of the Windows NuGet packages about 0.6 GB, the build tool archives 0.21 GB, the shader stages 0.12 GB and the other
+caches 0.84 GB. The highest moment is 7.2 GB. Then one Linux store, the Mac objects, the sanitizer objects, NuGet, the
+build tool archives and the shader stages are there twice, because a landing has changed the inputs of all of them and
+maintenance has not run yet. Nothing trims the other caches. GitHub drops a copy of them that no job has used for seven
+days, and a new lint image adds 0.5 GB until then.
 [GitHub evicts archives in order of oldest access](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#usage-limits-and-eviction-policy)
 when the cache exceeds its quota. An evicted archive can cost a rebuild. The same object checks still apply to any
-cache hit.
-Make room before adding a cache family and check both budgets. Windows caching waits until its budget is settled.
+cache hit. Count the highest moment again before you add a cache. Windows has no object store.
 
 Three things turn reuse off, and `Scope` reads them in each pull request and merge group run.
 
@@ -8953,8 +8974,7 @@ green comparison does not show that the cause is gone. With reuse off both sides
 equal even while the cache would still serve a wrong object.
 
 The first and the last need no write right and do not wait for the job of `native-library.yml`. The switch issue is a
-record and a message. Only the trimming and that message depend on that job, so they come with the next Product CI
-run that ends.
+record and a message. Only the saving, the trimming and that message depend on that job.
 
 Pack verifies all tracked native inputs against the committed blobs and refuses untracked files
 outside known build output directories. The managed output directories are `bin/` and `obj/`

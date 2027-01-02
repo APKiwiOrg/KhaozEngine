@@ -1,8 +1,6 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Numerics;
-using KhaozEngine.Primitives;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Editing;
 using Xunit;
@@ -21,7 +19,6 @@ internal sealed class TileEditWorkload(TileWorkloadWorld world, TileWorkloadRows
         Walks();
         Writes();
         Strokes();
-        Interiors();
         Regions();
         Raster();
     }
@@ -103,24 +100,6 @@ internal sealed class TileEditWorkload(TileWorkloadWorld world, TileWorkloadRows
                 if (publish) Publish(document);
             }
         }
-    }
-
-    /// <summary>The rooms and roofs of the whole world for a window of 512 metres. A world without a room gets its lowest storeys made indoors.</summary>
-    private void Interiors()
-    {
-        var document = world.Load();
-        if (!document.Regions.Values.Any(region => region.Planes.Any(plane => plane.Settings?.Any(tile => (tile & (byte)TileSettings.Indoors) != 0) == true)))
-            foreach (var region in document.Regions.Values.Where(region => region.Planes[1].Underlay is not null))
-                for (int i = 0; i < TileRegion.TileCount; i++)
-                    if (region.Planes[1].Underlay![i] != 0)
-                        region.Planes[0].SettingsOrAlloc()[i] |= (byte)TileSettings.Indoors;
-        float cell = TileWorldInteriors.CellSizeFor(document.TileSize);
-        var (x, z) = _spots[_spots.Length / 2];
-        var window = InteriorWindow.Centred(new Vector2(x, -z) * document.TileSize, cell, InteriorWindow.CellsFor(512f, cell));
-        var source = new TileWorldInteriors(document, _catalogs, world.Meshes());
-        InteriorSourceResult? result = null;
-        rows.Add("interiors", ManagedSide, Whole, 1, () => Of(() => result = source.Collect(window)));
-        Assert.NotEmpty(result!.Volumes);
     }
 
     /// <summary>Every region from its file, and the publication after one that came or went.</summary>

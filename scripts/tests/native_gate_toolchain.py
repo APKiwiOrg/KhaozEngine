@@ -69,6 +69,8 @@ def cmake():
 def configure(native, folder):
     if "KE_NATIVE_COCOA_WARP_TESTS" in os.environ:
         fail("this configure would register a test that takes the focus of the desktop")
+    if "NINJA_STATUS" in os.environ:
+        fail("the gate could not read what Ninja has left")
     cache = folder / "CMakeCache.txt"
     folder.mkdir(parents=True, exist_ok=True)
     if "--fresh" in ARGUMENTS:
@@ -94,7 +96,7 @@ def configure(native, folder):
     flags = [*re.findall(r"flag (\S+)", (native / "CMakeLists.txt").read_text()), *held.get("FLAGS", "").split()]
     (folder / "compile_commands.json").write_text(json.dumps([{
         "directory": str(folder), "file": os.path.normpath(native / "src" / source), "output": object_of(source),
-        "arguments": [os.environ["CXX"], *flags, "-o", object_of(source), "-c", str(native / "src" / source)],
+        "arguments": [os.environ["CXX"], *flags, *(["-DIN_TESTS"] if "tests/" in source else []), "-o", object_of(source), "-c", str(native / "src" / source)],
     } for source in sources]))
 
 

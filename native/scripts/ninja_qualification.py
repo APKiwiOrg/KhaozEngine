@@ -74,7 +74,7 @@ def same_spelling(words):
 
 def ninja_program(build):
     cache = (build / "CMakeCache.txt").read_text(encoding="utf-8")
-    return re.search(r"^CMAKE_MAKE_PROGRAM:FILEPATH=(.+)$", cache, re.M)[1]
+    return re.search(r"^CMAKE_MAKE_PROGRAM:\w+=(.+)$", cache, re.M)[1]
 
 
 def ninja_tool(build, name, *args):
@@ -95,7 +95,7 @@ def sub_build_command(build, sub_build):
     return command
 
 
-def shipping_compile_commands(build, *, sub_builds=(), launcher=None):
+def shipping_compile_commands(build, *, sub_builds=(), launcher=None, require_launcher=False):
     nested = {}
     for sub_build in sub_builds:
         command = sub_build_command(build, sub_build)
@@ -105,7 +105,8 @@ def shipping_compile_commands(build, *, sub_builds=(), launcher=None):
         if len(commands) != len(inputs) or inputs != retained:
             raise ValueError(f"The {sub_build.target} archive must compile exactly {sub_build.sources}")
         nested[command] = commands
-    return target_compile_commands(build, "khaoz_native", nested=nested, launcher=launcher)
+    return target_compile_commands(build, "khaoz_native", nested=nested, launcher=launcher,
+                                   require_launcher=require_launcher)
 
 
 def compiled_outputs(build):
@@ -114,7 +115,7 @@ def compiled_outputs(build):
     return [entry["output"] for entry in read_compile_commands(ninja_tool(build, "compdb", *rules))]
 
 
-def target_compile_commands(build, target, *, nested=None, launcher=None):
+def target_compile_commands(build, target, *, nested=None, launcher=None, require_launcher=False):
     def tool(name, *args):
         return ninja_tool(build, name, *args)
 
@@ -127,7 +128,8 @@ def target_compile_commands(build, target, *, nested=None, launcher=None):
                           read_compile_commands(tool("compdb", *compile_rules))}
     link_commands = {entry["command"] for entry in read_compile_commands(tool("compdb", *link_rules))}
     raw = read_compile_commands(tool("compdb", "-x", *compile_rules))
-    expanded = {entry["output"]: entry for entry in unlaunch_compile_commands(build, raw, launcher=launcher)}
+    expanded = {entry["output"]: entry for entry in
+                unlaunch_compile_commands(build, raw, launcher=launcher, require_launcher=require_launcher)}
     build_rules = (build / "build.ninja").read_text(encoding="utf-8")
     hooks = re.findall(r"^\s+(?:PRE_LINK|POST_BUILD) = (.+)$", build_rules, re.M)
     if set(hooks) - {":", "cd ."}:

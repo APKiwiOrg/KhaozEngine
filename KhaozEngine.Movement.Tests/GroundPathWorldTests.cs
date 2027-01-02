@@ -16,6 +16,12 @@ public sealed class GroundPathWorldTests
 {
     private static readonly PathQueryBudget Budget = PathQueryBudget.Default;
 
+    private static NavNativeQuery Straight(GroundNavigation navigation, Vector3 from, Vector3 to)
+        => NavNativeQuery.ToPoint(from, to, navigation.AgentRadius, Budget, straighten: true);
+
+    private static NavNativeRoute Whole(GroundNavigation navigation, Vector3 from, Vector3 to)
+        => navigation.Map.FindPath(new(from, to, null, Budget, Straighten: true), MissingBlocks.Close);
+
     [Theory]
     [InlineData("two-layers", true)]
     [InlineData("drop", false)]
@@ -30,8 +36,8 @@ public sealed class GroundPathWorldTests
         for (int from = 0; from < feet.Length; from += 7)
             for (int to = from % 5; to < feet.Length; to += 11)
             {
-                NavNativeQuery query = navigation.ToPoint(feet[from], feet[to], Budget, straighten: true);
-                NavNativeRoute expected = navigation.Ask(query);
+                NavNativeQuery query = Straight(navigation, feet[from], feet[to]);
+                NavNativeRoute expected = Whole(navigation, feet[from], feet[to]);
                 khaoz_nav_answer answer = search.Start(world, query);
                 NavPath route = search.Path(answer);
                 Assert.Equal(expected.Path.Status, route.Status);
@@ -61,8 +67,8 @@ public sealed class GroundPathWorldTests
     {
         GroundNavigation navigation = CorpusFixtures.Create("flat").Map;
         Vector3[] feet = CorpusFixtures.AcceptedFeet(navigation);
-        NavNativeQuery query = navigation.ToPoint(feet[0], feet[^1], Budget, straighten: true);
-        NavPath expected = navigation.Ask(query).Path;
+        NavNativeQuery query = Straight(navigation, feet[0], feet[^1]);
+        NavPath expected = Whole(navigation, feet[0], feet[^1]).Path;
         NavNativeHandle world = PathWorldFixture.Load(navigation);
         using var search = new NavNativeSearch();
         khaoz_nav_answer answer = search.Start(world, query, workLimit: 1);
@@ -96,17 +102,17 @@ public sealed class GroundPathWorldTests
         GroundNavigation navigation = CorpusFixtures.Create("flat").Map;
         using NavNativeHandle budget = NavNativeHandle.CreateBudget(KHAOZ_NAV_DEFAULT_OLD_BLOCK_BYTES);
         using NavNativeHandle world = PathWorldFixture.Load(navigation, budget: budget);
-        using var search = new NavNativeWorldSearch();
+        using var search = new NavNativeSearch();
         Vector3[] feet = CorpusFixtures.AcceptedFeet(navigation);
         var requested = new khaoz_nav_world_question
         {
-            question = navigation.ToPoint(feet[0], feet[^1], Budget, straighten: true).Question,
+            question = Straight(navigation, feet[0], feet[^1]).Question,
             keep_route = 1,
         };
         var waypoints = new khaoz_nav_waypoint[256];
         var missing = new khaoz_nav_block_place { x = 0, z = 0 };
         Assert.Equal(0u, world.Change([], [missing]).present);
-        khaoz_nav_world_answer stopped = search.Ask(world, requested, [], waypoints, [], out NavNativeHandle? absent);
+        khaoz_nav_world_answer stopped = search.AskWorld(world, requested, [], waypoints, [], out NavNativeHandle? absent);
         Assert.Null(absent);
         Assert.Equal((byte)khaoz_nav_state.KHAOZ_NAV_STATE_MISSING_BLOCK, stopped.answer.state);
         Assert.Equal((missing.x, missing.z), (stopped.missing.x, stopped.missing.z));
@@ -122,13 +128,13 @@ public sealed class GroundPathWorldTests
             Assert.Equal(0u, refused.present);
             Assert.Equal(0u, world.Change([blocks], []).present);
             requested.question.resume = 1;
-            khaoz_nav_world_answer answer = search.Ask(world, requested, [], waypoints, [], out NavNativeHandle? kept);
+            khaoz_nav_world_answer answer = search.AskWorld(world, requested, [], waypoints, [], out NavNativeHandle? kept);
             using NavNativeHandle? route = kept;
             Assert.Equal((byte)khaoz_nav_state.KHAOZ_NAV_STATE_READY, answer.answer.state);
             Assert.Equal((byte)khaoz_nav_status.KHAOZ_NAV_STATUS_COMPLETE, answer.answer.status);
             Assert.NotNull(route);
             Assert.True(route.RouteIsCurrent());
-            using (NavNativeHandle drop = route.HoldDrop([missing]))
+            using (NavNativeHandle? drop = route.HoldDrop([missing]))
             {
                 Assert.Equal(0u, world.Change([], [missing]).present);
                 Assert.False(route.RouteIsCurrent());

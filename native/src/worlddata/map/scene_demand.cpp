@@ -1,15 +1,21 @@
 #include "scene_demand.hpp"
 
 #include "answer_errors.hpp"
+#include "effective_seats.hpp"
 #include "filled.hpp"
+#include "lattice_answer.hpp"
 #include "membership_coordinates.hpp"
+#include "refusal_error.hpp"
+#include "resource_pose.hpp"
 #include "root_surfaces.hpp"
 #include "scene_capture_checks.hpp"
+#include "scene_ground_search.hpp"
 #include "surface_scope.hpp"
 #include "typed_value.hpp"
 
 #include "common/fp_scope.hpp"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
@@ -64,22 +70,18 @@ scene_box scene_discovery_bounds(const scene_scope& scope) {
 
 namespace {
 
-scene_box world_box(const fp::FpScope& fp, const space_scope& scope) {
-    membership_rect rect{};
-    require(scope_rectangle(scope, rect));
-    return {rect.minimum.x.to_double(fp), -infinity, rect.minimum.z.to_double(fp),
-            rect.maximum.x.to_double(fp), infinity,  rect.maximum.z.to_double(fp)};
-}
-
-std::pair<double, double> support_marker_position(const fp::FpScope& scope, const scene_marker_seat& seat) {
+exact_point support_marker_position(const fp::FpScope& scope, const scene_marker_seat& seat) {
     exact_point point{};
     require(exact_value::from_single(seat.position.x, point.x));
     require(exact_value::from_single(seat.position.y, point.y));
     require(exact_value::from_single(seat.position.z, point.z));
     if (seat.pose)
         point = scene_value(resource_pose(*seat.pose).point(scope, point));
-    return {point.x.to_double(scope), point.z.to_double(scope)};
+    return point;
 }
+
+/// What stands outside of the world is refused with its name, when the scene is resolved.
+bool in_world(double x, double z) noexcept { return std::max(std::abs(x), std::abs(z)) <= pose_world_limit; }
 
 bool physical(std::string_view kind) noexcept { return kind == "Surface" || kind == "Record" || kind == "Patch"; }
 
@@ -125,12 +127,16 @@ class scene_discovery {
             for (const auto name : foliage->owners)
                 add_key(name);
         discover(draw, [&](const scene_resource& row) { return draw_kind(row.key.kind, scope.channels); });
-        const auto ground = world_box(fp, scope.surfaces);
-        if (!foliage || static_cast<std::uint8_t>(scope.channels) != 0)
-            discover(ground, [](const scene_resource& row) { return physical(row.key.kind); });
+        placed_ = foliage.has_value();
+        seat_limits_ = scope.surfaces.limits;
+        main_searched_ = !foliage || static_cast<std::uint8_t>(scope.channels) != 0;
+        scene_ground_search main(capture_, scope.surfaces, placed_);
+        discover_ground(main, main_searched_);
         if (foliage)
-            for (const auto& seat : foliage->seats)
-                discover(world_box(fp, seat), [](const scene_resource& row) { return physical(row.key.kind); });
+            for (const auto& window : foliage->seats) {
+                scene_ground_search seat(capture_, window, placed_);
+                discover_ground(seat);
+            }
         while (!pending_.empty()) {
             const auto id = pending_.front();
             pending_.pop_front();
@@ -280,13 +286,34 @@ class scene_discovery {
     }
 
     template <typename Filter> void discover(scene_box bounds, const Filter& filter) {
-        const scene_row_filter accepts{&filter, [](const void* context, const scene_resource& row) noexcept {
+        const scene_row_filter accepts{&filter, [](const void* context, const scene_resource& row) {
                                            return (*static_cast<const Filter*>(context))(row);
                                        }};
         const auto hits = capture_.spatial().query(
             bounds, accepts, static_cast<std::size_t>(limits_.selected_resources), result_.nodes_visited);
         for (const auto key : hits)
             add_key(key);
+    }
+
+    void discover_ground(scene_ground_search& window, bool asked = true) {
+        result_.windows.push_back(window.extent());
+        if (asked)
+            discover(window.box(), [&](const scene_resource& row) { return window.finds(row); });
+    }
+
+    void discover_seat(exact_point point) {
+        const auto scope = support_seat_scope(point, seat_limits_);
+        if (auto error = check_scope(scope))
+            reject(*error);
+        scene_ground_search seat(capture_, scope, placed_);
+        // The main window finds all that a seat inside of it finds.
+        if (main_searched_ && result_.windows.front().covers(seat.extent()))
+            return;
+        constexpr std::uint64_t seat_row = 128;
+        static_assert(2 * sizeof(membership_rect) <= seat_row);
+        if (workspace_)
+            workspace_->reserve(seat_row);
+        discover_ground(seat);
     }
 
     void visit(const fp::FpScope& scope, const scene_owner& owner) {
@@ -341,16 +368,16 @@ class scene_discovery {
                        target_ids.contains(capture_.native().patches.find(found.key.id)->second->key.surface_id);
             });
         }
-        const auto discover_seat = [&](double x, double z) {
-            discover({x - 2, -infinity, z - 2, x + 2, infinity, z + 2},
-                     [](const scene_resource& row) { return physical(row.key.kind); });
-        };
+        for (const auto& footprint : owner.footprints)
+            result_.footprints.push_back(&footprint);
         for (const auto& [x, z] : owner.placement_seats)
-            discover_seat(x, z);
-        for (const auto& marker : owner.marker_seats) {
-            const auto [x, z] = support_marker_position(scope, marker);
-            discover_seat(x, z);
-        }
+            if (in_world(x, z))
+                discover_seat(
+                    {lattice_value(freeze_coordinate(scope, x)), {}, lattice_value(freeze_coordinate(scope, z))});
+        for (const auto& marker : owner.marker_seats)
+            if (const auto point = support_marker_position(scope, marker);
+                in_world(point.x.to_double(scope), point.z.to_double(scope)))
+                discover_seat(point);
         owner_workspace_.reset();
         prepared_ = preparation;
     }
@@ -366,6 +393,9 @@ class scene_discovery {
     scene_acquisition_admission::workspace* workspace_;
     std::optional<scene_acquisition_admission::workspace> owner_workspace_;
     std::uint64_t prepared_ = 0;
+    space_query_limits seat_limits_{};
+    bool placed_ = false;
+    bool main_searched_ = false;
     scene_foliage_discovery_work foliage_work_;
     std::set<scene_dependency_key, scene_key_less> required_;
     std::set<std::string_view, ordinal_less> owners_;

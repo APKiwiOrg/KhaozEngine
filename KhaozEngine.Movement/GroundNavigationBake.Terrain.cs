@@ -21,11 +21,11 @@ public sealed partial class GroundNavigationBake
             var facts = new NavBakeWriter();
             facts.WriteSingle(profile.Terrain?.SlopeCos ?? 0);
             facts.WriteUInt64(BitConverter.DoubleToUInt64Bits(profile.Footprint.SurfaceReach));
-            byte[] endpoints = TerrainCandidateCodec.Encode(profile.Space.Links, _columns.Width, _columns.Height);
+            byte[] endpoints = TerrainCandidateCodec.Encode(profile.Graph.Space.Links, _columns.Width, _columns.Height);
             facts.WriteInt32(endpoints.Length); facts.WriteBytes(endpoints);
-            var routes = new byte[BitsetLength(profile.Space.Links.Count)];
-            for (int c = 0; c < profile.Space.Links.Count; c++)
-                if (profile.Terrain?.Route(profile.Space.Links[c]) == ContactDropRoute.Terrain) routes[c >> 3] |= (byte)(1 << (c & 7));
+            var routes = new byte[BitsetLength(profile.Graph.Space.Links.Count)];
+            for (int c = 0; c < profile.Graph.Space.Links.Count; c++)
+                if (profile.Terrain?.Route(profile.Graph.Space.Links[c]) == ContactDropRoute.Terrain) routes[c >> 3] |= (byte)(1 << (c & 7));
             facts.WriteBytes(routes);
             var digest = TerrainWorkload.Digest(_identity, evidence, _names[i], data.WrittenSpan, facts.WrittenSpan, _terrainEvidence!.Drifted);
             writer.WriteInt32(data.Length); writer.WriteBytes(data.WrittenSpan);

@@ -44,6 +44,7 @@ internal sealed class MapAcquiredFacts
     internal IEnumerable<MapCoveredRange> KnownEmpty => _empty.OrderBy(r => r.SurfaceId, StringComparer.Ordinal)
         .ThenBy(r => r.Slots.MinZ).ThenBy(r => r.Slots.MinX).ThenBy(r => r.Slots.MaxZExclusive).ThenBy(r => r.Slots.MaxXExclusive);
     internal IEnumerable<MapUnavailable> Unavailable => _unavailable.OrderBy(r => r.Key).ThenBy(r => r.What, StringComparer.Ordinal).ThenBy(r => r.Status);
+    internal bool PartedRooms { get; init; }
     internal int SurfaceCount => _surfaces.Count;
     internal int RecordCount => _held;
     internal IEnumerable<MapRecordRef> Records => _recordIds.Where(row => row.Value.Held).Select(row => new MapRecordRef(row.Key, _reads.GetAt(row.Value.Read).Key))
@@ -123,6 +124,7 @@ internal sealed class MapAcquiredFacts
                     throw new MapDocumentException(MapDocumentRefusal.IdentityDuplicate, "duplicate acquired record id")
                     { RecordId = record.Id, Patch = read.Key, FieldPath = nameof(record.Id) };
             }
+            if (!PartedRooms) MapRoomRings.Require(read.Key, read.Patch.Records);
         }
         else if (read.Patch is not null) throw new MapDocumentException(MapDocumentRefusal.AcquisitionContractMismatch, "unavailable patch carries a payload")
         { Patch = read.Key, PatchStatus = read.Status, FieldPath = nameof(read.Patch) };
@@ -165,10 +167,6 @@ internal sealed class MapAcquiredFacts
         _recordIds[reference.Id] = row with { Index = row.Place };
         _held++;
         return true;
-    }
-    internal void GiveAll(MapPatchKey key)
-    {
-        foreach (MapTopologyRecord record in OwnedPatch(key)!.Records) Give(new(record.Id, key));
     }
     /// <summary>A record of a read patch, also when the window does not hold it.</summary>
     internal MapTopologyRecord? Stored(MapRecordRef reference) =>

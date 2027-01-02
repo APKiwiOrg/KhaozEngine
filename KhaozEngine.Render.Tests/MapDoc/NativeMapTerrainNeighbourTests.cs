@@ -124,7 +124,7 @@ public sealed class NativeMapTerrainNeighbourTests
         AssertSame(Draw(fixture, scene, whole: true), Draw(fixture, scene, whole: false));
     }
 
-    /// <summary>A record brings in the neighbour here, and no drawn object does. The view has read it, the effective context does not hold it.</summary>
+    /// <summary>A record brings in the neighbour here, and no drawn object does. The window does not lie over it.</summary>
     [Fact]
     public void NeighbourThatOnlyARecordBrought_TakesPartInTheSoftEdge()
     {
@@ -140,7 +140,7 @@ public sealed class NativeMapTerrainNeighbourTests
         Refresh(fixture);
         var near = Acquire(fixture, 62.25f, .25f, 62.75f, .75f, drawNorth: 130);
         var padded = Acquire(fixture, 62.25f, .25f, 62.75f, .75f, drawNorth: 130, padding: 2);
-        Assert.False(near.SurfaceView.EffectiveContext!.Surfaces.Patches.ContainsKey(right));
+        Assert.False(near.SurfaceView.Meets(right));
         Assert.True(near.Surfaces.Patches.ContainsKey(right));
         var drawn = Draw(fixture, near, whole: false);
         AssertSame(Draw(fixture, near, whole: true), drawn);

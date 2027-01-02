@@ -4,6 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Primitives;
+using KhaozEngine.Tests.WorldData.Tiles.Oracle;
 using KhaozEngine.TileWorld;
 using Xunit;
 
@@ -179,7 +180,7 @@ public sealed class TileInteriorNativeParityTests
                 doc.AddObject("roof_missing", 7, 4, 1, 0);
                 break;
         }
-        float cell = TileWorldInteriors.CellSizeFor(doc.TileSize);
+        float cell = TileInteriorBuild.CellSizeFor(doc.TileSize);
         return new Scene(doc, catalogs, meshes, InteriorWindow.Centred(focus, cell, cells));
     }
 

@@ -29,9 +29,8 @@ internal sealed class CorpusReplay(GroundNavigation navigation) : IDisposable
     private RouteAnswer FindPath(GroundNavigation view, CorpusQuestion question)
     {
         NavGoalRegion? region = question.Goal.Kind == GoalKind.Point ? null : question.Goal.Region(view);
-        NavNativeRoute Ask(bool straighten) => view.Ask(region is null
-            ? view.ToPoint(question.From, question.To, question.Budget, straighten)
-            : view.ToRegion(question.From, region, question.Budget, straighten));
+        NavNativeRoute Ask(bool straighten) => view.Map.FindPath(
+            new(question.From, question.To, region, question.Budget, straighten), MissingBlocks.Close);
 
         NavNativeRoute raw = Ask(false);
         NavNativeRoute final = question.Straighten ? Ask(true) : raw;

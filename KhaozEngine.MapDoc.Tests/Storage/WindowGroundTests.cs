@@ -54,15 +54,28 @@ public sealed class WindowGroundTests
         Assert.All(["there", "there-ring"], id => Assert.DoesNotContain(id, ids));
     }
 
-    /// <summary>The lists of a map name the strip and the link. A placed building has no list for them, so one chain, opening or portal under the window is enough.</summary>
+    /// <summary>A chain that only a name has brought does not bring the wall that hangs on it, or a row of walls would bring itself.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void AStripAndALink_ComeWithTheShapesThatTheyName(bool placed)
+    public void AStripAndALink_ComeWhereTheirOwnShapeTouchesTheGround(bool placed)
     {
         IReadOnlyList<string> ids = Ids(Acquire(All(), placed));
-        Assert.All(["wall", "stairs", "hung", "gate-stairs"], id => Assert.Contains(id, ids));
-        Assert.All(["far-wall", "far-stairs", "far-low", "far-high", "far-hole"], id => Assert.DoesNotContain(id, ids));
+        Assert.All(["wall", "stairs", "gate-stairs", "eave"], id => Assert.Contains(id, ids));
+        Assert.All(["hung", "hung-low", "far-wall", "far-stairs", "far-low", "far-high", "far-hole"], id => Assert.DoesNotContain(id, ids));
+    }
+
+    /// <summary>A patch that is read tells its walls by the box around their lines, which holds more and never less. The format does not say where stairs run that name no wall. So
+    /// only the list of a building has them between their gates, by the box around all of them.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AWallOrStairsThatCrossTheWindow_ComeThoughBothEndsLieOutside(bool placed)
+    {
+        MapScopedSurfaces view = Acquire(Leaning(), placed);
+        Assert.Equal(MapAcquireStatus.Complete, view.Status);
+        Assert.All(["across", "over-the-corner", "past-the-corner", "slope", "stairs-along-a-wall", "west-gate", "east-gate"], id => Assert.Contains(id, Ids(view)));
+        Assert.Equal(placed, Ids(view).Contains("stairs-without-a-wall"));
     }
 
     [Theory]
@@ -79,6 +92,28 @@ public sealed class WindowGroundTests
         Assert.Equal(MapAcquireStatus.Complete, view.Status);
         Assert.Equal([Near, Next, Far, Roof, Upper], view.Witness.Present.Select(p => p.Key));
         Assert.All(["of-roof", "of-upper"], id => Assert.DoesNotContain(id, Ids(view)));
+    }
+
+    /// <summary>A wall that lacks a line stands where the other one lies, and stairs along it do too. A window there says what is missing, and no other window does. Neither the index of
+    /// a map nor the list of a building has such a wall. Only the index still finds stairs by the gate that is left.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AWallThatLacksALine_IsRefusedOverTheOtherLineAlone(bool placed)
+    {
+        MapScopedSurfaces near = Acquire(Torn(), placed), far = Acquire(Torn(), placed, ScopeFixtures.Around(WorldFrame.Origin, 1281, 0.5f, 0.25f));
+        Assert.DoesNotContain("stairs-without-a-wall", Ids(near));
+        foreach (var (over, gate) in new[] { (near, !placed), (far, true) })
+        {
+            Assert.Equal(MapAcquireStatus.Incomplete, over.Status);
+            Assert.All(["across", "across-low", "stairs-along-a-wall"], id => Assert.Contains(id, Ids(over)));
+            Assert.Equal(gate, Ids(over).Contains("gate-stairs"));
+            Assert.Equal(gate ? ["across-high", "gate-hole", "west-gate"] : ["across-high", "west-gate"],
+                over.Witness.Unavailable.Where(u => u.Status == MapPatchStatus.Missing).Select(u => u.What).Order());
+        }
+        MapScopedSurfaces beside = Acquire(Torn("far-high", "far-hole"), placed);
+        Assert.Equal(MapAcquireStatus.Complete, beside.Status);
+        Assert.All(["far-wall", "far-stairs"], id => Assert.DoesNotContain(id, Ids(beside)));
     }
 
     /// <summary>The window is over it, so it gives all its records also when its heights came first, and their bounds are read.</summary>
@@ -104,7 +139,7 @@ public sealed class WindowGroundTests
 
     static readonly MapSurfaceScope Scope = ScopeFixtures.Around(WorldFrame.Origin, 1, 0.5f, 0.25f);
     static MapEffectiveSurfaceSource Placed(MapSurfaceSet set) => new(new MapEffectiveContext(set, new Dictionary<string, MapEffectiveTransform>(), new string('a', 64)));
-    static MapScopedSurfaces Acquire(MapSurfaceSet set, bool placed) => MapScopedSurfaces.Acquire(placed ? Placed(set)
-        : MapDocumentSurfaceSource.Capture(new MapDocument { Id = "ground", Surfaces = set }), Scope, []);
+    static MapScopedSurfaces Acquire(MapSurfaceSet set, bool placed, MapSurfaceScope? scope = null) => MapScopedSurfaces.Acquire(placed ? Placed(set)
+        : MapDocumentSurfaceSource.Capture(new MapDocument { Id = "ground", Surfaces = set }), scope ?? Scope, []);
     static IReadOnlyList<string> Ids(MapScopedSurfaces view) => [.. view.Witness.Records.Select(r => r.Id).Order(StringComparer.Ordinal)];
 }

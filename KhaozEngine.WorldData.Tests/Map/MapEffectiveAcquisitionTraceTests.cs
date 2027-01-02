@@ -45,6 +45,8 @@ public sealed partial class MapEffectiveAcquisitionTraceTests
             MakeCollapsedScene(scenes);
             MakeIncidentScene(scenes);
             MakeGroundScenes(scenes);
+            MakeCaveOfTwoPasses(scenes);
+            MakeLineScenes(scenes);
             Contexts(scenes);
             Write("effective-windows.tsv", Directed(), scenes, directory.FullName);
             Write("effective-window-seeds.tsv", Seeded(), scenes, directory.FullName);
@@ -91,11 +93,16 @@ public sealed partial class MapEffectiveAcquisitionTraceTests
         yield return new("ground", false, false, [400, 0, 401, 1], [256, 32, 128, 8]);
         yield return new("ground", false, false, [0, 0, 1, 1], [256, 32, 128, 0]);
         yield return new("ground", false, false, [0, 0, 1, 1], [4, 32, 128, 8]);
+        yield return new("ground-torn", false, false, [0, 0, 1, 1], [256, 32, 128, 8]);
+        yield return new("ground-torn", false, false, [1281, 0, 1282, 1], [256, 32, 128, 8]);
         yield return new("ground-turned", false, false, [11, 20, 13, 22], [256, 32, 128, 8]);
         yield return new("ground-turned", false, false, [11, 20, 13, 26], [256, 32, 128, 8]);
+        foreach (int pages in new[] { 7, 8 }) yield return new("cave-of-two-passes", false, false, [0, 0, 1, 1], [256, pages, 128, 8]);
         yield return new("incidence", true, true, [64, 0, 65, 1], [256, 32, 128, 8]);
         for (int patches = 1; patches <= 10; patches++)
             yield return new("incidence", true, true, [64, 0, 65, 1], [patches, 32, 128, 8]);
+        foreach (LineWay way in Enum.GetValues<LineWay>())
+            yield return new(Way + way, false, true, [512, -1, 513, 0], [256, 32, 128, 8]);
         foreach (string damage in new[] { "md0", "bi0~18", "mp0" })
             yield return new("turned-2", true, true, [0, -4, 12, 8], [256, 32, 128, 8], damage);
     }
@@ -171,7 +178,7 @@ public sealed partial class MapEffectiveAcquisitionTraceTests
     static MapSurfaceScope Scope(Window window) =>
         new(WorldFrame.Origin, new(window.Coordinates[0], window.Coordinates[1]),
             new(window.Coordinates[2], window.Coordinates[3]), -12, 24,
-            window.Context == "incidence" ? [MapSurfaceRole.SupportFloor] : Enum.GetValues<MapSurfaceRole>(), null,
+            window.Context is "incidence" or "cave-of-two-passes" || window.Context.StartsWith(Way, StringComparison.Ordinal) ? [MapSurfaceRole.SupportFloor] : Enum.GetValues<MapSurfaceRole>(), null,
             new(MaxCandidatePatches: window.Limits[0], MaxPageReads: window.Limits[1],
                 MaxRecordReads: window.Limits[2], MaxRecordDepth: window.Limits[3]));
 

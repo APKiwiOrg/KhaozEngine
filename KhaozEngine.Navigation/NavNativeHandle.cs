@@ -100,14 +100,24 @@ internal sealed unsafe class NavNativeHandle : SafeHandle
 
     internal bool RouteIsCurrent()
     {
-        byte newest;
-        int status = khaoz_nav_route_step(Token, &newest);
+        bool? current = RouteIsCurrent(Token);
         GC.KeepAlive(this);
+        return current ?? throw new ObjectDisposedException(nameof(NavNativeHandle));
+    }
+
+    /// <summary>Whether a route still has the blocks that it was found on, null when it was released. One that has not
+    /// lets them go here.</summary>
+    internal static bool? RouteIsCurrent(ulong route)
+    {
+        byte newest;
+        int status = khaoz_nav_route_step(route, &newest);
+        if (status == (int)khaoz_status_code.KHAOZ_ERROR_STALE_HANDLE) return null;
         NavNativeStatus.ThrowIfFailed(status, "route step");
         return newest != 0;
     }
 
-    internal NavNativeHandle HoldDrop(ReadOnlySpan<khaoz_nav_block_place> places)
+    /// <summary>A hold on one or two blocks of this route, or null when the route has let go.</summary>
+    internal NavNativeHandle? HoldDrop(ReadOnlySpan<khaoz_nav_block_place> places)
     {
         var owner = new NavNativeHandle(Kind.Drop);
         ulong token = 0;
@@ -116,7 +126,7 @@ internal sealed unsafe class NavNativeHandle : SafeHandle
             status = khaoz_nav_drop_hold(Token, first, (uint)places.Length, &token);
         GC.KeepAlive(this);
         owner.Receive(status, token, "drop hold");
-        return owner;
+        return token == 0 ? null : owner;
     }
 
     /// <summary>The path world for one of its bodies, without some more areas.</summary>
@@ -153,6 +163,71 @@ internal sealed unsafe class NavNativeHandle : SafeHandle
         const byte Yes = (byte)khaoz_nav_verdict.KHAOZ_NAV_VERDICT_YES;
         return admitted[0] == Yes && admitted[1] == Yes && cells[0].layer >= 0 &&
             cells[0].layer == cells[1].layer && cells[0].x == cells[1].x && cells[0].z == cells[1].z;
+    }
+
+    /// <summary>Whether the body may stand on a point of a path world, with the block that the answer lacks.</summary>
+    internal bool Stands(Vector3 point, out NavBlockPlace? missing)
+    {
+        khaoz_nav_vector feet = NavNativeQuery.Vector(point);
+        khaoz_nav_cell cell;
+        khaoz_nav_world_verdict admitted;
+        int status = khaoz_nav_world_find_starts(Token, &feet, 1, &cell, &admitted);
+        GC.KeepAlive(this);
+        NavNativeStatus.ThrowIfFailed(status, "world start");
+        return Answer(admitted, out missing);
+    }
+
+    /// <summary>Whether a body on a path world may walk along a line. A missing block refuses it.</summary>
+    internal bool AllowsWalk(Vector3 from, Vector3 to)
+        => Walk(from, to).verdict == (byte)khaoz_nav_verdict.KHAOZ_NAV_VERDICT_YES;
+
+    /// <summary>The same with the block that the answer lacks.</summary>
+    internal bool AllowsWalk(Vector3 from, Vector3 to, out NavBlockPlace? missing) => Answer(Walk(from, to), out missing);
+
+    private khaoz_nav_world_verdict Walk(Vector3 from, Vector3 to)
+    {
+        var segment = new khaoz_nav_segment { from = NavNativeQuery.Vector(from), to = NavNativeQuery.Vector(to) };
+        khaoz_nav_world_verdict allowed;
+        int status = khaoz_nav_world_check_segments(Token, (uint)khaoz_nav_segment_rule.KHAOZ_NAV_SEGMENT_WALK,
+            &segment, 1, &allowed);
+        GC.KeepAlive(this);
+        NavNativeStatus.ThrowIfFailed(status, "world segment");
+        return allowed;
+    }
+
+    private static bool Answer(in khaoz_nav_world_verdict verdict, out NavBlockPlace? missing)
+    {
+        missing = verdict.verdict == (byte)khaoz_nav_verdict.KHAOZ_NAV_VERDICT_BLOCK
+            ? new(verdict.need.block.x, verdict.need.block.z) : null;
+        return verdict.verdict == (byte)khaoz_nav_verdict.KHAOZ_NAV_VERDICT_YES;
+    }
+
+    /// <summary>The open cells of a square of a path world by Z, X and rank, in an array of the shared pool. None when a
+    /// block of the square is missing.</summary>
+    internal khaoz_nav_cell[] RentWorldCells(Vector3 anchor, float extent, out int count, out NavBlockPlace? missing)
+    {
+        khaoz_nav_vector centre = NavNativeQuery.Vector(anchor);
+        khaoz_nav_cell[] cells = [];
+        while (true)
+        {
+            uint needed = 0;
+            khaoz_nav_block_need need;
+            int status;
+            fixed (khaoz_nav_cell* first = cells)
+                status = khaoz_nav_world_list_cells(Token, centre, extent, first, (uint)cells.Length, &needed, &need);
+            GC.KeepAlive(this);
+            if (status == (int)khaoz_status_code.KHAOZ_ERROR_INSUFFICIENT_CAPACITY)
+            {
+                // The loader may add blocks between two calls, so the room is asked for again.
+                if (cells.Length > 0) ArrayPool<khaoz_nav_cell>.Shared.Return(cells);
+                cells = ArrayPool<khaoz_nav_cell>.Shared.Rent((int)needed);
+                continue;
+            }
+            NavNativeStatus.ThrowIfFailed(status, "world cell");
+            missing = need.present == 0 ? null : new(need.block.x, need.block.z);
+            count = missing is null ? (int)needed : 0;
+            return cells;
+        }
     }
 
     /// <summary>The open cells of a square in the order of layer, Z and X, in an array of the shared pool.</summary>

@@ -10,7 +10,7 @@
     <None Include="../native/tests/fixtures/json/*" Link="Fixtures/json/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/*.tsv" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/session-document.json" Link="Fixtures/map/session-document.json" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../native/tests/fixtures/map/window-ground.json" Link="Fixtures/map/window-ground.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../native/tests/fixtures/map/window-*.json" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/water-scoped-files.json" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/prefab-inventory-files.json" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/prefab-instance-files.json" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
@@ -37,6 +37,10 @@
     <Compile Include="../KhaozEngine.Render.Tests/MapDoc/FarRoomFixtures.cs" Link="Map/Shared/FarRoomFixtures.cs" />
     <Compile Include="../KhaozEngine.MapDoc.Tests/Prefabs/Prefab*Fixtures.cs" Link="Map/Shared/%(Filename)%(Extension)" />
     <Compile Include="../KhaozEngine.TileWorld.Tests/TileWorld/TileRegionFileOracle.cs" Link="Tiles/TileRegionFileOracle.cs" />
+    <Compile Include="../KhaozEngine.TileWorld.Tests/TileWorld/TileFoliageRows.cs" Link="Tiles/TileFoliageRows.cs" />
+    <EmbeddedResource Include="Tiles/Oracle/TileWorldInteriors.cs" LogicalName="TileWorldInteriors.cs" />
+    <EmbeddedResource Include="Tiles/Oracle/TileInteriorRoofSamples.cs" LogicalName="TileInteriorRoofSamples.cs" />
+    <EmbeddedResource Include="Tiles/Oracle/TileInteriorInputs.cs" LogicalName="TileInteriorInputs.cs" />
     <None Update="Goldens/math.trace.sha256" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />

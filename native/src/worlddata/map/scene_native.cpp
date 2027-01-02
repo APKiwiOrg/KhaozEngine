@@ -4,8 +4,11 @@
 #include "effective_source_geometry.hpp"
 #include "map_text.hpp"
 #include "scene_dependency_store.hpp"
+#include "scene_foliage_metadata.hpp"
 #include "scene_generation.hpp"
 #include "scene_metadata_bytes.hpp"
+#include "scene_reach.hpp"
+#include "scene_slots.hpp"
 #include "surface_ranges.hpp"
 #include "surface_scope.hpp"
 
@@ -46,15 +49,15 @@ space_scope key_scope(patch_key_view key, const ground_frame& lattice, const spa
     const auto min_z = rect.minimum.z.to_double(fp);
     const membership_frame frame{nearest(static_cast<float>(min_x)), nearest(static_cast<float>(min_z))};
     const double ax = frame.x * frame_grid, az = frame.z * frame_grid;
-    return {
-        frame,
-        {static_cast<float>(min_x - ax), static_cast<float>(min_z - az)},
-        {static_cast<float>(rect.maximum.x.to_double(fp) - ax), static_cast<float>(rect.maximum.z.to_double(fp) - az)},
-        {},
-        {},
-        native_roles,
-        {},
-        limits};
+    return {frame,
+            {foliage_outward(min_x - ax, true), foliage_outward(min_z - az, true)},
+            {foliage_outward(rect.maximum.x.to_double(fp) - ax, false),
+             foliage_outward(rect.maximum.z.to_double(fp) - az, false)},
+            {},
+            {},
+            native_roles,
+            {},
+            limits};
 }
 
 scoped_acquisition_result acquire_key(const std::shared_ptr<const map_lease>& lease, const map_surface& surface,
@@ -89,45 +92,35 @@ scene_native_failure failure_of(const scoped_acquisition& acquired) noexcept {
 /// Takes in what a window holds of a patch. A fresh patch has no list yet, and a patch without a list is held whole.
 void take_held(scene_native_patch& patch, const map_effective_view& view, const space_patch_read& read, bool fresh,
                scene_acquisition_admission::workspace* workspace) {
+    const auto* before = patch.held ? &*patch.held : nullptr;
+    const auto drop = [&] {
+        if (workspace)
+            workspace->release(held_bytes(before));
+    };
     if (!read.aside) {
+        drop();
         patch.held.reset();
         return;
     }
-    if (!fresh && !patch.held)
+    if (!fresh && !before)
         return;
+    const auto counts = [&](const topology_record& record) {
+        return view.holds(read, record.id) || (before && record_counts(before, record.id));
+    };
+    const auto& records = patch.payload->data().records;
+    const auto count = static_cast<std::size_t>(std::ranges::count_if(records, counts));
+    if (workspace)
+        workspace->reserve(sizeof(held_record_ids) + sizeof(std::string_view) * count);
     held_record_ids ids;
-    for (const auto& record : patch.payload->data().records)
-        if (view.holds(read, record.id) || (patch.held && record_counts(&*patch.held, record.id)))
+    ids.reserve(count);
+    if (workspace)
+        workspace->reserve(sizeof(std::string_view) * (ids.capacity() - count));
+    for (const auto& record : records)
+        if (counts(record))
             ids.push_back(record.id);
     std::ranges::sort(ids, ordinal_less{});
-    const auto known = patch.held ? patch.held->size() : 0;
-    if (workspace)
-        workspace->reserve((fresh ? sizeof(held_record_ids) : 0) + sizeof(std::string_view) * (ids.size() - known));
+    drop();
     patch.held = std::move(ids);
-}
-
-/// A patch that no window has met and that stores a ring over the ground of the scene.
-template <typename Patches>
-std::optional<patch_key_view> ring_over(const scene_native_ground& ground, const Patches& present) {
-    if (ground.windows.empty())
-        return std::nullopt;
-    const fp::FpScope scope;
-    const auto reaches_in = [&](const topology_record& record) {
-        if (!std::holds_alternative<prism_domain>(record.value))
-            return false;
-        std::optional<space_pose> pose;
-        if (const auto at = ground.rows->poses.find({"Record", record.id}); at != ground.rows->poses.end()) {
-            const auto& row = at->second->pose;
-            pose = {row.x, row.y, row.z, row.yaw_radians, row.scale};
-        }
-        const auto extent = ring_extent(scope, record, pose);
-        return extent &&
-               std::ranges::any_of(ground.windows, [&](const auto& window) { return window.touches(*extent); });
-    };
-    for (const auto& [key, patch] : present)
-        if (patch.held && std::ranges::any_of(patch.payload->data().records, reaches_in))
-            return key;
-    return std::nullopt;
 }
 
 } // namespace
@@ -151,17 +144,44 @@ scene_native_result acquire_scene_native(map_lease lease, std::span<const patch_
         std::map<patch_key_view, scene_native_patch, surface_detail::key_less> present;
         std::set<std::string_view, ordinal_less> descriptors;
         scene_native_input result{std::make_shared<const map_lease>(std::move(lease)), {}, {}};
+        std::optional<scene_reach> reach;
+        if (!ground.windows.empty())
+            reach.emplace(
+                ground, *result.lease,
+                [&present](patch_key_view key) -> const surface_patch_view* {
+                    const auto at = present.find(key);
+                    return at == present.end() ? nullptr : &at->second.payload->data();
+                },
+                workspace);
+        std::optional<scene_slots> slots;
+        if (reach && (ground.rows->posed_floors || !ground.built.empty()))
+            slots.emplace(ground, *result.lease);
+        const auto whole = [&](patch_key_view key) {
+            const auto at = present.find(key);
+            return at != present.end() && !at->second.held;
+        };
+        bool needed_whole = false;
         for (std::size_t next = 0;; ++next) {
+            // No map that the engine accepts gets here, because a double tells the borders of each patch apart.
+            if (needed_whole && !whole(keys[next - 1]))
+                return scene_native_failure{scene_native_status::not_representable, {}};
             if (next == keys.size()) {
-                const auto ring = ring_over(ground, present);
-                // The window over a patch holds it whole, so no patch is asked for twice.
-                if (!ring || std::ranges::find(keys, *ring) != keys.end())
+                const auto reached = std::ranges::find_if(present, [&](const auto& row) {
+                    return reach && row.second.held && reach->counts(row.second.payload->data());
+                });
+                needed_whole = reached != present.end();
+                auto further = needed_whole ? std::optional(reached->first) : reach ? reach->next_near() : std::nullopt;
+                if (!further && slots)
+                    further = slots->next([&](patch_key_view key) { return present.contains(key); });
+                if (!further)
                     break;
-                keys.push_back(*ring);
+                keys.push_back(*further);
+            } else {
+                needed_whole = !ground.windows.empty();
             }
             const auto key = keys[next];
             // An earlier window may have read the patch for one record alone.
-            if (const auto prior = present.find(key); prior != present.end() && !prior->second.held)
+            if (whole(key))
                 continue;
             const auto* surface = result.lease->surface(key.surface_id);
             if (!surface)
@@ -225,6 +245,8 @@ scene_native_result acquire_scene_native(map_lease lease, std::span<const patch_
                     if (workspace)
                         workspace->reserve(56);
                     result.surfaces.push_back(pinned);
+                    if (slots)
+                        slots->known(pinned->ground.id);
                 }
             }
             for (const auto& read : window.view().reads) {
@@ -249,6 +271,8 @@ scene_native_result acquire_scene_native(map_lease lease, std::span<const patch_
                                                                             std::string(read.digest)})
                                   .first->second;
                 take_held(fresh, window.view(), read, true, workspace);
+                if (slots)
+                    slots->known(fresh.payload->data());
             }
             if (dependencies && payloads)
                 dependencies->remember_query(key, profile, kept, kept->retained_bytes(), *payloads,

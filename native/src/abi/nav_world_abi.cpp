@@ -92,6 +92,10 @@ khaoz_status acquire_world(khaoz_worldstore_token token, world_view& held, const
     return KHAOZ_OK;
 }
 
+khaoz_status acquire_drop(khaoz_worldstore_token token, std::shared_ptr<const world_hold>& held) {
+    return drops.acquire(token, held);
+}
+
 khaoz_status store_route(std::shared_ptr<world_hold> held, khaoz_worldstore_token& token) {
     return held ? routes.insert(std::make_shared<route_hold>(std::move(held)), token) : KHAOZ_OK;
 }
@@ -306,7 +310,9 @@ khaoz_status KHAOZ_CALL khaoz_nav_drop_hold(khaoz_worldstore_token route, const 
         for (uint32_t i = 0; i < count; ++i)
             picked[i] = {places[i].x, places[i].z};
         auto keeping = held->drop(std::span(picked).first(count));
-        return keeping ? drops.insert(std::move(keeping), *drop) : KHAOZ_ERROR_INVALID_ARGUMENT;
+        if (!keeping)
+            return KHAOZ_OK;
+        return *keeping ? drops.insert(std::move(*keeping), *drop) : KHAOZ_ERROR_INVALID_ARGUMENT;
     });
 }
 

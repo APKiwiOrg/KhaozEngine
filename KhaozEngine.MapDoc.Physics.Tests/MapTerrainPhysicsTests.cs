@@ -37,15 +37,30 @@ public class MapTerrainPhysicsTests
         Assert.Equal(1, MapBoundarySurface.ThreadPatchWalks - before);
     }
 
-    /// <summary>One wall takes its upper heights from a ceiling beside the window, and one hangs far away on a chain that the portal of the window names. A third stands there too, and the window does not hold its chains.</summary>
+    /// <summary>One wall takes its upper heights from a ceiling beside the window, one runs through the window from far away to far away, one cuts its corner, and one passes it with the box around its lines over the window. Another hangs far away on a chain that the portal of the window names, and it is not solid here.</summary>
     [Fact]
     public void AWindow_GivesItsOwnWallsAndNoGroundBesideIt()
     {
         var view = MapScopedSurfaces.Acquire(MapDocumentSurfaceSource.Capture(WindowGroundFixtures.Document()), ScopeFixtures.Around(WorldFrame.Origin, 1, 0.5f, 0.25f), []);
         using var terrain = MapTerrainPhysics.Compile(view, new());
-        string[] mine = [MapTerrainPhysics.PatchChunkPrefix(WindowGroundFixtures.Near), MapTerrainPhysics.StripChunkPrefix("wall"), MapTerrainPhysics.StripChunkPrefix("hung")];
+        string[] mine = [MapTerrainPhysics.PatchChunkPrefix(WindowGroundFixtures.Near), MapTerrainPhysics.StripChunkPrefix("wall"), MapTerrainPhysics.StripChunkPrefix("across"), MapTerrainPhysics.StripChunkPrefix("over-the-corner"), MapTerrainPhysics.StripChunkPrefix("past-the-corner")];
         Assert.All(mine, prefix => Assert.Contains(terrain.Chunks, chunk => chunk.ChunkId.StartsWith(prefix, StringComparison.Ordinal)));
         Assert.All(terrain.Chunks, chunk => Assert.Contains(mine, prefix => chunk.ChunkId.StartsWith(prefix, StringComparison.Ordinal)));
+    }
+
+    /// <summary>A window finds ground up to one cell beside it, and that patch is solid with its wall or not at all.</summary>
+    [Theory]
+    [InlineData(94, false)]
+    [InlineData(126.5f, false)]
+    [InlineData(127.5f, true)]
+    [InlineData(128.5f, true)]
+    public void APatchAtTheEndOfAWindow_IsSolidWithItsWallOrNotAtAll(float end, bool solid)
+    {
+        using var fixture = GroundRowFixtures.WithWall();
+        using var terrain = MapTerrainPhysics.Compile(GroundRowFixtures.Window(fixture, false, 32, end).SurfaceView, new());
+        bool Has(string prefix) => terrain.Chunks.Any(chunk => chunk.ChunkId.StartsWith(prefix, StringComparison.Ordinal));
+        Assert.Equal(solid, Has(MapTerrainPhysics.PatchChunkPrefix(new(GroundRowFixtures.Floor, 2, 0))));
+        Assert.Equal(solid, Has(MapTerrainPhysics.StripChunkPrefix(GroundRowFixtures.Wall)));
     }
 
     [Fact]

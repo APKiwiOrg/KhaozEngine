@@ -27,7 +27,7 @@ public sealed class ShaderBundleCachePublicationTests : ShaderBundleCacheCase
         Assert.NotEmpty(diagnostics.ToString());
 
         var pins = SlangcPins.Load(PinsPath);
-        var compiler = SlangcResolver.ResolveToolchain(pins, slangcOverride: null, SlangcResolver.DefaultCacheRoot());
+        var compiler = PinnedCompiler.Resolve();
         var refusal = Assert.Throws<ShaderBuildException>(() => ShaderBundleBuilder.BuildToFile(manifest, compiler,
             pins.Version, Environment.GetEnvironmentVariable, TextWriter.Null, output, Cache,
             sharedCacheRoot: null, strictDiagnostics: true));
@@ -45,18 +45,16 @@ public sealed class ShaderBundleCachePublicationTests : ShaderBundleCacheCase
         var manifest = ComputeManifest;
         var compiler = Path.Combine(_folder, OperatingSystem.IsWindows() ? "slangc.cmd" : "slangc");
         var pins = SlangcPins.Load(PinsPath);
-        var realCompiler = ResolvePinnedCompiler(pins);
-        File.WriteAllText(compiler, OperatingSystem.IsWindows()
+        var realCompiler = PinnedCompiler.Resolve().Executable;
+        ExecutableStub.Write(compiler, OperatingSystem.IsWindows()
             ? $"@\"{realCompiler}\" %*\r\n"
             : $"#!/bin/sh\nexec '{realCompiler.Replace("'", "'\\''", StringComparison.Ordinal)}' \"$@\"\n");
-        if (!OperatingSystem.IsWindows())
-            File.SetUnixFileMode(compiler, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         var output = Path.Combine(_folder, "bundle.json");
         using var error = new StringWriter();
         Assert.True(RunBuild(manifest, output, error, compiler) == 0, error.ToString());
         var firstBundle = File.ReadAllBytes(output);
 
-        File.WriteAllText(compiler, OperatingSystem.IsWindows()
+        ExecutableStub.Write(compiler, OperatingSystem.IsWindows()
             ? $"@if \"%~1\"==\"-version\" (echo {pins.Version}& exit /b 0)\r\n@exit /b 1\r\n"
             : $"#!/bin/sh\nif [ \"$1\" = '-version' ]; then echo '{pins.Version}'; exit 0; fi\nexit 1\n");
 

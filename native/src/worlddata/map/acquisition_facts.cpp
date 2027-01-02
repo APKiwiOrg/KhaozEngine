@@ -6,6 +6,7 @@
 #include "membership_byte_sizes.hpp"
 #include "normal_form.hpp"
 #include "refusal_error.hpp"
+#include "room_rings.hpp"
 #include "root_surfaces.hpp"
 #include "surface_ranges.hpp"
 
@@ -204,6 +205,8 @@ void acquisition_facts::read(patch_answer answer, bool digest_vouched) {
             if (!record_ids_.try_emplace(record.id, record_row{anchor, &record, false}).second)
                 reject(refusal(reason::identity_duplicate).patch(anchor).record_id(record.id).field_path("Id"));
         }
+        if (const auto parted = parted_room_ring(anchor, answer.patch->data().records))
+            reject(*parted);
     }
     if (answer.status == surface_patch_status::known_empty) {
         surface_slot_rect rect{};
@@ -223,12 +226,6 @@ bool acquisition_facts::give(record_ref value) {
     if (const auto* footprint = std::get_if<space_footprint>(&at->second.record->value))
         footprints_.emplace(at->first, footprint);
     return true;
-}
-
-void acquisition_facts::give_all(patch_key_view anchor) {
-    if (const auto* read = read_at(anchor); read && read->patch)
-        for (const auto& record : read->patch->data().records)
-            give({record.id, anchor});
 }
 
 void acquisition_facts::set_aside(patch_key_view anchor, bool aside) {

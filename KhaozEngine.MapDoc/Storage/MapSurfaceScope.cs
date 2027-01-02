@@ -15,6 +15,8 @@ public sealed record MapSurfaceScope(WorldFrame Frame, Vector2 LocalMin, Vector2
     internal MapPageBudget? SharedBudget { get; init; }
     internal Scene.MapSceneAdmission? SceneAdmission { get; init; }
     internal IReadOnlySet<string>? DiscoverySurfaces { get; init; }
+    /// <summary>The window needs cells and heights alone, so it takes in no record.</summary>
+    internal bool GroundAlone { get; init; }
     public Vector2 LocalMin { get; init; } = ValidateInitial(LocalMin, LocalMax, MinY, MaxY, Roles, SpaceIds, Limits);
     public IReadOnlyList<MapSurfaceRole> Roles { get; init; } = Array.AsReadOnly(Roles.ToArray());
     public IReadOnlyList<string>? SpaceIds { get; init; } = SpaceIds is null ? null : Array.AsReadOnly(SpaceIds.ToArray());
@@ -65,6 +67,8 @@ internal readonly record struct MapExactRect(MapExactValue MinX, MapExactValue M
 {
     internal bool Touches(MapExactRect b) => MinX.CompareTo(b.MaxX) <= 0 && MaxX.CompareTo(b.MinX) >= 0 &&
         MinZ.CompareTo(b.MaxZ) <= 0 && MaxZ.CompareTo(b.MinZ) >= 0;
+    internal bool Contains(MapExactRect b) => MinX.CompareTo(b.MinX) <= 0 && MaxX.CompareTo(b.MaxX) >= 0 &&
+        MinZ.CompareTo(b.MinZ) <= 0 && MaxZ.CompareTo(b.MaxZ) >= 0;
 }
 
 /// <summary>Exact rectangle conversion shared by window reads, queries and reverse-knowledge checks.</summary>
@@ -77,11 +81,13 @@ internal static class MapSurfaceRanges
         if (frame.RowDirection == MapRowDirection.NegativeZ) (minZ, maxZ) = (maxZ.Negate(), minZ.Negate());
         try
         {
-            return new(checked(world.MinX.Divide(unit).Floor() - 1), checked(minZ.Divide(unit).Floor() - 1),
-                checked(world.MaxX.Divide(unit).Ceiling() + 1), checked(maxZ.Divide(unit).Ceiling() + 1));
+            return new(checked(world.MinX.FloorOfQuotient(unit) - 1), checked(minZ.FloorOfQuotient(unit) - 1),
+                checked(world.MaxX.CeilingOfQuotient(unit) + 1), checked(maxZ.CeilingOfQuotient(unit) + 1));
         }
         catch (OverflowException) { throw new MapExactOverflowException(); }
     }
+    /// <summary>The rule of the search for ground that stands on its lattice. It looks one cell further than the window.</summary>
+    internal static bool Meets(MapExactRect window, MapLatticeFrame frame, MapSurfacePatch patch) => Rectangle(patch).Overlaps(Cells(window, frame));
     internal static MapSlotRect Slots(MapCellRect cells) => new(Floor(cells.MinX, 64), Floor(cells.MinZ, 64),
         checked(Floor(checked(cells.MaxXExclusive - 1), 64) + 1), checked(Floor(checked(cells.MaxZExclusive - 1), 64) + 1));
     internal static long Floor(long value, int divisor) => value / divisor - (value % divisor < 0 ? 1 : 0);

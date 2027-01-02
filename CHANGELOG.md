@@ -16,18 +16,29 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   span and the patch when a patch that was not read refused the question.
 - A window of a map no longer takes in buildings that it does not touch because of a roof link or a roof group. A link
   in the map itself that names a group, as unpacking a building leaves it, reached over the whole map, and a group over
-  all ground between its rooms. A link stands at its roof now, and a group comes with its links and buildings. A tool that
-  counts what a window holds, such as its objects, reads or bytes, finds fewer there. A roof that such a building names
-  stays a roof in every window. **Breaking.** `MapSceneResourceMetadata.Bounds` can be null.
+  all ground between its rooms. A link stands at its roof now, and a group comes with its links and buildings. A point
+  beside all ground, near an unpacked building with a roof, now answers that nothing is there. Before, such a window
+  could answer that geometry is missing, because it held a room of that building without the ground around it. A tool
+  that counts what a window holds, such as its objects, reads or bytes, finds fewer there. A roof that such a building
+  names stays a roof in every window. **Breaking.** `MapSceneResourceMetadata.Bounds` can be null.
 - A window of a map no longer follows connected ground from patch to patch. It read every patch of a long row, and more
-  than eight in a row refused it with `MaxRecordDepth`. It takes in the patches that it lies over, what touches them
-  and what those records name. A patch that is read for one record gives that record and its heights: its other records
-  are not in the window, and the terrain there is not drawn. Neither is the ground next to it that a scene holds only
-  for the fade at a common edge. A view, an editor view included, shows no ground of a patch that its window does not
-  lie over, and `MapTerrainPhysics.Compile` makes no collision there. A wall strip or an opening that takes its heights
-  from another patch now brings that patch, where the window refused before. The digest of a window
-  (`MapReadWitness.ScopedDigest`) and the dependency digest of its plants change where it got smaller. The engine saves
-  neither. **Breaking** for a tool that reads records, drawn terrain or collision of patches outside of its window.
+  than eight in a row refused it with `MaxRecordDepth`. It takes in the patches that it lies over, what touches them and
+  what those records name. A patch that is read for one record gives that record, its heights and those of its other
+  records that lie over the window, also where a pose has moved them. The rest is not in the window, and the terrain
+  there is not drawn. Neither is the ground next to it that a scene holds only for the fade at a common edge. A view, an
+  editor view included, shows no ground of a patch that its window does not lie over, and `MapTerrainPhysics.Compile`
+  makes no collision there. A wall strip or an opening that takes its heights from another patch now brings that patch,
+  where the window refused before. Where only the lines of other walls lead to a wall on a moved floor, it comes as long
+  as that floor lies within one slot of 64 cells of the window. A wall or stairs that stand over the window but
+  over no ground at all come only when something else brings the patch that stores them. The release before showed such a
+  wall by luck, because it read more patches. What a window reads to find a wall counts toward its limits, so one that
+  just kept a limit before can be refused now. The digest of a window (`MapReadWitness.ScopedDigest`) and the dependency
+  digest of its plants change where it got smaller. The engine saves neither. **Breaking** for a tool that reads
+  records, drawn terrain or collision of patches outside of its window.
+- `MapQueryLimits.MaxPageReads` is 128 by default. It was 32. A window holds the ground just beside its border whole, so
+  it reads more, and over ground with a patch in every square the old default refused nearly every window. The checks
+  that follow from this limit, `MaxPageMetadataChecks` and `MaxPageRangeOperations`, grow with it. The digest of a window
+  with the default limits changes, and the engine saves none. A caller that wants the old limit names it.
 - A window over ground with a footprint in each patch and another floor beside it opens. It could be refused as
   `Corrupt` with `ReferenceMissing`, although the map is right, because a scene did not ask for the neighbours of a
   patch that it had read before for one record alone.
@@ -45,6 +56,34 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   ground that it leaves alone, and the index of the ground takes cells that lie side by side as one rectangle. Opening,
   resolving and saving a map use the same index. The surfaces of prefabs, ground with a pose of its own and the ground
   under plants that an edit works out again are still encoded.
+- A window of a map that ends less than a cell before a patch of ground opens. It was refused as `Corrupt` with
+  `ReferenceMissing` when that patch named another floor, because the window finds the patch and the scene had not read
+  it. The same refusal met an object or marker that takes its height from the ground beside such a patch, and two
+  buildings that paint one floor with such a patch between them. Ground that starts less than a cell beside a window is
+  now always in it, also when nothing else brings that floor. So is a moved floor whose own cell numbers are very large,
+  which the rounding of these numbers could hide from a window beside it or over its edge.
+- A room whose floor and ceiling have cells of two sizes with many digits, such as 2147483647/2147483629 m, opens. Its
+  window was refused as `NotRepresentable`. So was a window with its border just beside a multiple of 128 metres, and a
+  question at a place there, where a floor has cells of such a size, 33333333/100000000 m for one. The cell of a place
+  needs only its whole number to fit now, and not the fraction that gives it. Water near rooms over more than 4,194,304
+  floor cells of such a size is refused with `MaxBoundCells` now. The last release compiled it, because its count never
+  ran there.
+- A window of a map that asks for some roles of ground alone, or cuts the height, gives each record together with what
+  it names. A room over the ceiling of a cave could come without its parent when only the footprint of the cave had
+  asked for that ceiling, and the answer still said that it was complete.
+- `MapReanchorRecords` moves a room to another patch together with its ring, the `MapPrismDomain` that bounds it. Such
+  a move was always refused with `ReferenceMissing`, because its ring and the rings of the rooms inside it kept naming
+  the old patch.
+- A room and its ring, the `MapPrismDomain` that bounds it, are stored in one patch, of the map or of a building. The
+  editors of the engine always store them so. An edit that would part them, a save, a building file and every window that
+  reads one of the two are refused with the new `MapDocumentRefusal.SpacePrismPatchMismatch`, which names the room and
+  both patches. A room with no ring at all gives this reason instead of `SpaceRoomOccupancyInvalid`. **Breaking** for
+  code that stores them apart, and for a tool that adds a room to a building file before its ring. Before, a window over
+  such a room said that its geometry is missing.
+- A scene window over a part of a placed building that stands beyond its floors, such as the walls of a porch, stairs at
+  an outside wall or the room of a shed, holds these records, so the walls are drawn and solid there. A window had them
+  only when it also lay over the ground that stores them. A wall or stairs that reach out of the box around the floors,
+  rooms, objects and lights of the building are still missed there, as in the last release (#2603).
 - A scene window of a map finds a water body at its transformed place, as it does with a light and a marker. A body
   that was moved with a building before unpacking was found at its old place, and a window at the new place missed it.
 - An object is a roof in every window of a map as soon as the map or any standing building names it. Before, a window
@@ -200,6 +239,21 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Picks follow water that a draw collected again, and a pick that failed while it collected water is answered the next time.
 - The terrain and water of a `TileWorldMapSource` stay as they were when the source was created. Footprints and markers
   still read the document, so keep it and its catalogs unchanged while a source is in use.
+- **Breaking.** The C# copies of rules that the native library decides are gone. Nothing in the engine called them.
+  - `TileWorldInteriors` with `Collect`, `LastIssues` and `CellSizeFor`. Give `TileWorldViewOptions` its `InteriorMeshes`
+    and a prop layer with `CutInsideInteriors`, and read `TileWorldView.AppliedInteriorCut`. Its `Window.CellSize` is the
+    cell size, and `TileWorldViewOptions.Log` gets the issues. Without a view there is no such question any more.
+  - `TileGroundMesher.CornerMaterial` and `CornerJitter`. Read a corner vertex of `TileGroundMesher.Build` in a
+    triangle that no overlay paints. `Color` has the weight 1 for one of the four slots in `Uv` and `Tangent.XY`, and
+    `Tangent.Z` is the brightness. With `IdentitySlotMap` the slot is the material id, up to id 62. `JitterAmplitude` of
+    the options sets the amplitude. A corner that no drawn tile touches has no vertex, and there is no other way to ask
+    for it.
+  - `TileGroundMesher.CornerColor`, and `Jitter`, `Blend` and `Void` of `TileColors`. For a tile's colour without the
+    renderer, such as a minimap, use `KhaozEngine.TileWorld.WorldMap`, which reads the catalog colours without jitter or
+    blend, paints an overlay over its whole tile and leaves an unknown underlay transparent. The brightness of drawn
+    ground is `Tangent.Z`.
+  - `TileGroundHeight.TrySample`, which no release had. `TileGroundTriangles.IsDrawable` says whether the tile draws
+    ground, and `TileDocumentGroundHeight.HeightAt` gives its height. It takes tile units and clamps the plane.
 - Prefab turns and stamps report object or marker bounds errors when an anchor cannot fit in a signed tile
   coordinate. Scatter skips jittered points outside the rect, and wide region queries scan loaded regions
   in the same order as a walk of the grid.
@@ -521,6 +575,47 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - `khaoz_tiles_read_ground_snapshot` copies the drawn tiles with their triangles, the ground fingerprint and, on
     request, the content identity of the world.
   - Both count first. A call without room gives the counts that are enough and leaves the arrays as they are.
+- Native ABI 70 tells on which level of a ground path world a body is, where floors lie above each other.
+  - `khaoz_nav_world_check_levels` answers for the leg that a body follows, and `khaoz_nav_world_stands_under` names the
+    stand under it. Only a stand of the level under the feet says yes, by the height at which the body would rest at
+    their very point, so it also holds for a low body between floors close above each other.
+  - Where the level has no stand and no other one is near, or the feet could be on the slope of a floor without one, the
+    verdict is the new `KHAOZ_NAV_VERDICT_UNSURE`. The body goes on towards the waypoint, which always lies on a stand.
+  - With `close_missing` a block that is not loaded counts as one without ground.
+  - A route waits for, and holds, the blocks within half a cell more than the body's radius, because the height beside
+    it depends on them.
+  - A search for cells that the caller chose answers `CHANGED` when a block of the goal's square is replaced, also when
+    it has not come there yet.
+  - No public managed type uses them yet.
+- Native ABI 71 lets a body follow a drop over an edge on a ground path world.
+  - `khaoz_nav_world_read_drop` tells for two stands of a route whether a drop leads from one to the other, over an edge
+    or down a slope, where the feet rest at both ends, how the body tries it out and which columns lie under both feet.
+  - `khaoz_nav_square_desc` has the new field `trials`, one `khaoz_nav_drop_trial` for each map. A square file keeps
+    these 12 bytes for each body. Numbers that are not above zero and below 2^31 are refused with
+    `KHAOZ_NAV_PIECE_REASON_VALUE`.
+  - `khaoz_nav_drop_hold` answers `KHAOZ_OK` with zero when the route has let go. It was `KHAOZ_ERROR_INVALID_ARGUMENT`,
+    which now only means a place that the route does not hold.
+  - Beside the way of a drop a square relies on the blocks within twice the radius of the body that takes it. Wide
+    bodies can rely on more blocks than before.
+  - No public managed type uses them yet.
+- Native ABI 72 lets a body follow a drop down a slope on a ground path world. Before, only whole maps could.
+  - `khaoz_nav_square_desc` has the new field `descents`, one `khaoz_nav_descents` for each map or null. It holds for
+    every drop down a slope the faces under its way, what each is to the drop, the columns near a steep face and the
+    names of the owners. A square file keeps each face once for a block.
+  - A drop down a slope without a record, or a record without such a drop, is refused with the new
+    `KHAOZ_NAV_PIECE_REASON_DESCENT`. A block holds at most 4,096 faces for a body, a drop 1,024. A record with a solid
+    that has no face on the way, or with a name that is white space alone or no UTF-8, is refused with
+    `KHAOZ_NAV_PIECE_REASON_VALUE`.
+  - `khaoz_nav_drop_rows` has the new last member `descent`, and `khaoz_nav_world_read_drop` fills it for a slope.
+  - Profiles with `AllowTerrainDescents` can stand on a path world. No public managed type makes one yet.
+- `ContactDropRuntimeRefusal.ShapesChanged` is new. `RangeSteering.DropRefusal` has it when the live shapes under a slope
+  drop are not the ones of the bake, on whole maps too. Such a drop said only `Blocked` before.
+- An exception or a missing answer in the first hold of a slope drop no longer breaks the next tick, on whole maps too.
+- The message of `NavBakeLoadStatus.EngineChanged` says that the map has to be baked again with this engine.
+- `PathFollower` gives no direction where it gave one that is not a number: when the point that it follows lies exactly
+  above or below the feet, as a waypoint on the next floor or a partial route that ends right below its goal.
+- `GroundPursuitDetail` has two new members at its end, `MapNotLoaded` and `MapChanged`, for maps that are loaded in
+  pieces. No profile that a game can make gives them yet. A `switch` over all members needs them.
 - Native ABI 33 adds `khaoz_gpu_framebuffer_describe`, which reports the pipeline attachment shape of Vulkan and
   Metal framebuffers, `khaoz_gpu_device_frame_boundary_with_trace`, which can start a Metal capture to a
   caller-supplied path at a frame boundary, and `khaoz_gpu_device_drain_for_close`, which waits for submitted
@@ -717,6 +812,12 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 - Reduce CPU cost when certifying triangle water beds while preserving the packed atlas, exact reconstruction
   bound and refusal order.
+- A ground path map keeps a slope that a body may walk down when a narrow strip of a neighbouring tile lies beside it.
+  A strip that is no wider than the recorded drift of its own triangle no longer refuses the slope. A map whose
+  terrain has such drift is stored with evidence encoding 6. A file with encoding 5 is refused and has to be baked
+  again with this engine. Navigation squares that were cut from an older bake can still be read, but they lack some
+  slopes, so cut them again after the new bake. Exact terrain keeps every byte of its bake.
+  [#2606](https://github.com/APKiwiOrg/KhaozEngine/issues/2606)
 - Prepare terrain descent certificates with shared exact fractions and reuse clipped columns and identical steep
   bands across links in one preparation call. Axis-aligned clipping and precomputed face height planes
   reduce the exact arithmetic in each column. Certificates, routes and refusals retain their previous results.
@@ -844,7 +945,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   scene thread compares one number instead of digesting and copying the world, which takes 0.02 ms instead of 70 ms with
   30 regions and 4,500 objects. An unchanged field is not published again.
 - An interior cut leaves out a room whose ceiling is below its floor (#2280) and a roof with a triangle that is not
-  finite, with one log line each. A world that only the managed collector can read has no cut and logs
+  finite, with one log line each. A world that the native collector does not take has no cut and logs
   `interior.managed-only`.
 - Props turn with the correctly rounded sine and cosine of the native library wherever the engine places them: drawn,
   merged, outlined, as animated foliage and as the static physics collider of a chunk or a dungeon. A placement has the
@@ -1046,7 +1147,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 69 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 72 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)
@@ -1264,7 +1365,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   extents, including walls that use the frame, even when the patch files keep the same bytes.
   [#1903](https://github.com/APKiwiOrg/KhaozEngine/issues/1903)
 - `TileDocumentGroundHeight` places presented bodies on the same ground triangles used by the terrain mesh and
-  colliders, including authored overlay cuts. `TileGroundHeight.TrySample` exposes that surface to headless callers.
+  colliders, including authored overlay cuts.
   [#1479](https://github.com/APKiwiOrg/KhaozEngine/issues/1479)
 - Legacy ground navigation can bake and follow uphill and sideways routes on smooth physics slopes. A grounded
   capsule takes clearance vertically on a verified inclined plane, so it can reach the waypoint. Stair edges
@@ -1566,6 +1667,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `LoadSkinnedMesh` or `CreateSkinnedMeshView`.
 - An external glTF image is named by the file its bytes come from. A name with a percent escape and a `..` could take
   the identity of another file, so a model could draw with the picture of a model loaded before it.
+- A `ChatBox` that stands at its last line stays there when its height changes. When it became lower, it showed older
+  lines.
 - Fixed `AutomationHost.Dispose` hanging on macOS 27.3 while its listener waited for a connection. The listener
   now accepts with a cancellable call that disposal cancels before it stops the listener. (Closes #2221)
 

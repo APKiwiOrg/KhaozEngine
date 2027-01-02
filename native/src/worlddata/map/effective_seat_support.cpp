@@ -93,20 +93,23 @@ prefab_placement_binding world_support_request(const fp::FpScope& scope, prefab_
     return binding;
 }
 
+space_scope support_seat_scope(exact_point point, const space_query_limits& limits) {
+    const membership_frame frame{annotation_frame_index(point.x), annotation_frame_index(point.z)};
+    const auto x = local(point.x, frame.x);
+    const auto z = local(point.z, frame.z);
+    return {frame, {x - 2, z - 2}, {x + 2, z + 2}, {}, {}, roles, {}, limits};
+}
+
 effective_support sample_effective_support(const fp::FpScope&, exact_point point,
                                            const prefab_placement_binding& binding,
                                            const effective_support_query& input) {
     point.y = exact_annotation_value(binding.reference_y.value_or(0));
-    const membership_frame frame{annotation_frame_index(point.x), annotation_frame_index(point.z)};
-    const auto x = local(point.x, frame.x);
-    const auto z = local(point.z, frame.z);
+    const auto seat = support_seat_scope(point, input.limits);
+    const auto frame = seat.frame;
     std::optional<scene_acquisition_admission::workspace> workspace;
     if (input.admission && input.admission->shared())
         workspace.emplace(input.admission->shared()->begin());
-    const acquisition_request request{{frame, {x - 2, z - 2}, {x + 2, z + 2}, {}, {}, roles, {}, input.limits},
-                                      input.asset_hashes,
-                                      effective_policy,
-                                      effective_policy,
+    const acquisition_request request{seat, input.asset_hashes, effective_policy, effective_policy,
                                       workspace ? &*workspace : nullptr};
     if (input.admission)
         input.admission->before_scope(request.scope);
@@ -133,7 +136,7 @@ effective_support sample_effective_support(const fp::FpScope&, exact_point point
         reject(refusal(refusal_reason::prefab_state_unreadable));
     const membership_cold_view prepared((*window)->view());
     const auto surface = binding.kind == "Surface";
-    const support_request support{{frame, x, point.y.to_single(), z},
+    const support_request support{{frame, local(point.x, frame.x), point.y.to_single(), local(point.z, frame.z)},
                                   binding.surface_id,
                                   binding.space_id,
                                   {},

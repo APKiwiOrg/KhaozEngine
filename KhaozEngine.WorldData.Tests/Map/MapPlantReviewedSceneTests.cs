@@ -73,7 +73,7 @@ public sealed class MapPlantReviewedSceneTests
             set.Patches.Add(roof.Key, roof);
         }
         if (scene is "room-without-alias" or "bound-after-budget" or "bound-alias-after-budget")
-            floor.Records.Add(new MapSpaceDoc("room", MapSpaceKind.Room, null,
+            floor.Records.Add(new MapSpaceDoc("room", scene == "bound-after-budget" ? MapSpaceKind.Cave : MapSpaceKind.Room, null,
                 scene == "bound-after-budget" ? null : new MapRecordRef("gone", floor.Key), [], [], [], []));
         if (band) floor.Records.Add(new MapSpaceDoc("room", MapSpaceKind.Exterior, null, null, [], [], [], []));
         if (scene is "opening-elsewhere" or "opening-after-budget")

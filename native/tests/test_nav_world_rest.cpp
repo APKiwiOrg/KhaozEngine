@@ -255,4 +255,65 @@ TEST_SUITE("nav_world_rest") {
         CHECK(along_step.height == 0.0F);
         CHECK(along_stair.height == doctest::Approx(0.175F));
     }
+
+    TEST_CASE("a block stores how far a body can rest from the height in the middle of the column of a stand") {
+        auto bridge = nav_test::footbridge();
+        bridge.lift = 0.03F;
+        // From the first of these the corner between them lies one and a half steps down.
+        bridge.at({0, 16, 1}) = 1.17F;
+        bridge.at({0, 17, 1}) = 0.78F;
+        bridge.at({0, 17, 2}) = 0.39F;
+        for (int x = 0; x < bridge.width; ++x)
+            for (int z = 6; z < bridge.height; ++z)
+                bridge.at({0, x, z}) = 0.2F * static_cast<float>(x) - 0.15F * static_cast<float>(z);
+        const nav_test::loaded_world loaded(bridge, {52, 60});
+        const nav_test::world_token world(loaded.pieces);
+        const auto centers = loaded.world->centers();
+        std::size_t inside = 0, tilted = 0;
+        for (const auto& row : loaded.world->blocks()) {
+            const auto& body = row.bodies[0];
+            for (int z = 0; z < nav::block_side; ++z)
+                for (int x = 0; x < nav::block_side; ++x)
+                    for (unsigned rank = 0; rank < body.stand_count(x, z); ++rank) {
+                        const auto surface = body.surface_of({x, z, static_cast<uint8_t>(rank)});
+                        const float spread = body.spread(surface, {x, z});
+                        if (x == 0 || z == 0 || x == nav::block_side - 1 || z == nav::block_side - 1) {
+                            CHECK(std::isinf(spread));
+                            continue;
+                        }
+                        const khaoz_nav_stand stand{row.place.x * nav::block_side + x,
+                                                    row.place.z * nav::block_side + z, rank};
+                        const auto [middle_x, middle_z] = centers.at(stand.x, stand.z);
+                        float farthest = 0.0F;
+                        for (const float off_z : {-0.12499F, -0.06F, 0.0F, 0.06F, 0.12499F})
+                            for (const float off_x : {-0.12499F, -0.06F, 0.0F, 0.06F, 0.12499F}) {
+                                const khaoz_nav_rest_point point{middle_x + off_x, middle_z + off_z, stand};
+                                khaoz_nav_rest rest{};
+                                REQUIRE(khaoz_nav_rest_heights(world.value(), &point, 1, &rest) == KHAOZ_OK);
+                                REQUIRE(rest.stand.rank == rank);
+                                farthest = std::max(farthest, std::abs(rest.height - body.resting(surface)));
+                            }
+                        CAPTURE(stand.x);
+                        CAPTURE(stand.z);
+                        CHECK(spread >= farthest);
+                        CHECK(spread <= farthest + 0.001F);
+                        ++inside;
+                        tilted += static_cast<std::size_t>(farthest > 0.0F);
+                    }
+        }
+        CHECK(inside > 100);
+        CHECK(tilted > 50);
+        // What it takes is part of the storage that the limit of a server counts.
+        level_map ground(nav::block_side, nav::block_side);
+        ground.fill(0, 0.0F);
+        const nav_test::loaded_world level(ground);
+        for (int z = 0; z < ground.height; ++z)
+            for (int x = 0; x < ground.width; ++x)
+                ground.at({0, x, z}) = 0.1F * static_cast<float>(x);
+        const nav_test::loaded_world sloping(ground);
+        const auto bytes = [](const nav_test::loaded_world& of) {
+            return of.pieces.blocks.begin()->second->storage_bytes();
+        };
+        CHECK(bytes(sloping) == bytes(level) + nav::block_columns * sizeof(float));
+    }
 }

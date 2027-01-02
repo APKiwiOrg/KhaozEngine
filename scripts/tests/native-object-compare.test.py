@@ -5,8 +5,19 @@ import json
 import unittest
 
 from side_by_side import SideBySide
-from native_object_fixture import RID, TODAY, Fixture
+from native_object_fixture import MAC_NOTICE_INPUTS, RID, TODAY, Fixture
+from native_object_policy import MAC_RID
 from native_stage import library_path, read_inventory, symbol_path, write_inventory
+
+MAC_OBJECT = "src/physics/CMakeFiles/Jolt.dir/body.cpp.o"
+
+
+def mac_evidence(stage, digest, sdk, object_name=MAC_OBJECT):
+    entry = read_inventory(stage)[MAC_RID]
+    return {"qualified-build.json": json.dumps(dict(rid=MAC_RID, source=entry["source"],
+            reused_objects=entry["reused_objects"], notice_inputs=MAC_NOTICE_INPUTS, mac_toolchain=dict(digest=sdk * 64,
+            compiler="Apple clang fixture", sdk=f"MacOSX ({sdk})"))),
+            "shipping-objects.txt": f"{digest * 64}  {object_name}\n"}
 
 
 class CompareTests(Fixture):
@@ -42,7 +53,14 @@ class CompareTests(Fixture):
             (self.host / path).write_text(json.dumps(
                 {"workflow_runs": finished + [run for run in self.reruns if run["head_sha"] == head]}))
         part = self.part(fresh, rid) if fresh else self.fresh_part(rid)
-        outputs = self.run_script("compare", "--rid", rid, "--stage", str(part), "--finding", str(finding), code=code,
+        args = []
+        if rid == MAC_RID:
+            results = self.temp / "fresh-results"
+            results.mkdir(exist_ok=True)
+            for name, contents in mac_evidence(part, "a", "1").items():
+                (results / name).write_text(contents)
+            args = ["--results", str(results)]
+        outputs = self.run_script("compare", "--rid", rid, "--stage", str(part), "--finding", str(finding), *args, code=code,
                                   **environment)
         if not finding.exists():
             return None
@@ -67,6 +85,32 @@ class CompareTests(Fixture):
         self.publish_pull_request(self.stage("partner", reused=7), run_id=42, head=self.head)
         finding = self.compare()
         self.assertEqual(("equal", []), (finding["status"], finding["differences"]))
+
+    def test_mac_compares_shipping_objects_from_the_logged_upload(self):
+        for digest, sdk, object_name, corrupt, expected in (
+            ("a", "1", MAC_OBJECT, False, "equal"),
+            ("b", "1", MAC_OBJECT, False, "different"),
+            ("b", "2", MAC_OBJECT, False, "no-partner"),
+            ("a", "1", "../body.cpp.o", False, "unreadable"),
+            ("a", "1", MAC_OBJECT, True, "unreadable"),
+        ):
+            with self.subTest(expected=expected, corrupt=corrupt):
+                self.withdraw_runs()
+                partner = self.stage(f"partner-{digest}-{sdk}-{expected}-{corrupt}", changed=[library_path(MAC_RID)])
+                entries = read_inventory(partner)
+                entries[MAC_RID]["reused_objects"] = 5
+                write_inventory(partner, entries)
+                job_name = f"Build: native-{MAC_RID}"
+                job_id = self.publish(partner, run_id=42)[job_name]
+                archive = self.publish_upload(42, job_id, f"native-results-{MAC_RID}",
+                                              mac_evidence(partner, digest, sdk, object_name), keep_results=True)
+                if corrupt:
+                    archive.write_bytes(archive.read_bytes() + b"x")
+                code = int(expected in {"different", "unreadable"})
+                finding = self.compare(rid=MAC_RID, code=code)
+                self.assertEqual(expected, finding["status"])
+                self.assertEqual([f"objects/{MAC_RID}/{MAC_OBJECT}"] if expected == "different" else [],
+                                 finding["differences"])
 
     def test_a_difference_of_the_landing_stays_red_whatever_runs_later(self):
         self.publish_pull_request(self.stage("landing", reused=7, changed=[library_path(RID)]), run_id=41, day=1,

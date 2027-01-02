@@ -25,7 +25,7 @@ public class ContactNavigationAdmissionTests
         using var capture = PhysicsNavBake.Capture(context, Options, _ => 0);
         GroundNavigation nav = capture.BuildProfile(tuning, default);
         Assert.Equal(0.025f, Resting(nav, bank));
-        Assert.All(nav.Space.Layers, grid => Assert.True(grid.HasRestingHeights));
+        Assert.All(nav.Graph.Space.Layers, grid => Assert.True(grid.HasRestingHeights));
         Assert.True(nav.AllowsSegment(new(-0.325f, 0.025f, 0.125f), new(0.175f, 0.025f, 0.125f)));
         Assert.Equal(NavPathStatus.Complete, nav.Planner.FindPath(new Vector3(-0.825f, 0, 0.125f),
             new Vector3(0.925f, 0.025f, 0.125f), tuning.CapsuleRadius, PathQueryBudget.Default).Status);
@@ -48,12 +48,12 @@ public class ContactNavigationAdmissionTests
         Assert.Equal(0.03125f, Resting(expected, bank));
         Assert.Equal(0.03125f, Resting(actual, bank));
         SameGraph(expected, actual);
-        for (int layer = 0; layer < expected.Space.Layers.Count; layer++)
+        for (int layer = 0; layer < expected.Graph.Space.Layers.Count; layer++)
         {
-            NavGrid grid = expected.Space.Layers[layer];
+            NavGrid grid = expected.Graph.Space.Layers[layer];
             for (int z = 0; z < grid.Height; z++)
                 for (int x = 0; x < grid.Width; x++)
-                    Assert.Equal(grid.RestingHeightAt(x, z), actual.Space.Layers[layer].RestingHeightAt(x, z));
+                    Assert.Equal(grid.RestingHeightAt(x, z), actual.Graph.Space.Layers[layer].RestingHeightAt(x, z));
         }
         Assert.True(actual.AllowsSegment(new(-0.125f, 0.03125f, 0.125f), new(0.125f, 0.03125f, 0.125f)));
 
@@ -77,7 +77,7 @@ public class ContactNavigationAdmissionTests
         GroundNavigation nav = capture.BuildProfile(Tuning, default);
         Assert.Equal(0f, Resting(nav, new(-0.075f, 0, 0.125f)));
         Assert.Equal(2.1f, Resting(nav, new(-0.075f, 2.1f, 0.125f)));
-        Assert.Equal(2, nav.Space.Layers.Count);
+        Assert.Equal(2, nav.Graph.Space.Layers.Count);
     }
 
     [Fact]
@@ -165,7 +165,7 @@ public class ContactNavigationAdmissionTests
         using var repairedScene = new OrdinaryContactScene(Tuning);
         using var repairedContext = Context(repairedScene);
         using var repaired = PhysicsNavBake.Capture(repairedContext, Options, _ => 0);
-        Assert.NotEmpty(repaired.BuildProfile(Tuning, default).Space.Layers);
+        Assert.NotEmpty(repaired.BuildProfile(Tuning, default).Graph.Space.Layers);
     }
 
     [Fact]

@@ -5,8 +5,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.TileWorld;
 
-/// <summary>Hex parsing, the deterministic per-tile jitter hash and the corner blend the ground mesher
-/// builds its vertex colours from.</summary>
+/// <summary>Hex parsing of the colours in a catalog, and what it refuses.</summary>
 public class TileColorsTests
 {
     const float Tolerance = 1e-3f;
@@ -72,54 +71,5 @@ public class TileColorsTests
     {
         GroundMaterial grass = TileRenderTestData.Catalogs.Material(TileRenderTestData.Grass)!;
         Assert.Equal(TileColors.Parse(grass.Color), TileColors.Parse(grass));
-    }
-
-    [Fact]
-    public void Jitter_is_deterministic_and_inside_the_amplitude_band()
-    {
-        for (int z = 0; z < 40; z++)
-            for (int x = 0; x < 25; x++)
-            {
-                float j = TileColors.Jitter(x - 12, z - 20, 0);
-                Assert.Equal(j, TileColors.Jitter(x - 12, z - 20, 0));
-                Assert.InRange(j, 1f - 0.04f, 1f + 0.04f);
-            }
-    }
-
-    [Fact]
-    public void Jitter_honours_a_custom_amplitude()
-    {
-        float baseline = TileColors.Jitter(7, 9, 1);
-        float custom = TileColors.Jitter(7, 9, 1, 0.5f);
-        Assert.InRange(custom, 0.5f, 1.5f);
-        Assert.Equal(1f + (baseline - 1f) * (0.5f / TileColors.DefaultJitterAmplitude), custom, 1e-5f);
-        Assert.Equal(1f, TileColors.Jitter(7, 9, 1, 0f));
-    }
-
-    [Theory]
-    [InlineData(1, 2, 0, 2, 1, 0)] // swapped world coordinates
-    [InlineData(3, 4, 0, 3, 4, 1)] // different planes
-    public void Jitter_distinguishes_world_coordinates_and_planes(
-        int firstX, int firstZ, int firstPlane, int secondX, int secondZ, int secondPlane)
-    {
-        Assert.NotEqual(TileColors.Jitter(firstX, firstZ, firstPlane), TileColors.Jitter(secondX, secondZ, secondPlane));
-    }
-
-    [Fact]
-    public void Blend_of_two_colors_is_their_midpoint_at_full_alpha()
-    {
-        Vector4[] colors = [new Vector4(0f, 0.2f, 1f, 1f), new Vector4(1f, 0.6f, 0f, 1f)];
-        Vector4 blended = TileColors.Blend(colors);
-        Assert.Equal(0.5f, blended.X, Tolerance);
-        Assert.Equal(0.4f, blended.Y, Tolerance);
-        Assert.Equal(0.5f, blended.Z, Tolerance);
-        Assert.Equal(1f, blended.W, Tolerance);
-    }
-
-    [Fact]
-    public void Blend_of_an_empty_span_is_void()
-    {
-        Assert.Equal(TileColors.Void, TileColors.Blend(ReadOnlySpan<Vector4>.Empty));
-        Assert.Equal(Vector4.Zero, TileColors.Void);
     }
 }

@@ -9,49 +9,79 @@ using KhaozEngine.Physics;
 using KhaozEngine.Tests.Movement.Fixtures;
 using KhaozEngine.Tests.Physics;
 using Xunit;
-using Xunit.Abstractions;
 using static KhaozEngine.Tests.Movement.Fixtures.ContactNavigationFixture;
 
 namespace KhaozEngine.Tests.Movement;
 
-public sealed class ContactNavigationProofReuseBaselineTests(ITestOutputHelper output)
+public sealed class ContactNavigationProofReuseBaselineTests
 {
-    public static IEnumerable<object[]> Matrix => ContactNavigationBaselineTests.Baselines.SelectMany(row =>
-        new[] { 1, 2, 3, 8, Rows((string)row[0]) + 1 }.Select(degree => new object[] { row[0], row[1], degree }));
+    const string RowBands = "multi-layer-row-bands";
 
-    internal static int Rows(string fixture) => fixture switch
+    static IEnumerable<string> Fixtures => ContactNavigationBaselineTests.Baselines.Select(row => (string)row[0]);
+
+    public static IEnumerable<object[]> Workers => Fixtures.SelectMany(fixture =>
+        Degrees(fixture).Except(fixture == RowBands ? [1, 3] : [1]).Select(degree => new object[] { fixture, degree }));
+
+    // A replay runs on the caller without any reuse, so the degree cannot reach it. One scene repeats it after workers.
+    public static IEnumerable<object[]> Orders => Fixtures.Select(fixture => new object[] { fixture, 1 }).Append([RowBands, 3]);
+
+    // A degree that splits every phase into the same bands as a lower one repeats that bake. Degree 1 has no bands.
+    internal static IEnumerable<int> Degrees(string fixture)
     {
-        "deck-over-ground" => 16,
-        "wade-only-pool" => 12,
-        "stair-accepted-refused" => 6,
-        "multi-layer-row-bands" => 20,
-        _ => 8,
+        var (captured, layers, links) = Phases(fixture);
+        return new[] { 1, 2, 3, 8, layers + 1 }.DistinctBy(degree =>
+            degree == 1 ? default : (Bands(degree, captured), Bands(degree, layers), Bands(degree, links)));
+        int Bands(int degree, int rows) => ContactNavigationWorkers.BandCount(Math.Min(degree, captured), rows);
+    }
+
+    // The captured rows, layer rows and link candidates that admission, edges and links split.
+    internal static (int Captured, int Layers, int Links) Phases(string fixture) => fixture switch
+    {
+        "deck-over-ground" => (8, 16, 0),
+        "wade-only-pool" => (12, 12, 0),
+        "stair-accepted-refused" => (3, 6, 14),
+        RowBands => (10, 20, 56),
+        "wide-lip-576" => (48, 48, 0),
+        "single-flat" => (1, 1, 0),
+        _ => (8, 8, 0),
     };
 
     [Theory, Trait("Category", "NativePhysics")]
-    [MemberData(nameof(Matrix))]
-    public void SourceAndDirectionOrderDoNotChangeBakeBytes(string fixture, string historicalHash, int degree)
+    [MemberData(nameof(Workers))]
+    public void WorkersDoNotChangeThePinnedBytes(string fixture, int degree) => InPinnedScene(fixture, (context, options, profiles) =>
     {
-        InPinnedScene(fixture, (context, options, profiles) =>
+        using var hooks = ContactNavigationBuildHooks.Install(ContactNavigationReuseFixture.Hooks(ContactNavigationReuseMode.Off));
+        using var capture = PhysicsNavBake.Capture(context, options, _ => 0);
+        Pinned(fixture, capture, options, profiles, new(degree));
+    });
+
+    [Theory, Trait("Category", "NativePhysics")]
+    [MemberData(nameof(Orders))]
+    public void SourceAndDirectionOrderDoNotChangeBakeBytes(string fixture, int degree) => InPinnedScene(fixture, (context, options, profiles) =>
+    {
+        using var hooks = ContactNavigationBuildHooks.Install(ContactNavigationReuseFixture.Hooks(ContactNavigationReuseMode.Off));
+        var execution = new NavBakeExecution(degree);
+        using var capture = PhysicsNavBake.Capture(context, options, _ => 0);
+        GroundNavigationBake bake = Pinned(fixture, capture, options, profiles, execution);
+        byte[] canonical = GroundNavigationBakeRoundTripTests.Write(bake);
+        foreach (var order in new[] { (true, false), (false, true), (true, true) })
         {
-            using var hooks = ContactNavigationBuildHooks.Install(ContactNavigationReuseFixture.Hooks(ContactNavigationReuseMode.Off));
-            var execution = new NavBakeExecution(degree);
-            using var capture = PhysicsNavBake.Capture(context, options, _ => 0);
-            var expected = new NavBakeExpectation(options, ContactBakeFile.Sources(), profiles);
-            var bake = GroundNavigationBake.Create(capture, expected.Sources, profiles, execution);
-            byte[] canonical = GroundNavigationBakeRoundTripTests.Write(bake);
-            ContactNavigationBaselineTests.AssertFixture(fixture, new(bake, expected));
-            Assert.Equal(JoltNavigationBakePins.Contact[fixture],
-                Convert.ToHexStringLower(SHA256.HashData(ContactNavigationBaselineTests.NormalizeFile(new(bake, expected)))));
-            foreach (var order in new[] { (true, false), (false, true), (true, true) })
-            {
-                ContactNavigationReuseFixture.ProveInOrder(capture, context, bake, order.Item1, order.Item2,
-                    ContactNavigationReusePolicy.Capture(execution));
-                Assert.Equal(canonical, GroundNavigationBakeRoundTripTests.Write(bake));
-                ContactNavigationReuseFixture.Released();
-            }
-            output.WriteLine($"Recorded Bepu hash {historicalHash}");
-        });
+            ContactNavigationReuseFixture.ProveInOrder(capture, context, bake, order.Item1, order.Item2,
+                ContactNavigationReusePolicy.Capture(execution));
+            Assert.Equal(canonical, GroundNavigationBakeRoundTripTests.Write(bake));
+            ContactNavigationReuseFixture.Released();
+        }
+    });
+
+    static GroundNavigationBake Pinned(string fixture, PhysicsNavBake capture, PhysicsNavBakeOptions options,
+        NavBakeProfile[] profiles, NavBakeExecution execution)
+    {
+        var expected = new NavBakeExpectation(options, ContactBakeFile.Sources(), profiles);
+        var bake = GroundNavigationBake.Create(capture, expected.Sources, profiles, execution);
+        ContactNavigationBaselineTests.AssertFixture(fixture, new(bake, expected));
+        Assert.Equal(JoltNavigationBakePins.Contact[fixture],
+            Convert.ToHexStringLower(SHA256.HashData(ContactNavigationBaselineTests.NormalizeFile(new(bake, expected)))));
+        return bake;
     }
 
     // Independent reconstruction retains every original operand. Its first file must still match the original pin.

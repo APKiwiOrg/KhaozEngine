@@ -53,7 +53,7 @@ public sealed unsafe class GroundNavigationSquareTests
                 }
             }
 
-        NavGrid grid = Assert.Single(duck.Space.Layers);
+        NavGrid grid = Assert.Single(duck.Graph.Space.Layers);
         NavTraversalLayer graph = duck.Graph.Layers[0];
         khaoz_nav_block_surface[] stands = [.. surfaces.Where(row => row.may_stand != 0)
             .OrderBy(row => row.z).ThenBy(row => row.x)];

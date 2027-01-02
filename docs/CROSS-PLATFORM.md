@@ -755,6 +755,12 @@ The scheduled call also runs the focused native Metal renderer tests. Both suite
 library matching the native inputs. Without a retained library the Metal stage fails and names the command to make one.
 The tooling call builds its own library on a miss.
 
+When both suites have ended, `Strict header` checks the precompiled headers of the development build
+(see [Strict header check](../native/README.md#strict-header-check)). It comes last, because the suites guard main and it
+does not. The issue of a red run names each function and source that it found. It has 20 minutes at most. The same 356
+sources took 632 seconds on one hosted Mac and 792 on another. When a normal run passes 16 minutes, split the sources into
+two jobs and leave the limit as it is.
+
 ### Nightly Windows run
 
 [`nightly-windows.yml`](../.github/workflows/nightly-windows.yml) runs at 21:25 UTC and by hand. It calls
@@ -3037,7 +3043,7 @@ INTERMEDIATE target, ask what in the final image would have to move before assum
 | Selected merge group reusing a PR run | Metal runs its three shards on the retained `osx-arm64` stage with the PR run's managed archives when the tree matches. The PR run's golden subsets stand |
 | Selected main push without queue coverage | Metal runs the full suite in one job. Both Vulkan legs run the golden subset |
 | `schedule` (weekly, Sun 18:00 UTC) | Full strict-validation Linux Vulkan suites for the stock and managed renderers, thirteen shards each, plus eight focused native renderer parts and the `sync` job |
-| [Nightly Mac](#nightly-mac-run) (21:10 UTC, when main changed) | Four full-suite shards plus the focused native Metal renderer job on schedule. The Metal debug layer is armed and shader validation is off. Renderer tooling runs alongside them |
+| [Nightly Mac](#nightly-mac-run) (21:10 UTC, when main changed) | Four full-suite shards plus the focused native Metal renderer job on schedule. The Metal debug layer is armed and shader validation is off. Renderer tooling runs alongside them, and the strict header check after them |
 | [Nightly Windows](#nightly-windows-run) (21:25 UTC, when main changed) | Ten Windows Vulkan full-suite shards plus eight focused native renderer parts |
 | `workflow_dispatch` `bake=false` | All selected legs run their full suites by default. Both Vulkan legs are serialized, every leg is sharded unless `renderTestFilter` is set, and the `sync` job runs for the Linux Vulkan leg. Set `renderer=both` to include the focused native renderer jobs. `tier` picks the Metal leg's shape, where `push` (the default) is the unattended debug-device shape, `deep` is the opt-in shader validation tier that adds `MTL_SHADER_VALIDATION=1`, and `capture` adds `MTL_CAPTURE_ENABLED=1` instead. A `push` dispatch against a `deep` one is #617's control since `18.0.0`, the incumbent-leg input that used to be it having gone with that leg |
 | `workflow_dispatch` `bake=true`  | **re-bake** (`KE_UPDATE_GOLDENS=1`) on the two owning legs with their stock providers, each writing its own family, uploaded as per-backend goldens. The Windows Vulkan leg and the managed renderer row sit it out. A bake is never sharded, so each family arrives as one `goldens-<backend>` artifact.  The `sync` job still does not run: it is a validation instrument over a subset rather than a producer of references, and the `vulkan-native` matrix leg bakes that family. The copy constraint that used to sit here died with row 4 of [#683](https://github.com/APKiwiOrg/KhaozEngine/issues/683): each leg's artifact is committed as it comes |

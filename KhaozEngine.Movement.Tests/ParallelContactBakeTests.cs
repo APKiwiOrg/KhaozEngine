@@ -33,7 +33,7 @@ public class ParallelContactBakeTests
     {
         const string fixture = "multi-layer-row-bands";
         BaselineBake serial = BuildFixture(fixture);
-        Assert.True(serial.Bake.GetProfile("player").Space.Layers[0].Height < 16);
+        Assert.True(serial.Bake.GetProfile("player").Graph.Space.Layers[0].Height < 16);
         AssertMatchesBaseline(fixture, serial, BuildFixture(fixture, new NavBakeExecution(16)));
     }
 
@@ -72,7 +72,7 @@ public class ParallelContactBakeTests
             SupportQueryCounts parallelCounts = SupportQueryDiagnostics.Snapshot();
             SameGraphBits(serial, parallel);
 
-            int workers = serial.Space.Layers[0].Height;
+            int workers = serial.Graph.Space.Layers[0].Height;
             Assert.Equal(workers, workerRecorders.Count(recorder => recorder is not null));
             Assert.Equal(0, serialCounts.WorldFormBuilds);
             Assert.Equal(0, parallelCounts.WorldFormBuilds);
@@ -237,7 +237,7 @@ public class ParallelContactBakeTests
     {
         var water = new MutableWaterField(MovementWaterField.Level("world", -3.5f, -4));
         using var scene = new SmallStairScene(water: water);
-        int links = scene.Build(null).Space.Links.Count;
+        int links = scene.Build(null).Graph.Space.Links.Count;
         Assert.True(links >= 2);
         int bands = ContactNavigationWorkers.BandCount(2, links), completed = 0;
         using (ContactNavigationBuildHooks.Install(new()

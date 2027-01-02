@@ -147,6 +147,7 @@ class composed_session final : public acquisition_source {
     lattice_result<std::optional<effective_surface>> surface(std::string_view id) noexcept override;
     lattice_result<std::optional<std::span<const surface_incident_record>>>
     incidents(patch_key_view key) noexcept override;
+    lattice_result<std::span<const surface_incident_record>> over(const membership_rect& window) noexcept override;
     lattice_result<bool> meets(const surface_patch& patch) noexcept override;
 
   private:
@@ -264,6 +265,12 @@ composed_session::incidents(patch_key_view key) noexcept {
     return std::optional<std::span<const surface_incident_record>>{};
 }
 
+// The window is the one of the world. A native session of format 9 has nothing to add.
+lattice_result<std::span<const surface_incident_record>>
+composed_session::over(const membership_rect& window) noexcept {
+    return generated_ ? generated_->over(window) : std::span<const surface_incident_record>{};
+}
+
 lattice_result<bool> composed_session::meets(const surface_patch& patch) noexcept {
     if (const auto at = data_->owners.find(patch.data().key.surface_id); at != data_->owners.end())
         return native_patch_meets(*native_[at->second.group], patch);
@@ -340,6 +347,6 @@ std::span<const effective_record_pose> composed_source::record_poses() const noe
 }
 
 std::span<const space_storey> composed_source::storeys() const noexcept { return data_->generated.storeys(); }
-std::span<const effective_patch_input> composed_source::patches() const noexcept { return data_->generated.patches(); }
+effective_patch_rows composed_source::patches() const noexcept { return data_->generated.patches(); }
 
 } // namespace khaoz::worlddata::map

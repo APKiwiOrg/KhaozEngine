@@ -36,6 +36,9 @@ template <class Ground> class basic_search {
         return endpoint_ == 0 ? request_.start : request_.goal.anchor;
     }
     void begin_endpoints();
+    /// Takes the place of a goal without a cell as the goal when a part of it is closed for not being loaded.
+    [[nodiscard]] bool draws_near();
+    void probe_from(unsigned end);
     void probe_level();
     void begin_snap();
     [[nodiscard]] uint64_t snap(uint64_t most);

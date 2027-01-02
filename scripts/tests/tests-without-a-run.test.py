@@ -694,8 +694,9 @@ class RepositoryTests(unittest.TestCase):
         rids = ("linux-x64", "linux-arm64", "osx-arm64", "win-x64")
         # The managed jobs share their steps, and only the one on a Mac keeps the Metal archive.
         managed = {"native-metal-results": ["*.trx"], "native-managed-results-${{ matrix.rid }}": ["native-results"]}
+        native = {"native-results-${{ matrix.rid }}": ["ctest*.xml", "shipping-objects.txt", "qualified-build.json"]}
         for job, expected in (
-                *((f"native-build-{rid}", {"native-results-${{ matrix.rid }}": ["ctest*.xml", "shipping-objects.txt"]}) for rid in rids),
+                *((f"native-build-{rid}", native) for rid in rids),
                 *((f"native-managed-{rid}", managed) for rid in rids),
                 ("native-worlddata", {"native-worlddata-results-${{ matrix.rid }}": ["ctest*.xml"]}),
                 ("native-physics", {"native-physics-results-${{ matrix.rid }}": ["native-results"]})):

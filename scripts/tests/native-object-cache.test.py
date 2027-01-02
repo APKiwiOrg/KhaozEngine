@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise what Product CI reuses, takes over and reports of the native builds against a fake GitHub."""
 
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -12,7 +13,7 @@ import unittest
 from urllib.parse import quote
 
 from side_by_side import SideBySide
-from native_object_fixture import RID, SCRIPTS, Fixture
+from native_object_fixture import MAC_NOTICE_INPUTS, RID, SCRIPTS, Fixture
 import native_object_policy as policy
 from packed_gpu_gate_workflows import Document
 from native_stage import LIBRARIES, library_path, read_inventory, write_inventory
@@ -35,20 +36,27 @@ class SwitchTests(Fixture):
                 json.dumps({"total_count": refs.count(ref)}))
 
     def publish_library_runs(self, *runs, total=None):
-        """Dispatch runs of main, each with the conclusion of its byte check jobs, newest last."""
+        """Dispatch runs of main, each with the conclusion of its byte check jobs, newest last. "first" holds those that
+        a rerun replaced."""
         listed = []
         for number, (conclusion, checks, *changes) in enumerate(runs):
             run = dict(id=900 + number, run_attempt=1, head_sha=self.commit, head_branch="main",
                        event="workflow_dispatch", status="completed" if conclusion else "in_progress",
-                       conclusion=conclusion, display_title=policy.RUN_TITLE,
+                       conclusion=conclusion, display_title=policy.CLEAN_TITLE,
                        head_repository=dict(full_name="APKiwiOrg/KhaozEngine"))
             run.update(*changes)
-            attempt = run["run_attempt"]
-            jobs = [dict(id=run["id"] * 10 + index, run_id=run["id"], run_attempt=attempt, head_sha=self.commit,
-                         name=f"Test: native-object-bytes-{rid}", conclusion=check)
-                    for index, (rid, check) in enumerate(zip(LINUX, checks))]
-            (self.host / f"actions_runs_{run['id']}_attempts_{attempt}_jobs?per_page=100").write_text(
-                json.dumps(dict(total_count=len(jobs), jobs=jobs)))
+            completed = (datetime.now(timezone.utc) - timedelta(days=run.get("age", 1))).isoformat()
+            marker = {"no-partner": policy.NO_PARTNER_STEP, "different": "Record a Mac object difference"}
+            replaced = run.pop("first", checks)
+            for attempt in range(1, run["run_attempt"] + 1):
+                found = checks if attempt == run["run_attempt"] else replaced
+                jobs = [dict(id=run["id"] * 10 + index, run_id=run["id"], run_attempt=attempt, head_sha=run["head_sha"],
+                             name=f"Test: native-object-bytes-{rid}", completed_at=completed,
+                             conclusion={"no-partner": "success", "different": "failure"}.get(check, check),
+                             steps=[dict(name=marker[check], conclusion="success")] if check in marker else [])
+                        for index, (rid, check) in enumerate(zip(policy.COMPARED_RIDS, found))]
+                (self.host / f"actions_runs_{run['id']}_attempts_{attempt}_jobs?per_page=100").write_text(
+                    json.dumps(dict(total_count=len(jobs), jobs=jobs)))
             # GitHub leaves an unfinished run, and so one that is being rerun, out of a listing of completed runs.
             if run["status"] == "completed" or "status=completed" not in policy.LIBRARY_RUNS:
                 listed.insert(0, run)
@@ -102,6 +110,99 @@ class SwitchTests(Fixture):
                 self.publish_library_runs(*runs)
                 self.assertEqual(expected, self.switch(issues=[]))
 
+    def test_mac_verdict_uses_comparisons_through_carries_and_missing_partners(self):
+        (self.host / "issues").write_text("[]")
+        for result, expected in (("success", "true"), ("failure", "false"), ("cancelled", "false")):
+            with self.subTest(result=result):
+                self.publish_library_runs(
+                    (result, ("success", "success", result)),
+                    ("success", ("success", "success", "no-partner")),
+                    ("failure", ("success", "success", "skipped"), {"display_title": policy.CARRY_TITLE}))
+                outputs = self.run_script("switch", GITHUB_EVENT_NAME="pull_request", GITHUB_REF=OWN, IMAGE_HASH="version")
+                self.assertEqual(expected, outputs["mac-reuse"])
+                self.assertEqual(LINUX, json.loads(outputs["reuse"]))
+
+        self.publish_library_runs(("success", ("success", "success", "success")))
+        for foreign, issues in ((True, []), (False, [{"title": f"Cache off for {policy.MAC_RID}"}])):
+            with self.subTest(foreign=foreign, issues=issues):
+                self.publish_entries(*([OWN] if foreign else []))
+                (self.host / "issues").write_text(json.dumps(issues))
+                outputs = self.run_script("switch", GITHUB_EVENT_NAME="pull_request", GITHUB_REF=OWN, IMAGE_HASH="version")
+                self.assertEqual("false", outputs["mac-reuse"])
+
+    def test_mac_reuse_requires_a_recent_equal_comparison_without_a_later_red_one(self):
+        (self.host / "issues").write_text("[]")
+        def checks(mac):
+            return "success", "success", mac
+
+        equal, red = ("success", checks("success"), {"age": 2}), checks("different")
+        rerun = {"run_attempt": 2, "first": red}
+        for case, runs, allowed in (
+            ("none", [], False),
+            ("an old equal one", [("success", checks("success"), {"age": 7.1})], False),
+            ("an equal one", [("success", checks("success"), {"age": 6.9})], True),
+            ("a later red one", [equal, ("failure", red)], False),
+            ("the red one is being rerun", [equal, (None, checks(None), rerun)], False),
+            ("the rerun of the red one was cancelled", [equal, ("cancelled", checks("cancelled"), rerun)], False),
+            ("the run was cancelled after its red comparison", [equal, ("cancelled", red)], False),
+            ("the rerun of the red one was equal", [equal, ("success", checks("success"), rerun)], True),
+            ("only an equal one of a cancelled run", [("cancelled", checks("success"))], False),
+            ("only an equal one whose rerun was cancelled",
+             [("cancelled", checks("cancelled"), {"run_attempt": 2, "first": checks("success")})], False),
+            ("a later run was cancelled before its comparison", [equal, ("cancelled", checks("cancelled"))], True),
+            ("a later run is in its first attempt", [equal, (None, checks(None))], True),
+        ):
+            with self.subTest(case):
+                self.publish_library_runs(*runs)
+                outputs = self.run_script("switch", GITHUB_EVENT_NAME="pull_request", GITHUB_REF=OWN, IMAGE_HASH="version")
+                self.assertIs(allowed, json.loads(outputs["mac-reuse"]))
+
+    def test_a_night_needs_a_finished_comparison_of_current_inputs_and_refreshes_an_old_equal_one(self):
+        def run(check, **changes):
+            return "failure" if check == "different" else check, ("success", "success", check), changes
+
+        equal = run("success", age=2)
+        for case, runs, expected in (
+            ("no partner", [run("no-partner")], True), ("unreadable", [run("failure")], True),
+            ("cancelled", [run("cancelled")], True), ("carried", [run("success", display_title=policy.CARRY_TITLE)], True),
+            ("equal, with its partner about to expire", [run("success", age=4.1)], True),
+            ("unreadable after an equal one", [equal, run("failure")], True),
+            ("different after an equal one", [equal, run("different")], False), ("different", [run("different")], False),
+            ("equal", [run("success", age=3.9)], False),
+        ):
+            with self.subTest(case):
+                self.publish_library_runs(*runs)
+                self.assertIs(expected, json.loads(self.run_script("mac-night")["build"]))
+        self.another_tree()
+        self.assertEqual("false", self.run_script("mac-night")["build"])
+        (self.repo / "native/input.txt").write_text("New source")
+        self.git("add", "native/input.txt")
+        self.git("commit", "-qm", "Change native")
+        self.assertEqual("true", self.run_script("mac-night")["build"])
+        self.publish_library_runs(equal, run("different", head_sha=self.git("rev-parse", "HEAD")))
+        self.assertEqual("false", self.run_script("mac-night")["build"])
+        self.git("revert", "--no-edit", "HEAD")
+        self.assertEqual("true", self.run_script("mac-night")["build"])
+
+    def test_mac_lookup_does_not_read_the_older_linux_only_library_jobs(self):
+        self.publish_library_runs(("success", ("success", "success"), {"display_title": policy.RUN_TITLE}),
+                                  ("success", ("success", "success", "no-partner")))
+        (self.host / "actions_runs_900_attempts_1_jobs?per_page=100").unlink()
+        self.assertEqual("true", self.run_script("mac-night")["build"])
+
+    def test_the_night_names_a_red_comparison_and_the_last_equal_run(self):
+        self.publish_library_runs(("success", ("success", "success", "success")), ("failure", ("success", "success", "different")))
+        (self.host / "issues").write_text("[]")
+        endpoint = f"actions/workflows/native-library.yml/runs?head_sha={self.commit}&event=push&branch=main"
+        (self.host / endpoint.replace("/", "_")).write_text('{"workflow_runs": [{"id": 42}]}')
+        mac_cache = f"actions/caches?key={policy.cache_prefix('build', policy.MAC_RID)}&ref=refs/heads/main"
+        (self.host / mac_cache.replace("/", "_")).write_text('{"actions_caches": []}')
+        self.run_script("mac-night", "--report")
+        summary = self.summary.read_text()
+        self.assertIn("/actions/runs/900)", summary)
+        self.assertIn("/actions/runs/901)", summary)
+        self.assertIn(self.commit[:12], summary)
+
     def test_an_entry_that_the_run_would_restore_before_that_of_main_turns_reuse_off(self):
         group = {"event": "merge_group", "GITHUB_REF": QUEUE, "GITHUB_BASE_REF": ""}
         stacked = {"GITHUB_BASE_REF": BASE.removeprefix("refs/heads/")}
@@ -149,7 +250,11 @@ class TakeOverTests(Fixture):
         self.run_script("verify-takeover", "--rid", rid, "--producers", json.dumps(producers), str(stage), code=code)
 
     def test_a_stage_of_the_same_tree_is_taken_over_into_the_package_of_this_commit(self):
-        self.publish_pull_request(self.stage("landing", reused=5), run_id=42)
+        landing = self.stage("landing")
+        entries = read_inventory(landing)
+        entries[policy.MAC_RID]["reused_objects"] = 5
+        write_inventory(landing, entries)
+        self.publish_pull_request(landing, run_id=42)
         rids, producers, destination = self.take_over()
         self.assertEqual(["osx-arm64", "win-x64"], rids)
         self.assertEqual({rid: {"run": 42, "attempt": 1} for rid in rids}, producers)
@@ -166,6 +271,7 @@ class TakeOverTests(Fixture):
                        cwd=self.repo, check=True, capture_output=True, env=self.env)
         entries = read_inventory(merged)
         self.assertEqual({self.commit}, {entry["source"]["commit"] for entry in entries.values()})
+        self.assertEqual(5, entries[policy.MAC_RID]["reused_objects"])
         for rid in rids:
             origin = entries[rid]["taken_over"]
             self.assertEqual((42, 1), (origin["run"], origin["attempt"]))
@@ -193,10 +299,59 @@ class TakeOverTests(Fixture):
     def test_a_stage_with_reused_objects_is_built_again(self):
         stage = self.stage("reused")
         inventory = read_inventory(stage)
-        inventory["osx-arm64"]["reused_objects"] = 2
+        inventory["win-x64"]["reused_objects"] = 2
         write_inventory(stage, inventory)
         self.publish(stage, run_id=42)
-        self.assertEqual(["win-x64"], self.take_over()[0])
+        self.assertEqual([policy.MAC_RID], self.take_over()[0])
+
+    def test_mac_objects_require_the_exact_successful_landing_and_its_logged_archive(self):
+        cache = self.temp / "mac-native-objects"
+        object_path = "a/b/" + "c" * 38
+        archive_name = f"native-objects-build-{policy.MAC_RID}"
+        for fault in ("none", "fork", "other tree", "wrong receipt", "changed archive", "advanced main", "upload failed", "replaced attempt"):
+            with self.subTest(fault=fault):
+                self.withdraw_runs()
+                shutil.rmtree(cache, ignore_errors=True)
+                stage = self.stage(f"stage-{fault}")
+                jobs = self.publish_pull_request(stage, run_id=42)
+                if fault == "fork":
+                    self.spoil(jobs, "comes from a fork")
+                entry = read_inventory(stage)[policy.MAC_RID]
+                source = entry["source"] if fault != "wrong receipt" else {**entry["source"], "commit": self.commit}
+                digest = "a" * 64
+                receipt = {"rid": policy.MAC_RID, "source": source, "reused_objects": 0,
+                           "mac_toolchain": {"digest": digest}, "notice_inputs": MAC_NOTICE_INPUTS}
+                archive = self.publish_upload(42, jobs[f"Build: native-{policy.MAC_RID}"], archive_name,
+                                              {object_path: "compiled", "qualified-build.json": json.dumps(receipt)},
+                                              conclusion="failure" if fault == "upload failed" else "success")
+                if fault == "changed archive":
+                    archive.write_bytes(archive.read_bytes() + b"x")
+                if fault == "replaced attempt":
+                    metadata_key = "actions_runs_42"
+                    metadata = dict(json.loads((self.host / metadata_key).read_text()), run_attempt=2)
+                    (self.host / "actions_runs_42_attempts_2").write_text(json.dumps(metadata))
+                    replacement = dict(run_id=42, run_attempt=2, head_sha=metadata["head_sha"], id=4242,
+                                       name=f"Build: native-{policy.MAC_RID}", status="completed", conclusion="success")
+                    (self.host / "actions_runs_42_attempts_2_jobs?per_page=100").write_text(
+                        json.dumps(dict(total_count=1, jobs=[replacement])))
+                    archive.with_name(f"{archive.name}.advance").write_text(json.dumps({metadata_key: metadata}))
+                if fault == "other tree":
+                    self.another_tree()
+                main = self.git("rev-parse", "HEAD") if fault != "advanced main" else source["commit"]
+                (self.host / "git_ref_heads_main").write_text(json.dumps({"object": {"sha": main}}))
+                result = self.run_script("promote-mac", str(cache), code=int(fault != "none"))
+                if fault == "none":
+                    self.assertEqual({"toolchain": digest}, result)
+                    self.assertEqual("compiled", (cache / object_path).read_text())
+                    self.assertTrue((cache / "cache.sha256").is_file())
+                    self.assertFalse((cache / "qualified-build.json").exists())
+                else:
+                    self.assertEqual({}, result)
+                    self.assertFalse(cache.exists())
+                if fault == "other tree":
+                    self.git("switch", "--detach", self.commit)
+                if fault == "upload failed":
+                    self.assertIn(policy.MAC_RID, self.take_over()[0])
 
     def test_no_stage_builds_both(self):
         self.assertEqual([], self.take_over()[0])
@@ -281,6 +436,10 @@ if args[:1] == ['api']:
         return dict(id=identifier, key=f"{prefix}{digest}-{identifier}", ref=ref,
                     created_at=f"2026-12-30T{10 - age:02}:00:00.5Z")
 
+    def download(self, identifier, prefix, age, *, digest="a" * 64, restored=True, version="1", ref="refs/heads/main"):
+        entry = dict(self.cache(identifier, prefix, age, ref=ref), key=prefix + digest, version=version)
+        return dict(entry, last_accessed_at="2026-12-31T10:00:00.5Z" if restored else entry["created_at"])
+
     def list_caches(self, *pages, total=None):
         if total is None:
             total = sum(map(len, pages))
@@ -348,6 +507,7 @@ if args[:1] == ['api']:
 
     def test_retention_keeps_the_newest_across_keys_and_ignores_other_families_and_refs(self):
         native = policy.cache_prefix("build", RID)
+        mac = policy.cache_prefix("build", policy.MAC_RID)
         shader = "shader-stages-v1-Linux-X64-"
         sanitizer = policy.SANITIZER_CACHE_PREFIX
         for case, entries, expected in (
@@ -360,12 +520,47 @@ if args[:1] == ['api']:
              set()),
             ("sanitizer runs", [dict(self.cache(identifier, sanitizer, age), key=f"{sanitizer}{identifier}")
                                for identifier, age in ((510, 2), (511, 1))], {510}),
+            ("Mac toolchains", [self.cache(512, mac, 2), self.cache(513, mac, 1, digest="b" * 64)], {512}),
+            ("no replacement on main", [self.cache(512, mac, 2), self.cache(513, mac, 1, ref=OWN)], set()),
         ):
             with self.subTest(case):
                 unrelated = [dict(entry, key=f"unrelated-{index}", id=1000 + index)
                              for index, entry in enumerate(self.entries * 6)]
                 complete = self.entries + unrelated + entries
                 self.list_caches(complete[:100], complete[100:])
+                calls, deleted = self.report(run="")
+                self.assertEqual(self.OLDER | expected, deleted)
+                self.assertEqual([], self.opened(calls))
+
+    def test_an_older_download_goes_only_after_a_job_has_restored_the_new_one(self):
+        nuget, linux, arm, mac = policy.DOWNLOAD_CACHE_PREFIXES
+        self.assertEqual(("nuget-Windows-", "native-build-tool-archives-linux-x64-", "native-build-tool-archives-osx-arm64-"),
+                         (nuget, linux, mac))
+        new = "b" * 64
+        for case, entries, expected in (
+            ("the new copy is there and was restored",
+             [self.download(603, nuget, 1, digest=new), self.download(602, nuget, 2), self.download(601, nuget, 3),
+              self.download(604, mac, 2), self.download(605, mac, 1, digest=new)], {601, 602, 604}),
+            ("no new copy", [self.download(601, nuget, 2)], set()),
+            ("no job has restored the new copy",
+             [self.download(601, nuget, 2), self.download(602, nuget, 1, digest=new, restored=False)], set()),
+            ("only the copy in the middle was restored",
+             [self.download(601, nuget, 3, restored=False), self.download(602, nuget, 2),
+              self.download(603, nuget, 1, digest=new, restored=False)], {601}),
+            ("the new copy belongs to another ref",
+             [self.download(601, nuget, 2), self.download(602, nuget, 1, digest=new, ref=OWN)], set()),
+            ("two listed kinds with a common beginning",
+             [self.download(601, linux, 2), self.download(602, arm, 1, digest=new)], set()),
+            ("a kind that is not listed begins like one that is",
+             [self.download(601, nuget, 2), self.download(602, nuget + "ARM64-", 1, digest=new),
+              self.download(603, nuget + "ARM64-", 3)], set()),
+            ("a key that only begins like a download", [self.download(601, nuget, 2, digest="a" * 65),
+                                                       self.download(602, nuget, 1)], set()),
+            ("the same key twice", [self.download(601, nuget, 2), self.download(602, nuget, 1)], {601}),
+            ("the same key for other paths", [self.download(601, nuget, 2), self.download(602, nuget, 1, version="2")], set()),
+        ):
+            with self.subTest(case):
+                self.list_caches(self.entries + entries)
                 calls, deleted = self.report(run="")
                 self.assertEqual(self.OLDER | expected, deleted)
                 self.assertEqual([], self.opened(calls))
@@ -406,11 +601,18 @@ if args[:1] == ['api']:
 
     def test_a_delete_failure_does_not_block_any_other_cache_deletion(self):
         self.finding("linux-arm64")
+        mac = policy.cache_prefix("build", policy.MAC_RID)
+        older, newest = self.cache(201, mac, 2), self.cache(202, mac, 1)
+        shader = [self.cache(number, "shader-stages-v1-Linux-X64-", age) for number, age in ((203, 2), (204, 1))]
+        self.list_caches([*self.entries, older, newest, *shader])
         for status, code in ((404, 0), (403, 1), (0, 1)):
             with self.subTest(status=status):
-                self.answer("actions/caches/2", status)
+                self.answer("actions/caches/201", status)
                 _, deleted = self.report(code=code)
-                self.assertEqual(self.OLDER | {101, 111}, deleted)
+                self.assertEqual(self.OLDER | {101, 111, 201, 203}, deleted)
+
+        self.list_caches([*self.entries, dict(older, created_at="invalid"), newest, *shader])
+        self.assertEqual(self.OLDER | {101, 111, 203}, self.report(code=1)[1])
 
     def test_the_daily_sanitizer_purge_needs_no_checkout_and_takes_only_its_family_on_main(self):
         path = SCRIPTS.parent / ".github/workflows/native-sanitizer-cache.yml"
@@ -432,6 +634,18 @@ if args[:1] == ['api']:
                          "FIXTURE_HOST": str(self.host), "GITHUB_REPOSITORY": "APKiwiOrg/KhaozEngine", **workflow["env"]})
                 self.assertEqual(code, result.returncode, result.stdout + result.stderr)
                 self.assertEqual({501, 502, 503}, self.calls()[1])
+
+    def test_a_mac_object_difference_deletes_its_cache_and_opens_the_switch(self):
+        rid = policy.MAC_RID
+        self.finding(rid, differences=[f"objects/{rid}/CMakeFiles/Jolt.dir/body.cpp.o"])
+        self.answer(policy.LIBRARY_RUNS, {"workflow_runs": []})
+        key = policy.cache_prefix("build", rid)
+        self.list_caches([*self.entries, self.cache(201, key, 2), self.cache(202, key, 1), self.cache(203, key, 0),
+                          self.cache(204, key, 3, ref=OWN), self.cache(205, key + "extra-", 3)])
+        calls, deleted = self.report(ended="2026-12-30T08:00:00.5Z")
+        self.assertEqual(self.OLDER | {201}, deleted)
+        issue, = self.opened(calls)
+        self.assertEqual({rid}, policy.switched_off([{"title": issue[issue.index("--title") + 1]}]))
 
     def test_a_difference_is_reported_once(self):
         self.finding()

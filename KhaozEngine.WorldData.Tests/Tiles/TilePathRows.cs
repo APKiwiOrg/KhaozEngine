@@ -28,11 +28,7 @@ internal static unsafe class TilePathRows
         }
     }
 
-    /// <summary>A search in managed scratch: the shipping one, or one that has to answer the same.</summary>
-    internal delegate TilePath Search(TileCollisionMap map, Query query, TilePathfinderScratch scratch, out int goalIndex);
-
-    private static readonly Search Shipping =
-        (TileCollisionMap map, Query query, TilePathfinderScratch scratch, out int goalIndex) => query.Live(map, scratch, out goalIndex);
+    private delegate TilePath Search(out int goalIndex);
 
     internal readonly record struct Answer(int Status, khaoz_tiles_path_requirements Required, khaoz_tiles_path_result Result,
         khaoz_tiles_product_outcome Outcome, khaoz_tiles_refusal Refusal);
@@ -134,7 +130,7 @@ internal static unsafe class TilePathRows
         var lent = new LentScratch();
         List<TileRow> live = [], asked = [];
         TileMapParityTests.PublishPatches(payload, map,
-            () => live.AddRange(queries.SelectMany(query => sized ? LiveSizes(map, query) : LiveRows(Shipping, map, scratch, query))),
+            () => live.AddRange(queries.SelectMany(query => sized ? LiveSizes(map, query) : LiveRows(map, scratch, query))),
             (lease, context) => asked.AddRange(queries.SelectMany(query =>
                 sized ? NativeSizes(lease, context, query) : NativeRows(lease, context, lent, query))));
         TileOracleTests.AssertRows(command, [.. live]);
@@ -157,13 +153,27 @@ internal static unsafe class TilePathRows
         TileCoord Tile() => new(payload.ReadInt32(), payload.ReadInt32(), payload.ReadInt32());
     }
 
-    internal static TileRow[] LiveRows(Search search, TileCollisionMap map, TilePathfinderScratch scratch, Query query)
+    private static TileRow[] LiveRows(TileCollisionMap map, TilePathfinderScratch scratch, Query query)
     {
         scratch.ClearCounters();
+        return Answered(query, (out int goalIndex) => query.Live(map, scratch, out goalIndex), () => (scratch.CellsExpanded, scratch.SearchesRun));
+    }
+
+    /// <summary>The rows of a search through <see cref="TilePathAdapter"/>, which has to answer as the shipping one does.</summary>
+    internal static TileRow[] AdapterRows(TileCollisionMap map, TilePathWorkspace workspace, Query query)
+    {
+        (workspace.CellsExpanded, workspace.SearchesRun) = (0, 0);
+        return Answered(query, (out int goalIndex) => TilePathBridgeTests.Native(map, query, workspace, out goalIndex),
+            () => (workspace.CellsExpanded, workspace.SearchesRun));
+    }
+
+    private static TileRow[] Answered(Query query, Search search, Func<(long Expanded, int Searches)> counters)
+    {
         try
         {
-            TilePath path = search(map, query, scratch, out int goalIndex);
-            return Rows(query, path.Reached, goalIndex, path.End, scratch.CellsExpanded, scratch.SearchesRun, path.Tiles);
+            TilePath path = search(out int goalIndex);
+            (long expanded, int searches) = counters();
+            return Rows(query, path.Reached, goalIndex, path.End, expanded, searches, path.Tiles);
         }
         catch (ArgumentOutOfRangeException error)
         {
@@ -216,7 +226,7 @@ internal static unsafe class TilePathRows
         {
             return TileOutcomeRows.Failure(error);
         }
-        Assert.Equal(scratch.Dist.Length, scratch.Parent.Length);
+        Assert.Equal(scratch.Live.Distances.Length, scratch.Live.Parents.Length);
         int side = 2 * query.Radius + 1;
         bool opened = scratch.Capacity != 0;
         return Sizes((uint)(counted && opened ? side * side : scratch.Capacity), opened && query.Ordered ? (uint)query.Goals.Length : 0);

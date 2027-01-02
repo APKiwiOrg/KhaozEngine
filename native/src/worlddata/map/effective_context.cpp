@@ -107,10 +107,11 @@ struct sealed_effective_context::backing {
     std::vector<std::vector<std::string_view>> domain_tags;
     std::span<const effective_authored_patch> authored_patches;
     sha256_stream digest_prefix;
+    bool of_scene = false;
 };
 
 effective_source_input sealed_effective_context::source() const noexcept {
-    return {surfaces_, geometry_->patches.rows, record_poses_, digest_, geometry_->storeys};
+    return {surfaces_, geometry_->patches.rows, record_poses_, digest_, geometry_->storeys, geometry_->of_scene};
 }
 
 std::span<const water_body* const> sealed_effective_context::water_sources() const noexcept { return geometry_->water; }
@@ -177,6 +178,7 @@ struct effective_context_draft {
             if (child->key.kind == "Record")
                 patches.add_record(*child);
         patches.seal_generated();
+        kept.of_scene = authored.geometry.selected_surfaces.has_value();
         const auto native_surfaces = authored.geometry.selected_surfaces
                                          ? authored.geometry.selected_surfaces->size()
                                          : authored.geometry.surfaces.value_or(std::span<const root_surface>{}).size();

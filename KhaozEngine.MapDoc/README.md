@@ -100,7 +100,11 @@ agree on its height. Missing halo geometry or disagreeing neighbours refuse the 
 `MapReassignCornerOwner`, `MapReanchorRecords` and `MapReplaceTopology` make ownership and anchor changes
 explicit. Upserts retain current shared-corner owners. Removing an owner or anchor requires reassignment
 of its dependants or re-anchoring of its records, respectively. Re-anchoring updates every `MapRecordRef`,
-including surface span metadata. `MapCompositeEdit` prepares its ordered edits as one candidate.
+including surface span metadata, and a Room takes its prism domain along. `MapCompositeEdit` prepares its ordered edits as one candidate.
+A Room and its prism domain are stored in one patch, so that a patch answers alone whether it has both. Any edit whose
+result parts them is refused with `SpacePrismPatchMismatch`. The steps of a composite edit may part them for a while,
+also around a fine patch conversion. A placed building may remove a Room and let its prism bound another one. The rule
+holds for what then stands, and not for the removed Room that the instance keeps.
 `MapConvertFinePatch` reuses `MapFinePatchConversion`, including its authored-difference policy.
 Preparation validates references, seams and owners and refreshes affected surface semantic digests.
 The effects name patches with changed payloads, patches with changes to their surface frame, role or
@@ -275,17 +279,56 @@ when ordinary references and spatial payload selection do not discover them. Mis
 unloaded data never become known-empty facts.
 
 A patch that the window lies over gives all its records, and with them each record that touches it, wherever that
-record is stored. Any other patch is read because a record needs it, and gives that record, the records that it names,
-each room whose ring (`MapPrismDomain`) meets the window, the ring of each room that the window holds, because a room
-without its ring refuses every point, and each wall strip and vertical link whose chain, opening or portal the window
-holds. A chain's `SourcePatch` and an opening's `Patch` are read for their
-heights alone. So a window does not grow along a row of connected ground. The payload of such a patch is whole. Its
-other records are not in `Witness.Records`, `TryRecord` answers `Unloaded` for them, and
-`NativeMapTerrain.Prepare` uses the paint of the patch at a common edge and draws none of its faces. The same goes for
-the neighbours that the window did not read and only the scene holds for that fade. `MapTerrainPhysics.Compile` makes no
-collision there. A scene and its plants are resolved from the records that its windows hold, so a record that no window
-holds cannot refuse them. When the ring of a room reaches over the scene where no ground lies, the patch that stores it
-counts as needed.
+record is stored. It does so whoever asks for it: the search, a record, or the footprint of a cave that needs it as its
+ceiling in a window for support floors alone. The search looks one cell further than the window, so a patch whose
+ground starts less than a cell beside it counts too, with all its records. On a floor with a pose the search takes the
+box of the turned window and rounds it outward to floats, which matters for a floor with very large numbers of its own.
+Any other patch is read because a record needs it. It gives that record, the records that it names, and each of its
+records that lies over the window at its real place: a ring (`MapPrismDomain`) with its room, a line, a portal or a
+seam, and a strip or a link as soon as one record that it stands on does. The patches with the records that its strips
+and links stand on are read for that. The walls of such a patch lead on to another patch only when that one lies near
+the window, which means that its slot or one of the eight slots around it lies over the window at its real place. So a
+wall can be missing when its lines lie further than that from their own ground. In a dense block of houses on moved
+floors this can reach the limit of page reads. Then the window is refused with `MaxPageReads` and never says that it is
+complete. It also gives the ring of each room that the window holds, because a room without its ring refuses every
+point. A wall strip or a vertical link that no record names comes when its own shape touches a patch that the window
+lies over: a strip between its chains, a link along its owners, openings and portals. The index of a map and the list
+of a placed building both know that, the building by the box around each record. That list also names what stands over
+the window where the building has no floor, such as the walls of a porch. A window finds a building by the box around
+its floors, rings, objects and lights, and not by its lines. So a wall that stands beyond that whole box does not come.
+A wall or stairs that stand over the window but over no ground at all come only when something else brings the patch
+that stores them. A room with a ring and no footprint of its own is found only when its patch is read for another
+reason, because the index of a map knows no ring. The index of a map knows the place of a record before a pose moves
+its ground. A strip that lacks a chain stands where its other chain lies. A window there takes it and says what is
+missing, and no other window does. Neither the index nor the list of a building has such a strip, so it comes only when
+its patch is read for another record. The format does not say where stairs run that name no owner, so a map does not
+find such a link between its portals. Stairs whose only owner is a ring come like the ring itself when their patch is
+read for another reason. The list of a placed building always finds them. A chain's `SourcePatch` and an opening's
+`Patch` are read for their heights alone. So a window does not grow along a row of connected ground, or of rooms, walls
+and stairs that follow each other. Only parents lead on, one patch for each level of spaces inside each other, up to
+`MaxRecordDepth`.
+
+The payload of a patch that was read for a record is whole. Whoever serves the patch decides what counts toward
+`MaxWindowRecords`: the source of the placed buildings counts all stored records of a patch when it is first read, and
+ground of the map itself counts none, also when it has a pose. The records that the window does not hold are not in
+`Witness.Records`, and `TryRecord` answers `Unloaded` for them. `NativeMapTerrain.Prepare` uses the paint of the patch
+at a common edge and draws none of its ground. The same goes for the neighbours that the window did not read and only
+the scene holds for that fade. `MapTerrainPhysics.Compile` makes no ground there. A wall strip that the window holds is
+drawn and solid, also where the ground beside it is neither.
+
+A scene opens more windows than its own: one of two metres to each side around every object and marker that takes its
+height from the ground, and those of its plants. Before it resolves anything it reads whole what any of them finds, on
+every floor of the map. `MapSceneWindows` asks the index of the scene for it, as far beside the window as the search
+can reach (`MapComposedSurfaceSource.Reach`), and tells it by the rule of the search itself. A window also asks for
+patches by their slots alone and may not meet their ground: on each moved support floor that it knows, and on the floor
+and the ceiling of each footprint under it. Where one of these surfaces is moved, or where the footprint belongs to a
+placed building and ends at ground of the map, `MapSceneSlots` asks for the same slots before, and the scene reads the
+patches in them that it does not have yet. A footprint of the map never ends at ground of a building, because such a
+map is refused when it is saved and when it is loaded. A window that finds a patch which the scene did not read whole
+is incomplete with `Unloaded` and takes nothing from that patch. A window over painted buildings asks for cells and
+heights alone, so what lies between two of them names nothing. A scene and its plants are resolved from the records
+that its windows hold, so a record that no window holds cannot refuse them. When any record lies over the scene and the
+ground of its patch does not, such as the ring of a room, a wall or stairs, the scene reads that patch whole.
 
 The session shares candidate, directory/index visit, metadata and range allowances across all three
 phases. Stored and captured implementations charge visits before cache checks, metadata before inspection,
@@ -541,6 +584,8 @@ Column carving indexes cuts by ancestry, uses the outermost alias for each owner
 reuses the storage for each occupied target's combined cuts. Refusals still occur in the query's visit order.
 
 **Exact representability.** A reduced value that does not fit a `MapExactValue` is not representable.
+The cell under a place and the cells of a window need only their whole numbers to fit, and not the fraction of
+the cell. So a floor whose cell size has many digits opens, also where the place divided by that size is too long.
 Queries and acquisition return `NotRepresentable`. Surface compilation reports `GeometryNotRepresentable`
 with its `Patch`, `SurfaceId` and `Operation` when known. It is never `CapacityExceeded` and never rounded,
 snapped or toleranced. The developer message retains its representability explanation without claiming a
@@ -1311,7 +1356,7 @@ Captured attachments become asset-local materialization rows with precise rebase
 and fresh local descriptor pins. Extraction preserves edited support heights and emissions rather than reading their
 original leaf payloads. `MapPrefabAssetEdits.Replace(asset, child, remove)` prepares immutable add, replace and remove
 edits through the same captured-frame reconciliation. Value-only replacements preserve precise frames, and removal
-keeps an empty suppression row. Local history restores the captured asset snapshot and its mapping.
+keeps an empty suppression row. It takes one child, so it adds no Room, which needs its prism in the same asset. Local history restores the captured asset snapshot and its mapping.
 
 `MapInteriorEdits.Prepare` handles standalone prism domains and roof links/groups through the same complete candidate
 gate. Preparation validates authored parents, room coverage and complete effective water containment. Effects name
@@ -2425,6 +2470,7 @@ their joined diagnostic text.
 | `LegacyExteriorOpenTopRequired` | Legacy exterior coverage without an open-top upper bound | `RecordId`, `SpaceId`, `SurfaceId`, `Patch`, `FieldPath` |
 | `SurfaceLegacyRecipeRequired` | Legacy coverage or effective sampling through an incompatible lower surface recipe | `RecordId`, `SpaceId`, `SurfaceId`, `Patch`, `FieldPath` |
 | `SpacePrismParentMismatch` | A prism parent differing from its Room space's parent | `RecordId`, `SpaceId`, `RelatedRecordId`, `FieldPath` |
+| `SpacePrismPatchMismatch` | A patch or a building file that stores a Room without its prism domain, or a prism domain whose Room is stored in another patch | `SpaceId`, `Patch`, `RecordId` and `ExpectedPatch` of a prism without its Room, `Child` in a building file |
 | `SpacePrismParentCycle` | A cycle in point or wide prism parent traversal | `RecordId`, `SpaceId`, `RelatedRecordId` |
 | `SpacePrismParentFootprintMissing` | A prism's required parent without occupied geometry at the query point | `RecordId`, `SpaceId`, `RelatedRecordId` |
 | `SpacePrismSeparationInvalid` | A prism's unordered or collapsed authored or effective vertical extent | `RecordId`, `SpaceId`, `FieldPath`, submitted `MinimumNumber` and `MaximumNumber` when finite |
@@ -2441,7 +2487,7 @@ their joined diagnostic text.
 | `SpacePortalHeightInvalid` | A portal column with a nonpositive clear height | `RecordId`, `Index`, `ActualNumber` |
 | `SpaceChainUnresolved` | An unresolved chain without a specific producer finding | `RecordId`, `Patch` when known |
 | `PhysicsWallChainUnresolved` | An unresolved terrain physics wall chain without a specific producer finding | chain `RecordId` and anchor `Patch` |
-| `SpaceRoomOccupancyInvalid` | A Room with zero or multiple prism domains, an interior add targeting an occupied prism space, or occupancy through a lattice footprint | `SpaceId`, `RecordId`, `DocumentId`, `FieldPath`, `ActualCount`, `ExpectedCount` |
+| `SpaceRoomOccupancyInvalid` | A Room with multiple prism domains, an interior add targeting an occupied prism space, or occupancy through a lattice footprint | `SpaceId`, `RecordId`, `DocumentId`, `FieldPath`, `ActualCount`, `ExpectedCount` |
 | `SpaceParentCycle` | A cycle in space ancestry | `SpaceId` |
 | `SpaceAliasCycle` | A cycle in space alias traversal | `SpaceId` |
 | `GeometryVertexSequenceInvalid` | A portal interval with fewer than two vertices, seam pairs not covering both complete edge vertex sets, or strip vertices without ordered XZ correspondence | `RecordId`, `Index`, `FieldPath`, `SurfaceId`, `ActualCount`, `ExpectedCount`, `MinimumInteger` when known |
@@ -2913,7 +2959,8 @@ non-Room space uses `ReferenceKindMismatch`. A differing parent uses `SpacePrism
 `RelatedRecordId`. Frame wrappers preserve the original scalar reason and identifiers. Space listings
 retain their `SpaceId`, the portal or link `RelatedRecordId`, and the actual portal endpoint `EntityId`
 when resolved. Alias checks identify the first incompatible peer field. Room footprints use
-`SpaceRoomOccupancyInvalid` with their `RecordId`, separately from the Room prism count check.
+`SpaceRoomOccupancyInvalid` with their `RecordId`, separately from the Room prism count check. A Room
+without a prism in its patch uses `SpacePrismPatchMismatch`, and so does a prism without its Room.
 Footprints forward the original legacy-recipe finding with their existing display suffix.
 
 Bound findings identify the first incompatible lower or upper field. A missing surface uses
@@ -3057,7 +3104,7 @@ global decoded inventory. `MapPreparedInputLease` owns selected decoded material
 present, known-empty and unavailable resources. `CompleteForScope` certifies the requested acquisition,
 not the whole world. Scope defaults admit 4096 selected resources, 256 patch scopes, 262,144 prepared
 faces and 67,108,864 prepared bytes before work. Point-query limits remain 256 patches, 4096 faces,
-64 intersections, 32 page reads, 64 record reads and depth 8. Explicit `MapQueryLimits` propagate through
+64 intersections, 128 page reads, 64 record reads and depth 8. Explicit `MapQueryLimits` propagate through
 nested native acquisition, dependency closure and retained foliage, water, cluster and membership scopes.
 
 The prepared-byte allowance bounds live workspace, unique retained inventory and applicable borrowed inputs.

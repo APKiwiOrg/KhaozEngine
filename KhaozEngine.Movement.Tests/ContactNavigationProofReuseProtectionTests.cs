@@ -36,9 +36,9 @@ public sealed class ContactNavigationProofReuseProtectionTests
     static int RejectedNeighbours(GroundNavigation nav)
     {
         int count = 0;
-        for (int layer = 0; layer < nav.Space.Layers.Count; layer++)
+        for (int layer = 0; layer < nav.Graph.Space.Layers.Count; layer++)
         {
-            NavGrid grid = nav.Space.Layers[layer];
+            NavGrid grid = nav.Graph.Space.Layers[layer];
             for (int z = 0; z < grid.Height; z++)
                 for (int x = 0; x < grid.Width; x++)
                     for (int direction = 0; direction < 8; direction++)
@@ -54,12 +54,12 @@ public sealed class ContactNavigationProofReuseProtectionTests
 
     static int AsymmetricPairs(GroundNavigation nav)
     {
-        int count = nav.Space.Links.Count(link =>
+        int count = nav.Graph.Space.Links.Count(link =>
             nav.Graph.CanTraverse(link.FromLayer, link.FromX, link.FromZ, link.ToLayer, link.ToX, link.ToZ) &&
             !nav.Graph.CanTraverse(link.ToLayer, link.ToX, link.ToZ, link.FromLayer, link.FromX, link.FromZ));
-        for (int layer = 0; layer < nav.Space.Layers.Count; layer++)
+        for (int layer = 0; layer < nav.Graph.Space.Layers.Count; layer++)
         {
-            NavGrid grid = nav.Space.Layers[layer];
+            NavGrid grid = nav.Graph.Space.Layers[layer];
             for (int z = 0; z < grid.Height; z++)
                 for (int x = 0; x < grid.Width; x++)
                     for (int direction = 0; direction < 8; direction++)

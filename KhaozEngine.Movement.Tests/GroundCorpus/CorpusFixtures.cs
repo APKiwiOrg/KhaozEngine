@@ -116,7 +116,7 @@ internal static class CorpusFixtures
 
     internal static Vector3 Feet(GroundNavigation nav, int layer, int x, int z)
     {
-        var grid = nav.Space.Layers[layer];
+        var grid = nav.Graph.Space.Layers[layer];
         return ContactDropProof.Feet(grid, x, z);
     }
 
@@ -125,7 +125,7 @@ internal static class CorpusFixtures
         var feet = new List<Vector3>();
         for (int layer = 0; layer < nav.Graph.Layers.Count; layer++)
         {
-            var grid = nav.Space.Layers[layer];
+            var grid = nav.Graph.Space.Layers[layer];
             for (int z = 0; z < grid.Height; z++)
                 for (int x = 0; x < grid.Width; x++)
                     if (nav.Graph.IsNodePassable(layer, x, z)) feet.Add(Feet(nav, layer, x, z));

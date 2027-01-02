@@ -20,9 +20,9 @@ public sealed class NativeSessionLimitsTests
 
     /// <summary>The focus is the middle of the map. That is a corner of four patches when their number is even, and the middle of a patch otherwise.</summary>
     [Theory]
-    [InlineData(6, 4, nameof(MapQueryLimits.MaxPageReads))]
-    [InlineData(3, 9, nameof(MapRenderBudgets.MaxPlanBytes))]
-    public void FullGround_OpensInTheEditorAndNotWithTheLimitsOfAGame(int patches, int drawn, string limit)
+    [InlineData(6, 4)]
+    [InlineData(3, 9)]
+    public void FullGround_OpensInTheEditorAndNotWithTheLimitsOfAGame(int patches, int drawn)
     {
         using (var editor = new NativeOpenEditor(document => Fill(document, patches)))
         {
@@ -32,19 +32,21 @@ public sealed class NativeSessionLimitsTests
             var view = Assert.Single(editor.Scene.SceneViewport.NativeScenesForTests).SurfaceView;
             Assert.Equal(drawn, view.Witness.Present.Count(p => p.Key.SurfaceId == "ground" && view.Meets(p.Key)));
         }
-        AssertRefused(patches, new() { Query = new(), Render = new(), MaxPreparedFaces = new MapSceneLimits().MaxPreparedFaces }, limit);
+        AssertRefused(patches, new() { Query = new(), Render = new(), MaxPreparedFaces = new MapSceneLimits().MaxPreparedFaces }, nameof(MapRenderBudgets.MaxPlanBytes));
     }
 
-    /// <summary>One limit at a time is too low for one full patch and high enough for the empty place where the editor opens.</summary>
+    /// <summary>One limit at a time is too low for full ground and high enough for the empty place where the editor opens.</summary>
     [Theory]
-    [InlineData(nameof(MapSceneLimits.MaxPreparedFaces))]
-    [InlineData(nameof(MapRenderBudgets.MaxPlanBytes))]
-    [InlineData(nameof(MapRenderBudgets.MaxResidentCpuBytes))]
-    public void EachLimitOfTheSession_StopsTheView(string limit)
+    [InlineData(6, nameof(MapQueryLimits.MaxPageReads))]
+    [InlineData(1, nameof(MapSceneLimits.MaxPreparedFaces))]
+    [InlineData(1, nameof(MapRenderBudgets.MaxPlanBytes))]
+    [InlineData(1, nameof(MapRenderBudgets.MaxResidentCpuBytes))]
+    public void EachLimitOfTheSession_StopsTheView(int patches, string limit)
     {
         var session = new MapEditSessionLimits();
-        AssertRefused(1, limit switch
+        AssertRefused(patches, limit switch
         {
+            nameof(MapQueryLimits.MaxPageReads) => session with { Query = new(MaxPageReads: 16) },
             nameof(MapSceneLimits.MaxPreparedFaces) => session with { MaxPreparedFaces = 1000 },
             nameof(MapRenderBudgets.MaxPlanBytes) => session with { Render = session.Render with { MaxPlanBytes = 8 << 20 } },
             _ => session with { Render = session.Render with { MaxResidentCpuBytes = 8 << 20 } },

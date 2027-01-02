@@ -73,6 +73,7 @@ std::shared_ptr<world_hold> path_world_store::keep_drop(const world_hold& route,
         return {};
     auto held = std::make_shared<world_hold>();
     held->kind_ = hold_kind::drop;
+    held->body_ = route.body_;
     held->stream_ = shared_from_this();
     for (const auto place : places) {
         const auto found = std::ranges::find(route.blocks_, place, [](const auto& facts) { return facts->place(); });
@@ -100,9 +101,9 @@ bool route_hold::newest() {
     return held_ != nullptr;
 }
 
-std::shared_ptr<world_hold> route_hold::drop(std::span<const block_place> places) {
+std::optional<std::shared_ptr<world_hold>> route_hold::drop(std::span<const block_place> places) {
     const std::scoped_lock lock(mutex_);
-    return held_ ? held_->stream()->keep_drop(*held_, places) : nullptr;
+    return held_ ? std::optional(held_->stream()->keep_drop(*held_, places)) : std::nullopt;
 }
 
 } // namespace khaoz::worlddata::nav

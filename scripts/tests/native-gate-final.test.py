@@ -19,7 +19,7 @@ class Final(GateCase):
         cls.fixture.commit("native")
         cls.fixture.product_ci(hosted_run(cls.fixture.git("rev-parse", "HEAD"), [hosted_job()]))
         cls.working = cls.fixture.gate("--base", "HEAD~1", *without("checks"))
-        cls.first = cls.fixture.gate(*FINAL, KE_NATIVE_COCOA_WARP_TESTS="1")
+        cls.first = cls.fixture.gate(*FINAL, KE_NATIVE_COCOA_WARP_TESTS="1", NINJA_STATUS="%p ")
 
     def test_takes_what_hosted_ci_cannot_show_of_a_native_change(self):
         self.assertEqual(self.first.code, 0, self.first.output)
@@ -37,6 +37,10 @@ class Final(GateCase):
                      r"platform\.CocoaDeferredWarp.*: Build: native", "MetalWindowCaptureGpuTests: the Metal leg of the merge queue, a pull request has none"):
             self.assertRegex("\n".join(self.first.summary["left to Product CI"]), line)
             self.assertRegex(self.first.output, line)
+
+    def test_lints_without_the_header_that_a_working_run_takes(self):
+        logs = [(self.fixture.root / step["log"]).read_text() for name, step in self.first.steps.items() if name.startswith("tidy ")]
+        self.assertEqual([True] * len(MAC_SOURCES | RENDERED), ["--without-header" in log for log in logs])
 
     def test_takes_no_receipt_of_a_working_run(self):
         self.assertLessEqual({"whitespace", "format"}, self.working.states("passed"), self.working.output)

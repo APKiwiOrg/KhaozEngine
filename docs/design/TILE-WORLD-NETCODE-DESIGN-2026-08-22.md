@@ -112,7 +112,9 @@ Tile world: `TileCollision.CanStep(map, x, z, plane, dir, agentSize)` (`TileColl
 and were written for server-authoritative replay (`:35-36`). The collision map is derived by
 `TileCollisionBaker.Bake(doc, catalogs)` (`TileCollisionBaker.cs:14`) from a GPU-free `TileWorldFile.Load(directory)`
 (`TileWorldFile.cs:125`), so both heads bake their own from the same files. `TileWorldHash` identifies a world
-build. `FindPath` allocates its scratch per call, [#669](https://github.com/APKiwiOrg/KhaozEngine/issues/669).
+build. These file and line references are from the original design. The current bake, step, path and reach
+queries use native worlddata. Server cells reuse `TilePathfinderScratch` across searches. See the
+[Netcode README](../../KhaozEngine.TileWorld.Netcode/README.md) for the public contract.
 
 ## 4. Package plan
 
@@ -534,5 +536,4 @@ exercise both heads end to end in one process.
   duplication is visible rather than predicted.
 - Multi-process shard deployment: the cell is the unit already, one process runs all of them until a world needs
   more.
-- Pooled pathfinder scratch (#669): when a server paths enough agents for it to show in a profile.
 - Character models: the placeholder kit piece until a character pipeline exists.

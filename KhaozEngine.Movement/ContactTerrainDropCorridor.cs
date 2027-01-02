@@ -8,9 +8,6 @@ namespace KhaozEngine.Movement;
 internal sealed class ContactTerrainDropCorridor(PhysicsNavDescentEvidence evidence, NavAreaFootprint ground,
     MoveTuning tuning, Vector3 from, Vector3 to, float allowance)
 {
-    readonly NavDropFootprint _volume = new(ground, tuning, from, to, allowance);
-    internal bool Contains(Vector3 feet) => _volume.Contains(feet);
-
     internal bool Certify(ContactTerrainColumnCache? columns = null)
     {
         var options = evidence.Options;

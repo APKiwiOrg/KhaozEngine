@@ -56,8 +56,8 @@ public class ContactTerrainAdditiveTests
         var directions = sharp.Graph.Links.Where(link => link.Kind == NavLinkKind.Drop).ToArray();
         Assert.NotEmpty(directions);
         Assert.Contains(directions, link => ContactTerrainDropCertificate.HasSteep(capture.DescentEvidence!, tuning,
-            ContactDropProof.Feet(sharp.Space.Layers[link.FromLayer], link.FromX, link.FromZ),
-            ContactDropProof.Feet(sharp.Space.Layers[link.ToLayer], link.ToX, link.ToZ)));
+            ContactDropProof.Feet(sharp.Graph.Space.Layers[link.FromLayer], link.FromX, link.FromZ),
+            ContactDropProof.Feet(sharp.Graph.Space.Layers[link.ToLayer], link.ToX, link.ToZ)));
         foreach (var link in directions)
         {
             Assert.Contains(link, terrain.Graph.Links);
@@ -65,10 +65,10 @@ public class ContactTerrainAdditiveTests
             Assert.False(terrain.Terrain.TryGet(link, out _));
         }
         var selected = directions.First(link => ContactTerrainDropCertificate.HasSteep(capture.DescentEvidence!, tuning,
-            ContactDropProof.Feet(sharp.Space.Layers[link.FromLayer], link.FromX, link.FromZ),
-            ContactDropProof.Feet(sharp.Space.Layers[link.ToLayer], link.ToX, link.ToZ)));
-        var from = ContactDropProof.Feet(sharp.Space.Layers[selected.FromLayer], selected.FromX, selected.FromZ);
-        var to = ContactDropProof.Feet(sharp.Space.Layers[selected.ToLayer], selected.ToX, selected.ToZ);
+            ContactDropProof.Feet(sharp.Graph.Space.Layers[link.FromLayer], link.FromX, link.FromZ),
+            ContactDropProof.Feet(sharp.Graph.Space.Layers[link.ToLayer], link.ToX, link.ToZ)));
+        var from = ContactDropProof.Feet(sharp.Graph.Space.Layers[selected.FromLayer], selected.FromX, selected.FromZ);
+        var to = ContactDropProof.Feet(sharp.Graph.Space.Layers[selected.ToLayer], selected.ToX, selected.ToZ);
         var traversal = new NavDropTraversal(selected, from, to);
         var original = new ContactDropFollower(sharp, traversal);
         var mixed = new ContactDropFollower(terrain, traversal);

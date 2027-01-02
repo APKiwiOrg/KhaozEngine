@@ -41,12 +41,9 @@ public enum NavPathStatus
     Unreachable,
 }
 
-/// <summary>
-/// One point on a <see cref="NavPath"/>: a world XZ position and the <see cref="NavSpace"/> layer it
-/// belongs to. Y is not stored here, callers resolve height from the layer's own grid or terrain data.
-/// </summary>
+/// <summary>One point on a <see cref="NavPath"/>, with its world XZ position and route layer.</summary>
 /// <param name="Position">World XZ position of this waypoint.</param>
-/// <param name="Layer">Index into <see cref="NavSpace.Layers"/> this waypoint lives on.</param>
+/// <param name="Layer">Index into <see cref="NavSpace.Layers"/> on a whole map, or the number of level changes along a path-world route.</param>
 public readonly record struct NavWaypoint(Vector2 Position, int Layer)
 {
     /// <summary>What kind of waypoint this is (default <see cref="NavWaypointKind.Walk"/>). A

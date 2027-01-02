@@ -36,7 +36,7 @@ public sealed partial class MoveToRange
     /// <exception cref="InvalidOperationException">Workspace validation overlaps another call into the pool.</exception>
     public MoveToRange(GroundNavigation navigation, PathFollowConfig? follow, RouteApproachOptions options)
         : this(CreatePlanner(navigation, options),
-            navigation.Space, navigation.AllowsSegment, follow, options, navigation)
+            navigation.Map.Routes, navigation.AllowsSegment, follow, options, navigation)
     {
         if (options.SteerWhileSwimming && !navigation.Aquatic)
             throw new ArgumentException("Steering swimmers needs an aquatic profile.", nameof(options));
@@ -51,31 +51,35 @@ public sealed partial class MoveToRange
 
     internal MoveToRange(IRegionPathPlanner planner, NavSpace space,
         Func<Vector3, Vector3, bool> allowsSegment, PathFollowConfig? follow, RouteApproachOptions options)
-        : this(planner, space, allowsSegment, follow, options, navigation: null)
+        : this(planner, new NavSpaceRouteMap(space ?? throw new ArgumentNullException(nameof(space))), allowsSegment,
+            follow, options, navigation: null)
     {
     }
 
     private static IRegionPathPlanner CreatePlanner(GroundNavigation? navigation, RouteApproachOptions? options)
     {
         ArgumentNullException.ThrowIfNull(navigation);
+        bool waits = navigation.Map.CanWait && options is { GoesWithoutMissingBlocks: false };
         // A straightening mover owns its planner, which holds the one-time fallback of this body.
-        return options is { StraightenRoutes: true } ? new GroundPlanner(navigation, straighten: true) : navigation.Planner;
+        return waits || options is { StraightenRoutes: true }
+            ? new GroundPlanner(navigation, options!.StraightenRoutes, waits ? MissingBlocks.Wait : MissingBlocks.Close)
+            : navigation.Planner;
     }
 
-    private MoveToRange(IRegionPathPlanner planner, NavSpace space,
+    private MoveToRange(IRegionPathPlanner planner, NavRouteMap map,
         Func<Vector3, Vector3, bool> allowsSegment, PathFollowConfig? follow, RouteApproachOptions options,
         GroundNavigation? navigation)
     {
         ArgumentNullException.ThrowIfNull(planner);
-        ArgumentNullException.ThrowIfNull(space);
         _allowsSegment = allowsSegment ?? throw new ArgumentNullException(nameof(allowsSegment));
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _navigation = navigation;
         _straightener = options.StraightenRoutes ? planner as IStraighteningPlanner : null;
         // The follower validates the planning pairing. Nothing sized by the options is allocated before it accepts.
         _follower = new PathFollower(planner,
-            StrictConfig(follow ?? PathFollowConfig.Default, options.CarryThroughStraightRuns), space);
+            StrictConfig(follow ?? PathFollowConfig.Default, options.CarryThroughStraightRuns), map);
         if (options.Stall is { } stall) _stallRing = new RangeProgressRing(stall.WindowTicks);
+        if (navigation is { Map.CanWait: true }) _progress = new WaypointProgress();
         _admits = AllowsStep;
     }
 
@@ -140,19 +144,19 @@ public sealed partial class MoveToRange
         if (_stalled) return Hold(RangeMoveStatus.Blocked);
         Vector3 feet = Feet(body, tuning);
         PathFollowOutput route = preparingDrop
-            ? _follower.TickDropPreparation<TPlanning>(feet, goal, tuning.CapsuleRadius)
+            ? PrepareDrop<TPlanning>(feet, goal, tuning.CapsuleRadius)
             : _follower.TickRegion<TPlanning>(feet, goal, tuning.CapsuleRadius, followerDt);
         if (route.State == PathFollowState.Dropping)
         {
             if (_navigation is null || _navigation.MaxDropMetres == 0 || route.DropTraversal is not { } traversal)
                 return Hold(RangeMoveStatus.UnsupportedTransition);
-            if (_drop is null || _drop.Traversal != traversal) _drop = new ContactDropFollower(_navigation, traversal);
+            NavWorldDrop? pieces = _follower.WorldDrop;
+            if (_drop is null || _drop.Traversal != traversal || _drop.Pieces != pieces) _drop = new(_navigation, traversal, pieces);
             if (TickDrop<TPlanning>(body, tuning, run, dt, context, playerInput, out dropping)) return dropping;
             return Counted(body, Hold(RangeMoveStatus.Following));
         }
         if (preparingDrop)
         {
-            _drop = null;
             if (typeof(TPlanning) != typeof(PathFollower.IncrementalPlanning) || !PlanningPending) ClearStall();
             if (within) return Hold(RangeMoveStatus.InRange);
         }
@@ -169,22 +173,28 @@ public sealed partial class MoveToRange
         if (bound == 0f) return Hold(RangeMoveStatus.Following);
         if (_follower.ActivePath?.Status == NavPathStatus.Complete &&
             TryApproach(body, tuning, target, range, run, dt, context, bound, out Vector2 approach))
-            return Counted(body, new RangeSteering(approach, RangeMoveStatus.Following));
+            return Steered<TPlanning>(body, dt, bound, new RangeSteering(approach, RangeMoveStatus.Following));
 
         if (!TryCarry(body, tuning, run, dt, context, route.ActiveWaypoint, bound, out Vector2 command))
         {
             Vector2 offset = route.ActiveWaypoint - new Vector2(body.Position.X, body.Position.Z);
             command = BoundedDirection(offset, bound);
-            if (command == Vector2.Zero) return Counted(body, Hold(RangeMoveStatus.Following));
+            if (command == Vector2.Zero) return Steered<TPlanning>(body, dt, bound, Hold(RangeMoveStatus.Following));
         }
         MoveState predicted = context.Step(body, command, run, dt, tuning);
         if (!AllowsStep(body, predicted, tuning, context))
         {
+            if (WaitsForGround(body, predicted, tuning)) return Hold(RangeMoveStatus.WaitingForPath);
+            // The refusal can be the answer of a map that the route was not found on, so the next tick decides. Where the
+            // body itself cannot go, no map makes a difference.
+            if (_follower.ActivePath is { IsOnTheSameMap: false } && CanStand(predicted) && CanLand(predicted, tuning, context))
+                return Hold(RangeMoveStatus.Following);
+            RangeSteering refused = Steered<TPlanning>(body, dt, bound, Hold(RangeMoveStatus.Following));
             FallBackToRawRoute<TPlanning>();
-            return Counted(body, Hold(RangeMoveStatus.Following));
+            return refused;
         }
         command = StopAtRange(body, tuning, target, range, run, dt, context, command, predicted, _admits);
-        return Counted(body, new RangeSteering(command, RangeMoveStatus.Following));
+        return Steered<TPlanning>(body, dt, bound, new RangeSteering(command, RangeMoveStatus.Following));
     }
 
     /// <summary>Clears the route, shape snapshot, replan cooldown, stall window and latched block, and cancels a

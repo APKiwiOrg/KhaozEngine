@@ -8,6 +8,8 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
+#include <ranges>
 #include <type_traits>
 
 namespace khaoz::worlddata::map {
@@ -29,6 +31,13 @@ class bounds_accumulator {
     void add(std::span<const exact_xz> points) noexcept {
         for (const auto point : points)
             add(point);
+    }
+
+    void add(const std::optional<membership_rect>& other) noexcept {
+        if (other) {
+            add(other->minimum);
+            add(other->maximum);
+        }
     }
 
     [[nodiscard]] std::optional<membership_rect> bounds() const noexcept { return bounds_; }
@@ -65,6 +74,19 @@ int cell_area(const cell_polygon& polygon) {
     return narrowed.sign();
 }
 
+/// The ground under a range of cells.
+membership_rect cells_extent(const fp::FpScope& scope, const ground_frame& frame, std::optional<space_pose> pose,
+                             const surface_slot_rect& cells) {
+    const auto stands = pose ? std::optional(pose_of(*pose)) : std::nullopt;
+    bounds_accumulator bounds;
+    for (const auto address : {lattice_address{cells.min_x, cells.min_z, 1},
+                               {cells.max_x, cells.min_z, 1},
+                               {cells.max_x, cells.max_z, 1},
+                               {cells.min_x, cells.max_z, 1}})
+        bounds.add(lattice_value(surface_vertex(scope, frame, stands ? &*stands : nullptr, address)));
+    return bounds.bounds().value_or(membership_rect{});
+}
+
 } // namespace
 
 std::optional<space_pose> effective_record_transform(std::span<const effective_record_pose> poses,
@@ -87,8 +109,6 @@ cell_polygon effective_source_geometry::cell(patch_key_view key, std::int32_t in
 
 membership_rect effective_source_geometry::patch(const surface_patch_view& patch) const {
     const auto& rectangle = patch.rectangle;
-    surface_slot_rect cells{};
-    require(patch_cells(patch, cells));
     const auto& surface = surface_(patch.key.surface_id);
     const auto pose = surface.pose ? std::optional(pose_of(*surface.pose)) : std::nullopt;
     for (std::int32_t z = 0; z < rectangle.depth; ++z) {
@@ -108,13 +128,7 @@ membership_rect effective_source_geometry::patch(const surface_patch_view& patch
                            .cell_z(z));
         }
     }
-    bounds_accumulator bounds;
-    for (const auto address : {lattice_address{cells.min_x, cells.min_z, 1},
-                               {cells.max_x, cells.min_z, 1},
-                               {cells.max_x, cells.max_z, 1},
-                               {cells.min_x, cells.max_z, 1}})
-        bounds.add(lattice_value(surface_vertex(scope_, surface.ground.frame, pose ? &*pose : nullptr, address)));
-    return bounds.bounds().value_or(membership_rect{});
+    return patch_extent(scope_, surface.ground.frame, surface.pose, patch);
 }
 
 membership_rect effective_source_geometry::prism(const prism_domain& value, std::string_view id) const {
@@ -169,20 +183,61 @@ std::optional<membership_rect> effective_source_geometry::record(const topology_
                     bounds.add(vertex(edge.from));
                     bounds.add(vertex(edge.to));
                 }
+            } else if constexpr (std::is_same_v<T, wall_strip>) {
+                const std::array chains{records_(value.lower_chain), records_(value.upper_chain)};
+                if (!std::ranges::all_of(chains, [](const auto* chain) {
+                        return chain && std::holds_alternative<boundary_chain>(chain->value);
+                    }))
+                    return std::nullopt;
+                for (const auto* chain : chains)
+                    bounds.add(record(*chain));
+            } else if constexpr (std::is_same_v<T, vertical_link>) {
+                const auto carriers = carriers_of(value);
+                if (!std::ranges::all_of(carriers | std::views::join,
+                                         [&](const auto& reference) { return records_(reference) != nullptr; }))
+                    return std::nullopt;
+                for (const auto& reference : carriers | std::views::join)
+                    if (const auto& carrier = *records_(reference);
+                        !std::holds_alternative<vertical_link>(carrier.value))
+                        bounds.add(record(carrier));
             }
             return bounds.bounds();
         },
         row.value);
 }
 
-std::optional<membership_rect> ring_extent(const fp::FpScope& scope, const topology_record& ring,
-                                           std::optional<space_pose> pose) {
-    const auto row = pose ? std::optional(effective_record_pose{ring.id, *pose}) : std::nullopt;
-    const effective_source_geometry::surface_lookup none = [](std::string_view id) -> const effective_surface& {
-        reject(refusal(refusal_reason::reference_missing).surface_id(id).field_path("Surface"));
-    };
-    return effective_source_geometry(scope, none, row ? std::span(&*row, 1) : std::span<const effective_record_pose>())
-        .record(ring);
+membership_rect patch_extent(const fp::FpScope& scope, const ground_frame& frame, std::optional<space_pose> pose,
+                             const surface_patch_view& patch) {
+    surface_slot_rect cells{};
+    require(patch_cells(patch, cells));
+    return cells_extent(scope, frame, pose, cells);
+}
+
+membership_rect slots_around(const fp::FpScope& scope, patch_key_view key, const record_places& places) {
+    constexpr auto last = std::numeric_limits<std::int64_t>::max() / slot_cells_per_side;
+    const auto from = [](std::int64_t slot) { return (std::max(slot, 1 - last) - 1) * slot_cells_per_side; };
+    const auto to = [](std::int64_t slot) { return (std::min(slot, last - 2) + 2) * slot_cells_per_side; };
+    const auto& surface = places.surface(key.surface_id);
+    return cells_extent(scope, surface.ground.frame, surface.pose,
+                        {from(key.slot_x), from(key.slot_z), to(key.slot_x), to(key.slot_z)});
+}
+
+std::optional<membership_rect> record_extent(const fp::FpScope& scope, const topology_record& record,
+                                             const record_places& places) {
+    if (const auto* wall = std::get_if<wall_strip>(&record.value)) {
+        bounds_accumulator bounds;
+        for (const auto& line : {wall->lower_chain, wall->upper_chain})
+            if (const auto* chain = places.stored(line); chain && std::holds_alternative<boundary_chain>(chain->value))
+                bounds.add(record_extent(scope, *chain, places));
+        return bounds.bounds();
+    }
+    if (std::holds_alternative<vertical_link>(record.value))
+        return std::nullopt;
+    const auto pose = places.pose(record.id);
+    const auto row = pose ? std::optional(effective_record_pose{record.id, *pose}) : std::nullopt;
+    return effective_source_geometry(scope, places.surface, places.stored,
+                                     row ? std::span(&*row, 1) : std::span<const effective_record_pose>())
+        .record(record);
 }
 
 } // namespace khaoz::worlddata::map

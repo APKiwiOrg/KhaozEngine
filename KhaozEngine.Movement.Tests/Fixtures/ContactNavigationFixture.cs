@@ -65,7 +65,7 @@ internal static class ContactNavigationFixture
 
     internal static float? Resting(GroundNavigation navigation, Vector3 raw)
     {
-        foreach (NavGrid grid in navigation.Space.Layers)
+        foreach (NavGrid grid in navigation.Graph.Space.Layers)
         {
             (int x, int z) = grid.CellOf(raw.X, raw.Z);
             // Fixture labels name geometric heights. Axis ray reconstruction can differ by a float ulp.
@@ -77,16 +77,16 @@ internal static class ContactNavigationFixture
 
     internal static void SameGraph(GroundNavigation a, GroundNavigation b)
     {
-        Assert.Equal(a.Space.Layers.Count, b.Space.Layers.Count);
-        Assert.Equal(a.Space.Links, b.Space.Links);
+        Assert.Equal(a.Graph.Space.Layers.Count, b.Graph.Space.Layers.Count);
+        Assert.Equal(a.Graph.Space.Links, b.Graph.Space.Links);
         Assert.Equal(a.Graph.Links, b.Graph.Links);
-        for (int layer = 0; layer < a.Space.Layers.Count; layer++)
+        for (int layer = 0; layer < a.Graph.Space.Layers.Count; layer++)
         {
-            NavGrid grid = a.Space.Layers[layer];
+            NavGrid grid = a.Graph.Space.Layers[layer];
             for (int z = 0; z < grid.Height; z++)
                 for (int x = 0; x < grid.Width; x++)
                 {
-                    Assert.Equal(grid.SurfaceHeightAt(x, z), b.Space.Layers[layer].SurfaceHeightAt(x, z));
+                    Assert.Equal(grid.SurfaceHeightAt(x, z), b.Graph.Space.Layers[layer].SurfaceHeightAt(x, z));
                     Assert.Equal(a.Graph.Layers[layer].IsAccepted(x, z), b.Graph.Layers[layer].IsAccepted(x, z));
                     Assert.Equal(a.Graph.Layers[layer].ExitMask(x, z), b.Graph.Layers[layer].ExitMask(x, z));
                 }
@@ -97,19 +97,19 @@ internal static class ContactNavigationFixture
     {
         Assert.Equal(Bits(expected.AgentRadius), Bits(actual.AgentRadius));
         Assert.Equal(Bits(expected.AgentHeight), Bits(actual.AgentHeight));
-        Assert.Equal(expected.Space.Layers.Count, actual.Space.Layers.Count);
+        Assert.Equal(expected.Graph.Space.Layers.Count, actual.Graph.Space.Layers.Count);
         Assert.Equal(expected.Graph.Layers.Count, actual.Graph.Layers.Count);
-        Assert.Equal(expected.Space.Links, actual.Space.Links);
+        Assert.Equal(expected.Graph.Space.Links, actual.Graph.Space.Links);
         Assert.Equal(expected.Graph.Links, actual.Graph.Links);
         var expectedLinks = new HashSet<NavLink>(expected.Graph.Links);
         var actualLinks = new HashSet<NavLink>(actual.Graph.Links);
-        for (int candidate = 0; candidate < expected.Space.Links.Count; candidate++)
-            Assert.Equal(expectedLinks.Contains(expected.Space.Links[candidate]),
-                actualLinks.Contains(actual.Space.Links[candidate]));
+        for (int candidate = 0; candidate < expected.Graph.Space.Links.Count; candidate++)
+            Assert.Equal(expectedLinks.Contains(expected.Graph.Space.Links[candidate]),
+                actualLinks.Contains(actual.Graph.Space.Links[candidate]));
 
-        for (int layer = 0; layer < expected.Space.Layers.Count; layer++)
+        for (int layer = 0; layer < expected.Graph.Space.Layers.Count; layer++)
         {
-            NavGrid a = expected.Space.Layers[layer], b = actual.Space.Layers[layer];
+            NavGrid a = expected.Graph.Space.Layers[layer], b = actual.Graph.Space.Layers[layer];
             Assert.Equal(a.Width, b.Width);
             Assert.Equal(a.Height, b.Height);
             Assert.Equal(Bits(a.CellSize), Bits(b.CellSize));

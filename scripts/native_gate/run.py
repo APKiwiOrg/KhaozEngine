@@ -17,8 +17,9 @@ from .steps import StepFailed
 from .timings import class_file, remember
 from .tree import GateError
 
-MOST_SLICES = 20
 LISTED = 12
+# A build that is not done after so many goes on in a heavy place, however little it seems to have left.
+MOST_SLICES = 4
 CUT_SHORT = "its part ended before it was done"
 PASSED, FAILED, IN_PART, INCLUDES_OPEN = 0, 1, 3, 4
 VERDICTS = {PASSED: "passed", FAILED: "FAILED", IN_PART: "passed in part, which is not evidence",
@@ -224,15 +225,16 @@ def _build_native(gate, runner, summary, *, target=None):
         return True
     if target:
         part = native_part(gate, target)
-    plan = _write_plan(gate, [part], receipts=target is None)
-    seconds = 0
-    for _ in range(MOST_SLICES):
+    seconds, cold = 0, False
+    for number in range(1, MOST_SLICES + 2):
+        part.heavy = cold or number > MOST_SLICES
         (gate.run / "results" / f"{part.name}.json").unlink(missing_ok=True)
-        runner.run([part], plan)
+        runner.run([part], _write_plan(gate, [part], receipts=target is None))
         result = read_results(gate.run, part.name)[0].get(step.name) or _missing(part)
         seconds += result["seconds"]
         if result["state"] != "unfinished":
             break
+        cold = result["cold"]
     _collect(gate, part, summary)
     summary.rows[0]["seconds"] = seconds
     return summary.code == PASSED
@@ -242,7 +244,7 @@ def _write_plan(gate, parts, *, receipts=True):
     path = gate.run / "plan.json"
     # The branch or commit named by --base can move on while the parts run.
     options = {**vars(gate.options), "base": gate.fork, "receipts": receipts and gate.options.receipts}
-    write_json(path, {"options": options, "run": gate.run.name, "built": gate.built,
+    write_json(path, {"options": options, "run": gate.run.name, "head": gate.tree.head, "built": gate.built,
                       "parts": {part.name: part.describe() for part in parts}})
     return path
 
@@ -316,6 +318,7 @@ def run_planned_part(root, name, plan_path):
     if not plan or name not in plan["parts"]:
         raise GateError(f"{plan_path} has no part {name}")
     gate = Gate(root, Options(**plan["options"]), plan["run"], refresh=False)
+    gate.tree.head = plan["head"]
     if plan["built"]:
         gate.trust_build(plan["built"])
     return PASSED if run_part(gate, name, plan["parts"][name], make_step) else FAILED

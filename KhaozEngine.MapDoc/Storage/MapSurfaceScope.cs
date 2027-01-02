@@ -88,8 +88,8 @@ internal static class MapSurfaceRanges
         if (frame.RowDirection == MapRowDirection.NegativeZ) (minZ, maxZ) = (maxZ.Negate(), minZ.Negate());
         try
         {
-            return new(checked(world.MinX.Divide(unit).Floor() - margin), checked(minZ.Divide(unit).Floor() - margin),
-                checked(world.MaxX.Divide(unit).Ceiling() + margin), checked(maxZ.Divide(unit).Ceiling() + margin));
+            return new(checked(world.MinX.FloorOfQuotient(unit) - margin), checked(minZ.FloorOfQuotient(unit) - margin),
+                checked(world.MaxX.CeilingOfQuotient(unit) + margin), checked(maxZ.CeilingOfQuotient(unit) + margin));
         }
         catch (OverflowException) { throw new MapExactOverflowException(); }
     }

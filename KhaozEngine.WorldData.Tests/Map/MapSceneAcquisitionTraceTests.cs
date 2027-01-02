@@ -279,6 +279,18 @@ public sealed partial class MapSceneAcquisitionTraceTests
         Row(trace, ["F", assetSet, .. folder.GetFiles("*.json", SearchOption.AllDirectories).OrderBy(f => f.FullName, StringComparer.Ordinal).SelectMany(f => new[]
             { Path.GetRelativePath(folder.FullName, f.FullName).Replace('\\', '/'), File.ReadAllText(f.FullName).Replace("\\", "\\\\").Replace("\n", "\\n") })]);
 
+    /// <summary>Windows that need the cells of floors whose cells have a size with many digits.</summary>
+    [Fact]
+    public void Scene_windows_over_cells_of_many_digits()
+    {
+        var trace = new StringBuilder();
+        foreach (var (cell, slot) in MapScenesUnevenCells.FarFloors)
+            Assert.Equal(MapSceneStatus.CompleteForScope, Beside(trace, "shore", $"Far{cell.Numerator}By{cell.Denominator}At{slot}", MapScenesUnevenCells.Far(cell, slot).Document, MapScenesUnevenCells.UnderTheLoft));
+        Assert.Equal(MapSceneStatus.CompleteForScope, Beside(trace, "shore", "UpToJustBesideAMetre", MapScenesUnevenCells.Far(new(33333333, 100000000), 5).Document, MapScenesUnevenCells.UpToJustBesideAMetre));
+        Assert.Equal(MapSceneStatus.CompleteForScope, Beside(trace, "shore", "Cave", MapScenesUnevenCells.Cave().Document, MapScenesUnevenCells.InTheCave));
+        Compare("scene-windows-uneven-cells.tsv", trace);
+    }
+
     static MapSceneStatus Beside(StringBuilder trace, string map, string label, MapDocument document, MapSceneScope scope, bool full = false, IReadOnlyList<MapSurfaceScope>? seats = null) =>
         Beside(trace, map, document, [(label, scope)], full, seats).Single();
 

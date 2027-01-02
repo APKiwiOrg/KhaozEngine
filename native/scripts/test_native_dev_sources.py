@@ -70,7 +70,7 @@ module asm ".long 3"
 @first = constant i32 2, section "__DATA,__weights", align 4
 @second = constant i32 3, section "__DATA, __weights", align 4
 @third = constant i32 4, align 4 #4
-@text = private constant [32 x i8] c"#2 !srcloc !9 2 strictfp34; x\\00", align 1
+@text = private constant [32 x i8] c"#4 !srcloc !9 2 strictfp34; x\\00", align 1
 
 ; Function Attrs: mustprogress noinline strictfp
 define i1 @over(float %0) #1 {
@@ -219,7 +219,9 @@ class DevSourceCheck(unittest.TestCase):
         (cls.root / "shared").mkdir()
         (cls.native / "src/library").mkdir(parents=True)
         cls.build = cls.native / "out/dev"
-        cls.environment = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+        # A user can have set this, and then Git writes the number of each line that it finds.
+        numbers = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "grep.lineNumber", "GIT_CONFIG_VALUE_0": "true"}
+        cls.environment = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, **numbers}
         for folder in ("scripts", "src", "cmake/precompiled"):
             (cls.native / folder).mkdir(parents=True, exist_ok=True)
         for script in SCRIPTS:
@@ -241,6 +243,8 @@ class DevSourceCheck(unittest.TestCase):
         cls.run_tool("git", "init", "-q", "..")
         cls.run_tool("git", "add", "..")
         cls.run_tool("git", "-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "-qm", "base")
+        # A search of a commit opens each object that is a file of its own, and that takes seconds on a busy Mac.
+        cls.run_tool("git", "repack", "-adq")
         cls.run_tool("cmake", "-G", "Ninja", "-B", cls.build, f"-DCMAKE_CXX_COMPILER={compiler()}",
                      "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
                      f"-DCMAKE_MAKE_PROGRAM={shutil.which('ninja')}")
@@ -254,7 +258,7 @@ class DevSourceCheck(unittest.TestCase):
 
     @classmethod
     def dev_build(cls):
-        cls.run_tool("cmake", "--build", cls.build)
+        cls.run_tool("ninja", "-C", cls.build)
 
     def setUp(self):
         self.addCleanup(self.restore)
@@ -328,8 +332,13 @@ class DevSourceCheck(unittest.TestCase):
 
     def test_a_change_with_readers_that_were_not_compiled_with_it_is_named_with_them(self):
         readers = {"windows.hpp": "unit7.cpp", "windows-only.hpp": "windows.cpp", "kept.hpp": "windows.cpp",
-                   "patched.cpp": "windows.cmake", "table.hpp": "table.txt", "windows.cmake": ""}
-        self.write({name: BASE[name] + "\n" for name in readers})
+                   "patched.cpp": "windows.cmake", "table.hpp": "table.txt", "windows.cmake": "",
+                   "width.hpp": "windows.cpp", "windows.cpp": "windows.cmake", "user.hpp": "new.cpp", "new.cpp": ""}
+        self.addCleanup((self.native / "src/new.cpp").unlink)
+        self.write({name: BASE.get(name, '#include "user.hpp"') + "\n" for name in readers})
+        self.write({"windows.cpp": BASE["windows.cpp"] + '#include "width.hpp"\n'})
+        self.run_tool("git", "add", "src/windows.cpp")
+        self.addCleanup(self.run_tool, "git", "reset", "-q", "--", "src/windows.cpp")
         self.dev_build()
         self.assertEqual(self.check(), (1, set(), set(readers)), self.output)
         reasons = dict(re.findall(r"^UNCHECKED native/src/(\S+): (.*)$", self.output, re.M))
@@ -343,6 +352,8 @@ class DevSourceCheck(unittest.TestCase):
             (self.native / "src" / name).unlink()
         self.dev_build()
         self.assertEqual(self.check(), (1, set(), {"gone-elsewhere.hpp"}), self.output)
+        self.write({"windows.cpp": BASE["windows.cpp"].replace('#include "gone-elsewhere.hpp"\n', "")})
+        self.assertEqual(self.check(), (1, set(), {"windows.cpp"}), self.output)
 
     def test_an_ignored_header_read_by_the_build_is_missing_from_a_checkout(self):
         folder = self.native / "src/obj"
@@ -365,15 +376,12 @@ class DevSourceCheck(unittest.TestCase):
         self.assertEqual(self.check(), (1, set(), {"lone.hpp", "other.cpp"}))
 
     def test_the_check_refuses_a_build_that_is_not_finished(self):
-        self.addCleanup(self.dev_build)
-        self.addCleanup(self.run_tool, "git", "checkout", "-q", "--", ".")
         self.write({"plain.cpp": "broken\n"})
         self.assertNotEqual(subprocess.run(["cmake", "--build", self.build], env=self.environment,
                                            stdout=subprocess.DEVNULL).returncode, 0)
         self.assertEqual(self.check(), (1, set(), {"plain.cpp"}))
 
     def test_the_check_refuses_a_build_that_cmake_has_not_configured_again(self):
-        self.addCleanup(self.dev_build)
         self.write({"plain.cpp": BASE["plain.cpp"] + "\n"})
         self.dev_build()
         self.assertEqual(self.check(), (0, set(), set()))
@@ -381,6 +389,7 @@ class DevSourceCheck(unittest.TestCase):
         self.assertEqual(self.check(), (1, set(), {"plain.cpp", "CMakeLists.txt"}))
 
     def test_the_lint_database_lists_each_file_once_without_precompiled_headers(self):
+        self.dev_build()
         built = json.loads((self.build / "compile_commands.json").read_text())
         self.assertTrue(any("-Xclang" in entry["command"] for entry in built))
         self.assertEqual(self.check("--database-only"), (0, set(), set()))
@@ -390,12 +399,7 @@ class DevSourceCheck(unittest.TestCase):
                           *(f"unit{index}.cpp" for index in range(UNITS))])
         self.assertFalse([entry for entry in entries if any("pch" in argument for argument in entry["arguments"])])
 
-    def restore_build(self):
-        self.restore()
-        self.dev_build()
-
     def test_a_source_takes_the_header_of_its_own_target_or_none(self):
-        self.addCleanup(self.restore_build)
         self.write({"CMakeLists.txt": (self.native / "src/CMakeLists.txt").read_text()
                     + "set_source_files_properties(unit3.cpp loose2.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)\n"})
         self.dev_build()
@@ -412,7 +416,7 @@ class DevSourceCheck(unittest.TestCase):
     def test_the_strict_check_finds_every_change_but_a_mark_on_what_holds_no_floating_point_value(self):
         strict_header = import_module("check-native-strict-header")
         over, empty, fifth, sixth = re.findall(r"^define .*?^}\n", MODULE, re.S | re.M)
-        table, first, second, third = re.findall(r'^@(?:"table|first|second|third).*', MODULE, re.M)
+        table, first, second, third, text = re.findall(r'^@(?:"table|first|second|third|text).*', MODULE, re.M)
         order = 'module asm ".long 2"\nmodule asm ".long 3"'
         for change, old, new, named in (
             ("a position in the source", "i64 7525114", "i64 75", []),
@@ -427,7 +431,7 @@ class DevSourceCheck(unittest.TestCase):
             ("a comparison", "oge", "ogt", ["over"]),
             ("a rounding", "round.dynamic", "round.tonearest", ["over"]),
             ("a table", "[float 1.0", "[float 2.0", ["table\\01"]),
-            ("a text like a group", 'c"#2', 'c"#3', ["text"]),
+            ("a text like a group", 'c"#4', 'c"#3', ["text"]),
             ("a text like a position", "!srcloc !9 2", "!srcloc !8 2", ["text"]),
             ("a text with a mark", "2 strictfp34", "234 strictfp", ["text"]),
             ("a text like a comment", "; x", "; y", ["text"]),
@@ -439,6 +443,7 @@ class DevSourceCheck(unittest.TestCase):
             ("assembly that is there twice", order, f"{order}\n{order}", ["module asm"]),
             ("the order in a section", f"{first}\n{second}", f"{second}\n{first}", [strict_header.ORDER]),
             ("the order in a section of a pragma", f"{second}\n{third}", f"{third}\n{second}", [strict_header.ORDER]),
+            ("the order of a text like a group", f"{third}\n{text}", f"{text}\n{third}", []),
             ("the order of inline assembly", f"{fifth}\n{sixth}", f"{sixth}\n{fifth}", [strict_header.ORDER]),
             ("assembly without a section", f"{empty}\n{fifth}", f"{fifth}\n{empty}", []),
             ("the order of values", f"{table}\n{first}", f"{first}\n{table}", []),
@@ -451,18 +456,17 @@ class DevSourceCheck(unittest.TestCase):
                                                     for text in (MODULE.replace(old, new), MODULE)))
                 self.assertEqual(named, [name for name, _ in found])
 
-    def compare_strict(self):
+    def compare_strict(self, *sources):
         """Return the exit status, the findings and how many sources the strict header check compared."""
         report = self.build / "findings.json"
         result = subprocess.run(
             [sys.executable, "-B", self.native / "scripts/check-native-strict-header.py", "--build", self.build,
-             "--report", report], cwd=self.native, env=self.environment, capture_output=True, text=True)
+             "--report", report, *sources], cwd=self.native, env=self.environment, capture_output=True, text=True)
         findings = {(row["source"], row["function"]) for row in json.loads(report.read_text())}
         return result.returncode, findings, int(re.search(r"^(\d+) compared", result.stdout, re.M)[1])
 
     def test_the_strict_check_names_what_a_header_without_strict_floating_point_changes(self):
-        self.addCleanup(self.restore_build)
-        self.assertEqual((0, set(), UNITS), self.compare_strict())
+        self.assertEqual((0, set(), 1), self.compare_strict("src/unit4.cpp"))
         recipe, targets = (path.read_text() for path in (self.native / "cmake/PrecompiledHeaders.cmake",
                                                          self.native / "src/CMakeLists.txt"))
         self.write({
@@ -473,19 +477,21 @@ class DevSourceCheck(unittest.TestCase):
         })
         self.addCleanup((self.native / "src/found-later.cpp").unlink)
         found = {("src/unit4.cpp", "is_nan(float)"), ("src/found-later.cpp", "is_nan(float)")}
-        self.assertEqual((1, found, UNITS + 1), self.compare_strict())
+        self.assertEqual((1, found, 2), self.compare_strict("src/unit4.cpp", "src/found-later.cpp"))
         self.write({"CMakeLists.txt": (self.native / "src/CMakeLists.txt").read_text()
                     + "set_source_files_properties(unit4.cpp found-later.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)\n"})
         self.assertEqual((0, set(), UNITS - 1), self.compare_strict())
 
     def test_the_strict_check_is_red_for_what_it_cannot_compare(self):
         self.write({"unit5.cpp": "int unit5() { return row_list{2}.size(); }\n"})
-        self.assertEqual((1, {("src/unit5.cpp", "")}, UNITS), self.compare_strict())
+        self.assertEqual((1, {("src/unit5.cpp", "")}, 1), self.compare_strict("src/unit5.cpp"))
         self.restore()
-        self.write(dict.fromkeys(("unit4.cpp", "unit8.cpp"), 'int half; const char* nothing() { return "float"; }\n'))
+        self.write(dict.fromkeys(("unit4.cpp", "unit8.cpp"), '__attribute__((section("__DATA,__weights"))) int half;\n'
+                                 'const char* nothing() { return "float"; }\n'))
         self.assertEqual((1, {("src/unit0.cpp", "")}, UNITS), self.compare_strict())
 
     def test_the_precompiled_header_leaves_the_machine_code_unchanged(self):
+        self.dev_build()
         self.assertEqual(self.check("--database-only"), (0, set(), set()))
         built = json.loads((self.build / "compile_commands.json").read_text())
         plain = json.loads((self.build / "lint/compile_commands.json").read_text())

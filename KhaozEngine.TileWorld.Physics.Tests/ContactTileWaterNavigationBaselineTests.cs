@@ -30,6 +30,8 @@ public abstract class ContactTileWaterNavigationBaselineTests(ITestOutputHelper 
     // bake change. The 30 rows without terrain Drops are one file on every platform. A terrain Drop row holds its macOS
     // file here and its Linux file in LinuxTerrainDrops.
     const string BaseEngineVersion = "24.2.0";
+    // The drifted pins use encoding 5 so marker revisions can preserve the same evidence baseline.
+    const byte BaseTerrainEvidenceEncoding = 5;
     static readonly Dictionary<(string World, WaterTraversalMode Mode, string Drops), string> Baselines = new()
     {
         { ("census-bank", WaterTraversalMode.SurfaceSwimmer, "no-drop"), "006b1de5f28998c5fbfe186135c2ed11d72e1e4539843704e12c66f05113e0ae" },
@@ -207,8 +209,14 @@ public abstract class ContactTileWaterNavigationBaselineTests(ITestOutputHelper 
         byte[] identity = NavBakeIdentity.Encode(expectation, BaseEngineVersion);
         if (BinaryPrimitives.ReadUInt16LittleEndian(file.AsSpan(4)) == NavBakeIdentity.TerrainFormatVersion)
         {
-            bool versioned = BinaryPrimitives.ReadUInt16LittleEndian(file.AsSpan(6)) == 1;
+            bool versioned = BinaryPrimitives.ReadUInt16LittleEndian(file.AsSpan(6)) == TerrainEvidenceEncoding.VersionedFlag;
             Assert.Equal(payload, RebindTerrainDigest(payload, current, profile, versioned));
+            if (versioned)
+            {
+                int encodingAt = TerrainEvidenceLengthOffset(payload) + sizeof(int);
+                Assert.Equal(TerrainEvidenceEncoding.Drifted, payload[encodingAt]);
+                payload[encodingAt] = BaseTerrainEvidenceEncoding;
+            }
             payload = RebindTerrainDigest(payload, identity, profile, versioned);
         }
         byte[] normalized = [.. file.AsSpan(0, header), .. identity, .. payload];
@@ -221,8 +229,7 @@ public abstract class ContactTileWaterNavigationBaselineTests(ITestOutputHelper 
     {
         byte[] payload = [.. source];
         int I32(int at) => BinaryPrimitives.ReadInt32LittleEndian(payload.AsSpan(at));
-        int at = 24 + I32(0) * I32(4) + 12 * I32(20);
-        at += 4 + 12 * I32(at);
+        int at = TerrainEvidenceLengthOffset(payload);
         ReadOnlySpan<byte> evidence = payload.AsSpan(at + 4, I32(at));
         at += 4 + evidence.Length;
         ReadOnlySpan<byte> data = payload.AsSpan(at + 4, I32(at));
@@ -232,6 +239,13 @@ public abstract class ContactTileWaterNavigationBaselineTests(ITestOutputHelper 
         Assert.Equal(payload.Length, at + 32);
         TerrainWorkload.Digest(identity, evidence, profile, data, facts, versioned).CopyTo(payload.AsSpan(at));
         return payload;
+    }
+
+    static int TerrainEvidenceLengthOffset(byte[] payload)
+    {
+        int I32(int at) => BinaryPrimitives.ReadInt32LittleEndian(payload.AsSpan(at));
+        int waterAt = 24 + I32(0) * I32(4) + 12 * I32(20);
+        return waterAt + 4 + 12 * I32(waterAt);
     }
 
     static MoveTuning Tuning(WaterTraversalMode mode) => new(2, 5, 0.75f, MathF.PI / 4, CapsuleRadius: 0.3f)

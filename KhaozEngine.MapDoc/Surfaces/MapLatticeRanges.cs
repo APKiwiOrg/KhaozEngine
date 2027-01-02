@@ -45,8 +45,8 @@ public static class MapLatticeRanges
         MapExactValue unit = frame.CellUnitMetres.Exact();
         MapExactValue minZ = min.Z, maxZ = max.Z;
         if (frame.RowDirection == MapRowDirection.NegativeZ) (minZ, maxZ) = (maxZ.Negate(), minZ.Negate());
-        long x0 = min.X.Divide(unit).Floor(), z0 = minZ.Divide(unit).Floor();
+        long x0 = min.X.FloorOfQuotient(unit), z0 = minZ.FloorOfQuotient(unit);
         if (min.X == max.X || min.Z == max.Z) return new(x0, z0, x0, z0);
-        return new(x0, z0, max.X.Divide(unit).Ceiling(), maxZ.Divide(unit).Ceiling());
+        return new(x0, z0, max.X.CeilingOfQuotient(unit), maxZ.CeilingOfQuotient(unit));
     }
 }

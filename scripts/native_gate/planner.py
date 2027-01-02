@@ -65,9 +65,11 @@ class Part:
     workers: int = 1
     # What its steps took before, or a guess.
     seconds: float = 0
+    # It holds one of the few places for long work and runs to its end there.
+    heavy: bool = False
 
     def describe(self):
-        return {"steps": [step.describe() for step in self.steps], "workers": self.workers}
+        return {"steps": [step.describe() for step in self.steps], "workers": self.workers, "heavy": self.heavy}
 
 
 @dataclass

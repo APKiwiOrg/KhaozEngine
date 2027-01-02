@@ -28,6 +28,9 @@ class exact_value {
     exact_status divide_by(exact_value other, exact_value& out) const noexcept;
     exact_status divide_by_positive(std::int32_t divisor, exact_value& out) const noexcept;
     exact_status negate(exact_value& out) const noexcept;
+    /// The quotient rounded to a whole number. Only that number has to fit, and not the fraction of divide_by.
+    exact_status floor_of_quotient(exact_value divisor, std::int64_t& out) const noexcept;
+    exact_status ceiling_of_quotient(exact_value divisor, std::int64_t& out) const noexcept;
     std::int64_t floor() const noexcept;
     std::int64_t ceiling() const noexcept;
     float to_single() const noexcept;
@@ -40,6 +43,7 @@ class exact_value {
     friend class bounded_exact;
     static exact_status normalize(int128 numerator, int128 denominator, exact_value& out) noexcept;
     static exact_status bounded(uint128 numerator, uint128 denominator, bool negative, exact_value& out) noexcept;
+    exact_status whole_quotient(exact_value divisor, bool upper, std::int64_t& out) const noexcept;
 
     std::int64_t numerator_{};
     std::int64_t denominator_{1};

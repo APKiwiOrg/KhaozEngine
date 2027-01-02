@@ -20,10 +20,9 @@ bool increment(std::int64_t& value) noexcept {
 
 // Each edge is divided on its own, in C#'s order, and moved outwards.
 exact_status outward(exact_value edge, exact_value unit, bool upper, std::int64_t margin, std::int64_t& cell) noexcept {
-    exact_value place;
-    if (const auto status = edge.divide_by(unit, place); status != exact_status::ok)
+    if (const auto status = upper ? edge.ceiling_of_quotient(unit, cell) : edge.floor_of_quotient(unit, cell);
+        status != exact_status::ok)
         return status;
-    cell = upper ? place.ceiling() : place.floor();
     if (upper ? cell > highest - margin : cell < lowest + margin)
         return exact_status::overflow;
     cell += upper ? margin : -margin;

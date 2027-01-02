@@ -1097,9 +1097,14 @@ jobs:
           path: |
             ~/.nuget/packages
             !~/.nuget/packages/khaozengine.*
-          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/*.props', '**/*.targets', 'nuget.config', 'global.json') }}
+          key: nuget-${{ runner.os }}-v2-${{ hashFiles('**/*.csproj', '**/*.props', '**/*.targets', 'nuget.config', 'global.json') }}
           restore-keys: |
-            nuget-${{ runner.os }}-
+            nuget-${{ runner.os }}-v2-
+      # NuGet trusts a package folder that holds its marker file, and an unpacking that broke can leave one half full.
+      - name: Remove what a broken restore of the NuGet package cache left
+        if: runner.os == 'Windows' && !steps.nuget-cache.outputs.cache-matched-key
+        shell: bash
+        run: rm -rf ~/.nuget/packages
 
       - name: Select the shard build inputs
         id: build-inputs

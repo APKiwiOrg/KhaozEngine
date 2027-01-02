@@ -12,9 +12,11 @@ import tempfile
 
 from native_cache_copies import api, cached_entries, copies_until, delete_cache, gh, replaced_copies, repository
 from native_object_policy import (CACHE_KINDS, COMPARE_JOB, COMPARED_RIDS, DIGEST, EQUAL_STEP, FINDING, LIBRARY_RUNS, MAC_RID,
-                                  SAVED_STATUSES, STORED_RIDS, SWITCH_LABEL, WINDOWS_RID, library_runs, names, store_artifacts,
-                                  store_key)
+                                  SAVED_STATUSES, STORE_JOBS, STORED_RIDS, SWITCH_LABEL, WINDOWS_RID, library_runs, names,
+                                  store_artifacts, store_key)
 
+# A finding of a run from before these fields has neither of the last two.
+FIRST_FIELDS = {"rid", "status", "commit", "differences", "partner"}
 STATUSES = ("equal", "different", "no-partner", "unreadable")
 SHA = re.compile(r"[0-9a-f]{40}")
 FILES = {MAC_RID: rf"objects/{MAC_RID}/[A-Za-z0-9._+/-]+\.o",
@@ -35,7 +37,9 @@ def checked_finding(path, rid, head, run_id):
     if path.stat().st_size > 64 * 1024:
         raise ValueError(f"The {rid} finding is too large")
     record = json.loads(path.read_text(encoding="utf-8"))
-    if set(record) != {"rid", "status", "commit", "differences", "partner", "key"}:
+    if rid != WINDOWS_RID and set(record) == FIRST_FIELDS:
+        record = {**record, "key": None, "artifacts": None}
+    if set(record) != FIRST_FIELDS | {"key", "artifacts"}:
         raise ValueError(f"The {rid} finding has unexpected fields")
     if record["rid"] != rid or record["commit"] != head or record["status"] not in STATUSES:
         raise ValueError(f"The {rid} finding does not describe the {rid} library of {head}")
@@ -46,8 +50,11 @@ def checked_finding(path, rid, head, run_id):
         raise ValueError(f"The {rid} finding does not list the files of {rid}")
     if not (compared_stores(record) if rid == WINDOWS_RID else compared_library(record)):
         raise ValueError(f"The {rid} finding names no valid partner")
-    key = record["key"]
-    if key is not None and (record["status"] not in SAVED_STATUSES or rid not in STORED_RIDS
+    key, artifacts = record["key"], record["artifacts"]
+    if artifacts is not None and not (isinstance(artifacts, dict) and set(artifacts) == set(STORE_JOBS)
+                                      and all(type(number) is int and number > 0 for number in artifacts.values())):
+        raise ValueError(f"The {rid} finding does not number the artifacts of its objects")
+    if key is not None and (record["status"] not in SAVED_STATUSES or rid not in STORED_RIDS or artifacts is None
                             or not re.fullmatch(store_key(rid, DIGEST, run_id), key)):
         raise ValueError(f"The {rid} finding names a key that run {run_id} may not save")
     return record
@@ -97,7 +104,8 @@ def cache_deletions(entries, differing, ended, problems):
 
 
 def trim_caches(differing, ended, problems):
-    """Delete what is replaced or differs, and return the keys that main held before."""
+    """Delete what is replaced or differs, and return the keys that main held before, or nothing when a copy may be left."""
+    known = len(problems)
     try:
         entries = cached_entries()
         if entries is None:
@@ -106,34 +114,37 @@ def trim_caches(differing, ended, problems):
                 problems.append(message)
             else:
                 print(f"native-object-report: {message}", file=sys.stderr)
-            return set()
+            return None
         deletes = cache_deletions(entries, differing, ended, problems)
     except (subprocess.CalledProcessError, OSError, ValueError, TypeError, KeyError) as error:
         problems.append(f"Could not trim the caches: {error}")
-        return set()
+        return None
     for identifier in deletes:
         try:
             delete_cache(identifier)
         except (OSError, ValueError) as error:
             problems.append(f"Could not delete cache {identifier}: {error}")
-    return {entry["key"] for entry in entries}
+    return {entry["key"] for entry in entries} if len(problems) == known else None
 
 
-def artifact_lives(name, run_id):
+def artifact_lives(name, number, run_id):
+    """Whether the run still has this very artifact. A rerun replaces it by another one with the same name."""
     listed = api(f"actions/runs/{run_id}/artifacts?name={name}&per_page=100")["artifacts"]
-    return any(artifact["expired"] is False for artifact in listed)
+    return any(artifact["id"] == number and artifact["expired"] is False for artifact in listed)
 
 
 def stores_to_save(findings, held, run_id):
-    """The key of each platform whose objects are still to be saved. Objects that GitHub no longer has are given up."""
+    """The key and the artifacts of each platform that is still to be saved. What GitHub no longer has is given up."""
     stores = {}
     for rid, finding in findings.items():
         if finding["key"] is None or finding["key"] in held:
             continue
-        if gone := [name for name in store_artifacts(rid) if not artifact_lives(name, run_id)]:
+        artifacts = finding["artifacts"]
+        if gone := [name for job, name in zip(STORE_JOBS, store_artifacts(rid))
+                    if not artifact_lives(name, artifacts[job], run_id)]:
             summarize(f"`{rid}`: the objects of {run_url(run_id)} are not saved, because GitHub no longer has {', '.join(gone)}.")
         else:
-            stores[rid] = finding["key"]
+            stores.update({rid: finding["key"], **{f"{rid}-{job}": artifacts[job] for job in STORE_JOBS}})
     return stores
 
 
@@ -229,7 +240,9 @@ def main():
             problems.append(f"Could not open the switch of {rid}: {error}")
     stores = {}
     try:
-        stores = stores_to_save(findings, held, run_id)
+        # A save while an older copy may be left would put a second copy of one store beside that of another.
+        if held is not None:
+            stores = stores_to_save(findings, held, run_id)
     except (subprocess.CalledProcessError, OSError, ValueError, TypeError, KeyError) as error:
         problems.append(f"Could not look for the objects to save: {error}")
     readonly = stores and os.environ["CACHE_WRITES"] != "true"
@@ -239,8 +252,8 @@ def main():
     for problem in refused + problems:
         print(f"native-object-report: {problem}", file=sys.stderr)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
-        stream.writelines(f"{rid}={key}\n" for rid, key in stores.items())
-        if run_id and not problems and not readonly:
+        stream.writelines(f"{name}={value}\n" for name, value in stores.items())
+        if run_id and held is not None and not problems and not readonly:
             stream.write("done=true\n")
     return 1 if refused + problems else 0
 

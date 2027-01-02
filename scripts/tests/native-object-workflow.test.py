@@ -371,20 +371,22 @@ class LibraryRunTests(unittest.TestCase):
     def test_the_windows_check_reads_both_jobs_and_writes_the_finding_that_maintenance_looks_for(self):
         job = JOBS["native-object-bytes-win-x64"]
         self.assertEqual(f"{policy.COMPARE_JOB}win-x64", job["name"])
-        fetched = {item["with"]["name"]: (item["with"]["path"], item.get("if")) for item in job["steps"]
-                   if "download-artifact@" in item.get("uses", "")}
+        fetched = {item["with"].get("name") or item["with"]["artifact-ids"]: (item["with"]["path"], item.get("if"))
+                   for item in job["steps"] if "download-artifact@" in item.get("uses", "")}
         kept = {item["with"]["name"].replace("${{ matrix.rid }}", "win-x64"): item["with"]["path"].splitlines()
                 for name in ReuseTests.WINDOWS for item in JOBS[name]["steps"] if "upload-artifact@" in item.get("uses", "")}
-        self.assertLessEqual(fetched.keys(), kept.keys())
+        self.assertLessEqual({*policy.store_artifacts("win-x64")}, kept.keys())
         temp, filled = "${{ runner.temp }}", "steps.fills.outputs.tools"
         for store, results in zip(policy.STORE_JOBS, ("native-results-win-x64", "native-worlddata-results-win-x64")):
             self.assertEqual((f"{temp}/fills/{store}", None), fetched.pop(results))
             self.assertIn(f"${{{{ env.BUILD_DIR }}}}/{policy.FILL_RECORD}", kept[results])
-            self.assertEqual((f"{temp}/fresh/{store}", filled), fetched.pop(f"native-objects-{store}-win-x64"))
+            self.assertEqual((f"{temp}/fresh/{store}", filled), fetched.pop(f"${{{{ steps.fills.outputs.{store} }}}}"))
         self.assertEqual({}, fetched)
         fills, restore, check = (step("native-object-bytes-win-x64", "id", name) for name in ("fills", "objects", "compare"))
         self.assertEqual((filled, True, True), (restore["if"], restore["continue-on-error"], fills.get("continue-on-error")))
-        self.assertEqual("found", ScopedRun({"steps.objects.outputs.cache-matched-key": "found"}).text(check["env"]["RESTORED"]))
+        self.assertEqual("${{ steps.objects.outputs.cache-matched-key }}", check["env"]["RESTORED"])
+        for store in policy.STORE_JOBS:
+            self.assertEqual(f"${{{{ steps.fills.outputs.{store} }}}}", check["env"][store.upper()])
         finding = f"{policy.FINDING}-win-x64"
         upload, = (item for item in job["steps"] if item.get("with", {}).get("name") == finding)
         self.assertTrue(status_checked(ScopedRun({}).condition(upload["if"])))
@@ -395,10 +397,10 @@ class LibraryRunTests(unittest.TestCase):
             output = Path(folder) / "output"
             subprocess.run(["bash", "-e", "-c", check["run"]], check=True, env={
                 "PATH": f"{folder}{os.pathsep}{os.environ['PATH']}", "RUNNER_TEMP": "/temp", "GITHUB_OUTPUT": str(output),
-                "RESTORED": "", "CCACHE_EXE": "/tools/ccache"})
+                "RESTORED": "", "CCACHE_EXE": "/tools/ccache", "BUILD": "11", "WORLDDATA": ""})
             self.assertEqual(["-B", "scripts/native-object-cache.py", "compare-windows", "--fills", "/temp/fills", "--objects",
-                              "/temp/fresh", "--stored", restore["with"]["path"], "--restored", "", "--ccache", "/tools/ccache",
-                              "--finding", f"/temp/finding/{finding}.json"], output.read_text().splitlines())
+                              "/temp/fresh", "--artifacts", "11", "", "--stored", restore["with"]["path"], "--restored", "",
+                              "--ccache", "/tools/ccache", "--finding", f"/temp/finding/{finding}.json"], output.read_text().splitlines())
         mark = step("native-object-bytes-win-x64", "name", policy.EQUAL_STEP)
         for status in ("equal", "no-partner", "different", "unreadable"):
             run = ScopedRun({"steps.compare.outputs.status": status})
@@ -507,6 +509,7 @@ import json, os, sys
 hosted = json.loads(open(os.environ["FIXTURE_HOST"]).read())
 path = sys.argv[-1].removeprefix("repos/APKiwiOrg/KhaozEngine/")
 print(json.dumps(hosted["runs"] if path.startswith("actions/workflows/product-ci.yml/runs?") else
+                 dict(total_count=hosted["jobs"][path.split("/")[2]]) if "/jobs?" in path else
                  dict(artifacts=hosted["artifacts"].get(path.partition("name=")[2].partition("&")[0], []))))
 """
     LIBRARY = {"event": "workflow_dispatch", "head_branch": "main", "display_title": policy.RUN_TITLE, "status": "completed",
@@ -531,7 +534,8 @@ print(json.dumps(hosted["runs"] if path.startswith("actions/workflows/product-ci
             listed = [dict(self.LIBRARY, id=run, head_sha=f"{run:040}", updated_at=f"2026-12-30T0{run}:00:00Z", **changes)
                       for run, changes in runs]
             artifacts = {f"native-library-done-{name}": [{"workflow_run": origin}] for name, origin in marks.items()}
-            host.write_text(json.dumps({"runs": {"workflow_runs": listed}, "artifacts": artifacts}))
+            host.write_text(json.dumps({"runs": {"workflow_runs": listed}, "artifacts": artifacts,
+                                        "jobs": {run: changes.get("jobs", 1) for run, changes in runs}}))
             step, = [step for step in self.job["steps"] if step.get("id") == "due"]
             subprocess.run(["bash", "-c", step["run"]], check=True, capture_output=True, text=True, env={
                 **os.environ, "PATH": f"{folder}{os.pathsep}{os.environ['PATH']}", "FIXTURE_HOST": str(host),
@@ -542,7 +546,7 @@ print(json.dumps(hosted["runs"] if path.startswith("actions/workflows/product-ci
         return f"{found['run']}-{found['attempt']}" if found["run"] else None
 
     def test_a_library_run_is_maintained_though_its_end_woke_nobody(self):
-        run, own = {}, self.OWN
+        run, own, replaced = {}, self.OWN, {"conclusion": "cancelled", "jobs": 0}
         for case, runs, marks, expected in (
             ("the first one ever", [(1, run), (2, run)], {}, "2-1"),
             ("the clean Mac run is due", [(1, run), (2, {"display_title": policy.CLEAN_TITLE})], {"1-1": own}, "2-1"),
@@ -551,6 +555,10 @@ print(json.dumps(hosted["runs"] if path.startswith("actions/workflows/product-ci
             ("the newest one is done", [(1, run), (2, run)], {"2-1": own}, None),
             ("its rerun", [(2, {"run_attempt": 2})], {"2-1": own}, "2-2"),
             ("a newer one still runs", [(1, run), (2, {"status": "in_progress"})], {"1-1": own}, None),
+            ("a waiting one was replaced meanwhile", [(1, run), (2, {"status": "in_progress"}), (3, replaced)], {"1-1": own}, None),
+            ("many were, and one is marked", [(1, run), (2, run), *((n, replaced) for n in range(3, 14))], {"1-1": own, "3-1": own}, "2-1"),
+            ("it was cancelled at work", [(1, run), (2, {**replaced, "jobs": 4})], {"1-1": own}, "2-1"),
+            ("its rerun was cancelled as it waited", [(1, run), (2, {**replaced, "run_attempt": 2})], {"1-1": own}, "2-2"),
             ("no library run", [], {}, None),
             ("another dispatch", [(1, run), (2, {"display_title": "Product CI"})], {"1-1": own}, None),
             ("another branch", [(1, run), (2, {"head_branch": "feature/x"})], {"1-1": own}, None),
@@ -655,12 +663,11 @@ print(json.dumps(hosted["runs"] if path.startswith("actions/workflows/product-ci
     def test_the_stores_are_saved_one_after_the_other_and_each_is_trimmed_before_the_next(self):
         action = Document("action.yml", (ROOT / ".github/actions/native-object-store/action.yml").read_text(encoding="utf-8")).read()
         parts = action["runs"]["steps"]
-        for rid in policy.STORED_RIDS:
-            run = ScopedRun({"inputs.rid": rid, "inputs.run-id": "900", "inputs.key": "a-key", "inputs.github-token": "a-token"})
-            fetched = [{name: run.text(value) for name, value in part["with"].items()} for part in parts[:2]]
-            self.assertEqual([{"name": name, "path": parts[2]["with"]["path"], "run-id": "900", "github-token": "a-token"}
-                              for name in policy.store_artifacts(rid)], fetched)
         save, trim, empty = parts[2:]
+        for job, part in zip(policy.STORE_JOBS, parts):
+            wired = {name: f"${{{{ inputs.{source} }}}}" for name, source in (
+                ("artifact-ids", job), ("run-id", "run-id"), ("github-token", "github-token"))}
+            self.assertEqual({**wired, "path": save["with"]["path"]}, part["with"])
         self.assertIn("actions/cache/save@", save["uses"])
         self.assertEqual(('python3 -B scripts/native_cache_copies.py "$KEY"', "${{ inputs.key }}"), (trim["run"], trim["env"]["KEY"]))
         self.assertEqual((f"rm -rf {save['with']['path']}", "always()"), (empty["run"], empty["if"]))
@@ -679,10 +686,14 @@ print(json.dumps(hosted["runs"] if path.startswith("actions/workflows/product-ci
         for store in stores:
             rid = store["with"]["rid"]
             self.assertEqual("./.github/actions/native-object-store", store["uses"])
+            # A download without a number would fetch every artifact of the run.
+            self.assertEqual(action["inputs"].keys(), store["with"].keys())
             for key in ("", policy.store_key(rid, "a" * 64, 900)):
-                run = ScopedRun({f"steps.report.outputs.{rid}": key, "steps.due.outputs.run": "900"})
+                run = ScopedRun({"steps.due.outputs.run": "900", f"steps.report.outputs.{rid}": key,
+                                 **{f"steps.report.outputs.{rid}-{job}": job for job in policy.STORE_JOBS}})
                 self.assertEqual(bool(key), run.holds(run.condition(store["if"])))
-                self.assertEqual((key, "900"), (run.text(store["with"]["key"]), run.text(store["with"]["run-id"])))
+                handed = [run.text(store["with"][name]) for name in ("key", *policy.STORE_JOBS, "run-id")]
+                self.assertEqual([key, *policy.STORE_JOBS, "900"], handed)
 
     def test_a_report_that_failed_still_turns_the_job_red(self):
         report, last = next(step for step in self.job["steps"] if step.get("id") == "report"), self.job["steps"][-1]

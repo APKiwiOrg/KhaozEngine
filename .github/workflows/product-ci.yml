@@ -2716,18 +2716,20 @@ jobs:
           path: ${{ runner.temp }}/fills/worlddata
       # A record that is missing or broken becomes the finding of the comparison.
       - id: fills
-        name: Read with which Visual C++ tools both jobs filled a store
+        name: Read with which Visual C++ tools both jobs filled a store, and the numbers of its artifacts
         continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: python3 -B scripts/native-object-cache.py windows-tools "$RUNNER_TEMP/fills" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.fills.outputs.tools
         with:
-          name: native-objects-build-win-x64
+          artifact-ids: ${{ steps.fills.outputs.build }}
           path: ${{ runner.temp }}/fresh/build
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.fills.outputs.tools
         with:
-          name: native-objects-worlddata-win-x64
+          artifact-ids: ${{ steps.fills.outputs.worlddata }}
           path: ${{ runner.temp }}/fresh/worlddata
       - id: objects
         name: Restore the stored objects
@@ -2749,8 +2751,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CCACHE_EXE: ${{ steps.tools.outputs.ccache }}
           RESTORED: ${{ steps.objects.outputs.cache-matched-key }}
+          BUILD: ${{ steps.fills.outputs.build }}
+          WORLDDATA: ${{ steps.fills.outputs.worlddata }}
         run: |
           python3 -B scripts/native-object-cache.py compare-windows --fills "$RUNNER_TEMP/fills" --objects "$RUNNER_TEMP/fresh" \
+            --artifacts "$BUILD" "$WORLDDATA" \
             --stored native/out/native-objects --restored "$RESTORED" --ccache "$CCACHE_EXE" \
             --finding "$RUNNER_TEMP/finding/native-object-compare-win-x64.json" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

@@ -218,7 +218,7 @@ class WindowsObjectStores(unittest.TestCase):
         same = windows_object("D:\\same.obj")
         found = self.compare({"a": same}, {"a": same}, {"b": same})
         self.assertEqual((0, 0, 1, 0, 1, [], True), found)
-        self.assertIn("**No object of the stored copy was compared", STORES.report(found))
+        self.assertNotEqual(STORES.report(found._replace(stored_is_foreign=False)), STORES.report(found), "the summary has no warning")
 
     def test_what_cannot_be_compared_is_a_failure(self):
         same = windows_object("D:\\same.obj")

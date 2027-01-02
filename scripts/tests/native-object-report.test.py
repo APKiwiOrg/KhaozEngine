@@ -101,11 +101,16 @@ if args[:1] == ['api']:
     def answer(self, endpoint, value):
         (self.host / endpoint.replace("/", "_")).write_text(json.dumps(value))
 
+    def objects(self, rid):
+        """The numbers of the artifacts that a library run left for this platform."""
+        return {job: 500 + 10 * list(policy.STORED_RIDS).index(rid) + index for index, job in enumerate(policy.STORE_JOBS)}
+
     def finding(self, platform=RID, status="different", **changes):
         rid = platform
         record = {"rid": rid, "status": status, "commit": self.head,
                   "differences": [library_path(rid)] if status == "different" else [],
-                  "partner": {"run": 7, "attempt": 1, "commit": self.good, "reused_objects": 40}, "key": None, **changes}
+                  "partner": {"run": 7, "attempt": 1, "commit": self.good, "reused_objects": 40}, "key": None,
+                  "artifacts": self.objects(rid) if rid in policy.STORED_RIDS else None, **changes}
         record = {name: value for name, value in record.items() if value is not ...}
         folder = self.findings / f"native-object-compare-{rid}"
         folder.mkdir(exist_ok=True)
@@ -128,7 +133,9 @@ if args[:1] == ['api']:
         self.assertEqual(code, result.returncode, result.stdout + result.stderr)
         written = dict(line.split("=", 1) for line in output.read_text().splitlines())
         self.assertEqual(bool(run and (code == 0 if done is None else done)), written.pop("done", None) == "true")
-        self.assertEqual(stores or {}, written)
+        expected = {name: str(value) for rid, key in (stores or {}).items()
+                    for name, value in ((rid, key), *((f"{rid}-{job}", number) for job, number in self.objects(rid).items()))}
+        self.assertEqual(expected, written)
         return self.calls()
 
     def trim(self, key, code=0):
@@ -261,10 +268,11 @@ if args[:1] == ['api']:
                 self.list_caches(now or self.entries, total=None if now else 99)
                 self.assertEqual(deleted or set(), self.trim(name, code=int(deleted is None)))
 
-    def publish_objects(self, *expired, run=900, missing=()):
+    def publish_objects(self, *expired, run=900, missing=(), replaced=()):
         for rid in policy.STORED_RIDS:
-            for name in policy.store_artifacts(rid):
-                listed = [] if name in missing else [{"name": name, "expired": name in expired}]
+            for number, name in zip(self.objects(rid).values(), policy.store_artifacts(rid)):
+                listed = [] if name in missing else [
+                    {"id": number + 100 * (name in replaced), "name": name, "expired": name in expired}]
                 self.answer(f"actions/runs/{run}/artifacts?name={name}&per_page=100", {"artifacts": listed})
 
     def test_it_hands_on_the_keys_of_the_run_that_is_due(self):
@@ -280,11 +288,14 @@ if args[:1] == ['api']:
             ("GitHub lists one already", {"listed": [kept]}, {"linux-arm64": arm64}),
             ("one artifact of the two is gone", {"expired": both[1:]}, {"linux-arm64": arm64}),
             ("one artifact was never there", {"missing": both[:1]}, {"linux-arm64": arm64}),
+            # The second attempt replaced it and was cancelled before its own check, so the finding is that of the first.
+            ("one artifact is that of a rerun", {"replaced": both[:1]}, {"linux-arm64": arm64}),
         ):
             with self.subTest(case):
                 changes = dict(changes)
                 self.list_caches([*self.entries, *changes.pop("listed", [])])
-                self.publish_objects(*changes.pop("expired", ()), missing=changes.pop("missing", ()))
+                self.publish_objects(*changes.pop("expired", ()), missing=changes.pop("missing", ()),
+                                     replaced=changes.pop("replaced", ()))
                 if compared := changes.pop("windows", None):
                     partner = dict(zip(("stored", "stored_objects", "job_objects"), compared))
                     self.finding(policy.WINDOWS_RID, status="equal" if compared[0] else "no-partner", partner=partner, key=windows)
@@ -304,6 +315,39 @@ if args[:1] == ['api']:
         self.report(code=1)
         self.finding(status="equal")
         self.report(writes="false")
+
+    def test_no_store_is_saved_while_an_older_copy_may_be_left(self):
+        x64, arm64 = (policy.store_key(rid, "c" * 64, 900) for rid in LINUX)
+        self.publish_objects()
+        self.finding(status="equal", key=x64)
+        self.finding("linux-arm64", status="equal", key=arm64)
+        # An earlier job saved the first store and could not delete what it replaced.
+        entries = [dict(self.cache(950, policy.cache_prefix(RID), 0), key=x64), *self.entries]
+        self.list_caches(entries)
+        self.answer("actions/caches/1", 403)
+        self.report(code=1)
+        self.answer("actions/caches/1", 204)
+        self.report(stores={"linux-arm64": arm64})
+        self.list_caches([*entries[:-1], dict(entries[-1], created_at="invalid")])
+        self.report(code=1)
+        self.list_caches(entries, total=99)
+        self.report(done=False)
+        self.answer(self.CACHES, None)
+        self.report(code=1)
+
+    def test_a_finding_from_before_its_last_fields_still_opens_the_switch(self):
+        self.answer(policy.LIBRARY_RUNS, {"workflow_runs": []})
+        mac = policy.MAC_RID
+        self.list_caches([*self.entries, self.cache(201, policy.cache_prefix(mac), 1)])
+        for rid, file, gone in ((RID, library_path(RID), 1), (mac, f"objects/{mac}/CMakeFiles/Jolt.dir/body.cpp.o", 201)):
+            with self.subTest(rid):
+                shutil.rmtree(self.findings)
+                self.findings.mkdir()
+                self.finding(rid, differences=[file], key=..., artifacts=...)
+                calls, deleted = self.report()
+                self.assertEqual(self.OLDER | {gone}, deleted)
+                issue, = self.opened(calls)
+                self.assertEqual({rid}, policy.switched_off([{"title": issue[issue.index("--title") + 1]}]))
 
     def test_a_difference_deletes_the_platform_and_opens_the_switch(self):
         self.finding()
@@ -423,6 +467,7 @@ if args[:1] == ['api']:
             ("nothing was compared", {"status": "no-partner", "partner": {**stored, "stored_objects": 0, "job_objects": 0}, "key": key}),
             ("a key without a comparison", {"status": "no-partner", "partner": None, "key": key}),
             ("a run that is no number", {"status": "equal", "partner": {**stored, "stored": "7; x"}}),
+            ("no word about a key and its artifacts", {"status": "equal", "partner": stored, "key": ..., "artifacts": ...}),
         ):
             with self.subTest(case):
                 self.finding(rid, **changes)
@@ -466,7 +511,7 @@ if args[:1] == ['api']:
                 self.findings.mkdir()
                 self.answer(self.CACHES, pages)
                 self.assertEqual(set(), self.report(run="")[1])
-                self.assertEqual(set(), self.report()[1])
+                self.assertEqual(set(), self.report(done=False)[1])
                 self.finding()
                 self.assertEqual(set(), self.report(code=1)[1])
 
@@ -491,9 +536,17 @@ if args[:1] == ['api']:
             ("a key with a second line", {"status": "equal", "key": f"{own}\ndone=true"}),
             ("a key that is no text", {"status": "equal", "key": [own]}),
             ("no word about a key", {"status": "equal", "key": ...}),
+            ("no word about the artifacts", {"status": "equal", "key": own, "artifacts": ...}),
+            ("a key without artifacts", {"status": "equal", "key": own, "artifacts": None}),
+            ("an artifact that is no number", {"status": "equal", "key": own, "artifacts": {"build": "1\ndone=true", "worlddata": 2}}),
+            ("one artifact", {"status": "equal", "key": own, "artifacts": {"build": 1}}),
+            ("the names of the artifacts alone", {"status": "equal", "key": own, "artifacts": ["build", "worlddata"]}),
+            ("the names of the first fields alone", ["rid", "status", "commit", "differences", "partner"]),
         ):
             with self.subTest(case):
-                self.finding(**changes)
+                self.finding(**changes if isinstance(changes, dict) else {})
+                if isinstance(changes, list):
+                    next(self.findings.rglob("*.json")).write_text(json.dumps(changes))
                 calls, deleted = self.report(code=1, done=True)
                 self.assertEqual([], self.opened(calls))
                 self.assertEqual(self.OLDER, deleted)

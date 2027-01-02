@@ -20,8 +20,8 @@ from zipfile import BadZipFile
 RESOLVER = runpy.run_path(str(Path(__file__).with_name("resolve-native-stage.py")))
 from native_object_policy import (CACHE_ENTRIES, CLEAN_TITLE, COMPARE_JOB, FILL_RECORD, LANDING_RIDS, LIBRARY_RUNS,
                                   MAC_RID, NO_PARTNER_STEP, REUSE_EVENTS, SAVED_STATUSES, STORE_JOBS, STORED_RIDS, SWITCH_LABEL,
-                                  TAKEOVER_RIDS, WINDOWS_RID, byte_check_passed, cache_prefix, library_runs, store_key,
-                                  switched_off)
+                                  TAKEOVER_RIDS, WINDOWS_RID, byte_check_passed, cache_prefix, library_runs, store_artifacts,
+                                  store_key, switched_off)
 from native_source import NATIVE, git_command, pack_source_identity
 from native_object_cache import mac_cache_digest
 from native_stage import (domain_set, inventory_files, object_reuse_count, read_inventory, require_fresh_objects, sha256, validate,
@@ -315,7 +315,7 @@ def compare(args):
     landing = [run for run in runs if run["headSha"] in heads]
     others = [run for run in runs if run["headSha"] not in heads]
     finding = {"rid": rid, "status": "no-partner", "commit": source["commit"], "differences": [], "partner": None,
-               "key": None}
+               "key": None, "artifacts": None}
     refused, compared = [], []
     with tempfile.TemporaryDirectory() as temp:
         # Another pull request can have built the same inputs, so a run beside the landing never speaks for it.
@@ -356,11 +356,30 @@ def compare(args):
                   f"saved and no switch opens. Rerun this job to repair it.{causes}")
     elif finding["status"] == "no-partner":
         summarize(f"`{rid}`: no pull request or merge group run has this library to compare with.")
-    if finding["status"] in SAVED_STATUSES and rid in STORED_RIDS and os.environ["GITHUB_REF"] == "refs/heads/main":
-        finding["key"] = store_key(rid, args.objects_hash, os.environ["GITHUB_RUN_ID"])
+    if finding["status"] in SAVED_STATUSES and rid in STORED_RIDS:
+        # A rerun replaces the objects of this attempt, so the finding says for which ones it stands.
+        finding["artifacts"] = object_artifacts(rid)
+        if finding["artifacts"] is None:
+            summarize(f"`{rid}`: GitHub did not list the objects of this run, so they are not saved.")
+        elif os.environ["GITHUB_REF"] == "refs/heads/main":
+            finding["key"] = store_key(rid, args.objects_hash, os.environ["GITHUB_RUN_ID"])
     # Only a comparison with a build of the landing that reused objects says something about the cache.
     output("reused", 0 if stands_in or not compared else finding["partner"]["reused_objects"])
     return write_finding(args.finding, finding)
+
+
+def object_artifacts(rid):
+    """The numbers of the artifacts in which the two jobs of this run hand over their objects, or nothing without both."""
+    numbers = {}
+    try:
+        for job, name in zip(STORE_JOBS, store_artifacts(rid)):
+            path = f"actions/runs/{os.environ['GITHUB_RUN_ID']}/artifacts?name={name}&per_page=100"
+            numbers[job] = max(artifact["id"] for artifact in RESOLVER["github_object"](path)["artifacts"]
+                               if artifact["expired"] is False)
+    except (*RESOLVER["INVALID_INVENTORY"], RESOLVER["GitHubTransientFailure"], subprocess.CalledProcessError) as error:
+        print(f"native-object-cache: {error}", file=sys.stderr)
+        return None
+    return numbers
 
 
 def write_finding(path, finding):
@@ -382,7 +401,15 @@ def common_tools(fills):
 
 
 def windows_tools(args):
-    output("tools", common_tools(windows_fills(args.fills)))
+    tools = common_tools(windows_fills(args.fills))
+    if tools:
+        artifacts = object_artifacts(WINDOWS_RID)
+        # The tools start the downloads, and a download without a number would fetch every artifact of the run.
+        if artifacts is None:
+            raise ValueError("GitHub does not list the objects of this run")
+        for job, number in artifacts.items():
+            output(job, number)
+    output("tools", tools)
 
 
 def windows_evidence(args):
@@ -399,6 +426,9 @@ def windows_evidence(args):
         summarize(f"`{WINDOWS_RID}`: nothing was compared and nothing is kept, because the two jobs had other Visual C++ tools "
                   "or one of them could use no ccache.")
         return {"status": "no-partner"}
+    if not all(args.artifacts):
+        raise ValueError("The objects of this run were not fetched, because GitHub did not number them")
+    artifacts = {job: int(number) for job, number in zip(STORE_JOBS, args.artifacts)}
     prefix = store_key(WINDOWS_RID, tools, "")
     if not args.restored and RESOLVER["github_object"](f"actions/caches?key={prefix}&ref=refs/heads/main")["total_count"]:
         raise ValueError("GitHub lists a stored copy for these tools, and this job could not restore it")
@@ -409,13 +439,13 @@ def windows_evidence(args):
     names = [re.sub(r"[^A-Za-z0-9._+/-]", "_", re.sub(r".*/native/out/build/[^/]+/", "", name)) for name in result.differences]
     kept = not names and os.environ["GITHUB_REF"] == "refs/heads/main"
     return {"status": "different" if names else "equal" if result.stored else "no-partner", "partner": compared,
-            "differences": [f"objects/{WINDOWS_RID}/{name}" for name in names[:32]],
+            "differences": [f"objects/{WINDOWS_RID}/{name}" for name in names[:32]], "artifacts": artifacts,
             "key": store_key(WINDOWS_RID, tools, os.environ["GITHUB_RUN_ID"]) if kept else None}
 
 
 def compare_windows(args):
     finding = {"rid": WINDOWS_RID, "status": "unreadable", "commit": pack_source_identity()["commit"], "differences": [],
-               "partner": None, "key": None}
+               "partner": None, "key": None, "artifacts": None}
     try:
         finding.update(windows_evidence(args))
     except (*RESOLVER["INVALID_INVENTORY"], RESOLVER["GitHubTransientFailure"], subprocess.CalledProcessError) as error:
@@ -532,6 +562,7 @@ def main():
     added = command("compare-windows", compare_windows)
     added.add_argument("--fills", required=True, type=Path, help="The results of the build and the world data job")
     added.add_argument("--objects", required=True, type=Path, help="The objects of both jobs")
+    added.add_argument("--artifacts", required=True, nargs=2, help="The numbers of the artifacts that held them")
     added.add_argument("--stored", required=True, type=Path, help="The folder of the restored copy")
     added.add_argument("--restored", required=True, help="The key of the restored copy, or nothing")
     added.add_argument("--ccache", required=True, type=Path)

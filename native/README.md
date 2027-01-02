@@ -8841,14 +8841,15 @@ hold reused objects. The landing is the newest first-parent commit that changed 
 pull request and merge group runs whose head is that commit or one of its parents. Every one of them that holds a
 library is compared, and one that differs makes the result `different`. The job writes its finding into the artifact
 `native-object-compare-<rid>`. When all are equal, or no run has such a library, the finding of a run on `main` names
-the key under which the objects of that platform may be saved. When one differs the job is red, and the finding names
-the files and no key. Product CI saves no objects itself, since none of its jobs has a write right.
+the key under which the objects of that platform may be saved, and the numbers of the two artifacts that hold them. When
+one differs the job is red, and the finding names the files and no key. Product CI saves no objects itself, since none of its jobs has a write right.
 
 `Test: native-object-bytes-win-x64` cannot compare libraries, because `cl` and its linker write their time and a new debug
 ID into each. It compares the objects of the build job and of the world data job with each other and with the stored
 copy, apart from the time of the compile. An Ubuntu runner can do that, since an entry of ccache does not depend on the
 system. Its finding is `equal` when stored objects were compared and none differs, and `no-partner` when there is no
-stored copy with a common key. Both name the key for the objects of this run. It is `different` when an object differs or
+stored copy with a common key. Both name the key for the objects of this run and the numbers of the artifacts that were
+compared, which the job reads before it fetches them by number. It is `different` when an object differs or
 a planted case failed, and then it names them. When the two jobs had other Visual C++ tools, or one could use no ccache,
 nothing is compared and the finding names no key, which fails nothing. A job without a record, an entry that cannot be
 unpacked, no common key between any two stores and a stored copy that GitHub lists but did not hand over are `unreadable`.
@@ -8912,14 +8913,17 @@ Then `Deploy: native object caches` starts. The ends of Product CI, Shader stage
 that job too, which covers a wait that broke and a library run that someone dispatched by hand.
 It takes nothing from the run that woke it but the kind of event behind it. It asks GitHub for the finished library runs
 of `main` and for the artifact `native-library-done-<run>-<attempt>`, with which the job marks each one it is done with.
-It takes the oldest one after the last mark. A rerun counts only while no newer one is done. One job works at a time,
+It takes the oldest one after the last mark. A run that a newer one replaced while it waited has no job. It is neither
+due nor a mark, since an older one can still be building. A rerun counts only while no newer one is done. One job works at a time,
 and the others wait in turn.
 
-The job saves the stores. For each platform whose finding names a key, it fetches the objects of both jobs into one
-folder, saves them, waits until GitHub lists the key, deletes the copies that the new one replaces and empties the folder.
+The job saves the stores, but only when it could read the whole cache listing and delete every copy it meant to. Otherwise
+it saves none and leaves the run to a later job, so two stores never have a second copy at the same time. For each platform
+whose finding names a key, it fetches the objects of both jobs by the numbers in the finding into one folder, saves them, waits until GitHub lists the key, deletes the copies that the new one replaces and empties the folder.
 Only then comes the next platform. A key that names another platform or run refuses the finding. Without the key in the
 listing nothing is deleted, the run keeps no mark and a later job tries again. The objects are artifacts that live for
-one day. When they are gone the summary says so, and the run counts as done.
+one day. A rerun replaces them by artifacts with other numbers, which no finding has checked until the rerun writes its own.
+When the checked ones are gone the summary says so, and the run counts as done.
 GitHub lets a job save under `main` only when a push, a schedule or a dispatch stands behind it. A job that a pull
 request or a merge group woke can delete copies but save none, so it leaves the run to a later job.
 
@@ -8932,8 +8936,8 @@ took about 15 seconds more for NuGet, which starts from the newest copy. On `mai
 copy that `main` saves holds what one restore needs and never grows by what is no longer used. Windows keeps no copy of its build tools, because its jobs needed 12 to 16 seconds to restore and install them and 5 to
 10 to install them straight from their releases.
 An incomplete or failed cache listing
-leaves the copies alone. If the pages disagree, maintenance logs the deferral and exits successfully unless a
-difference purge is due. A failed list request leaves the job red. A copy already removed counts as deleted.
+leaves the copies alone. If the pages disagree, maintenance logs the deferral, leaves a due run to a later job and exits
+successfully unless a difference purge is due. A failed list request leaves the job red. A copy already removed counts as deleted.
 A due library run also supplies its `native-object-compare-<rid>` artifacts as data. When a `status` says
 `different` it deletes all entries of that platform created at or before the end of that run and opens the switch
 issue, or comments on the open one, with the differing files, what was compared with what and every landing since the

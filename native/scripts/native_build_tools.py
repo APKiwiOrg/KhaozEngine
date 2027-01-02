@@ -1,6 +1,7 @@
 """Install recipe tools only after checking their release archive hashes."""
 
 import hashlib
+from http.client import HTTPException
 from pathlib import Path
 import re
 import shutil
@@ -26,7 +27,8 @@ def download(url, archive):
                 source_url = source.geturl()
                 shutil.copyfileobj(source, output)
             return
-        except OSError as error:
+        # A body that breaks off is an HTTPException and no OSError.
+        except (OSError, HTTPException) as error:
             if isinstance(error, HTTPError):
                 host = urlsplit(error.url).hostname
                 failure = f"HTTP {error.code}"
@@ -99,7 +101,7 @@ def install(recipe, rid, destination, *, archive_cache=None):
     if "ccache" in specifications:
         try:
             tools["ccache"] = install_ccache(specifications["ccache"], destination / "ccache", archive_cache, extension)
-        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        except (OSError, HTTPException, ValueError, subprocess.CalledProcessError) as error:
             # A Windows build goes on without it. The others compile through it, also when they reuse nothing.
             if rid != "win-x64":
                 raise

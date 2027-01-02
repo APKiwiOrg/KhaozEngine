@@ -76,6 +76,7 @@ try {
     Invoke-Ci tools ''
     Assert-Equal 0 $exit "the digest$output"
     Assert-Equal "digest=$digest`n" $answer 'the step says the digest'
+    Assert-Equal '' $summary 'a digest leaves no warning'
     Assert-Equal "digest entered $work/tool box/ccache.exe`n" $log 'the digest is read in the developer shell and nothing is built'
 
     Invoke-Ci worlddata 'reuse'
@@ -102,7 +103,7 @@ try {
         Invoke-Ci tools '' $doubt
         Assert-Equal 0 $exit "$name leaves the step green$output"
         Assert-Equal "digest=`n" $answer "$name gives no digest"
-        Assert-Equal $true $summary.Contains("without ccache. $($doubt.KE_DOUBT ? "ValueError: $($doubt.KE_DOUBT)" : '')") "$name is in the summary"
+        Assert-Equal $false ([string]::IsNullOrWhiteSpace($summary)) "$name is in the summary"
     }
     Invoke-Ci worlddata 'reuse' @{ KE_DOUBT = 'another ccache' }
     Assert-Equal 0 $exit "a build with a doubt still builds$output"

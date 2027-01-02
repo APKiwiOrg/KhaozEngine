@@ -162,6 +162,12 @@ class Fixture(unittest.TestCase):
             log.writelines(f"2026-01-01T00:00:00Z {row}\n" for row in rows)
         return archive
 
+    def list_objects(self, rid, build, worlddata, *, run=77):
+        """The artifacts with the objects of both jobs that GitHub lists for a library run, by number and whether it expired."""
+        for job, listed in (("build", build), ("worlddata", worlddata)):
+            (self.host / f"actions_runs_{run}_artifacts?name=native-objects-{job}-{rid}&per_page=100").write_text(json.dumps(
+                {"artifacts": [{"id": number, "expired": expired} for number, expired in listed.items()]}))
+
     def another_tree(self):
         """A commit after a change outside native/, so the native inputs stay and the tree does not."""
         (self.repo / "notes.md").write_text("notes")

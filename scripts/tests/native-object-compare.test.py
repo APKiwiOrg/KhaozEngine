@@ -7,7 +7,7 @@ import unittest
 
 from side_by_side import SideBySide
 from native_object_fixture import MAC_NOTICE_INPUTS, RID, TODAY, Fixture
-from native_object_policy import FILL_RECORD, LINUX_RIDS, MAC_RID, WINDOWS_RID, store_key
+from native_object_policy import FILL_RECORD, LINUX_RIDS, MAC_RID, STORE_JOBS, WINDOWS_RID, store_key
 from native_stage import library_path, read_inventory, symbol_path, write_inventory
 
 MAC_OBJECT = "src/physics/CMakeFiles/Jolt.dir/body.cpp.o"
@@ -43,7 +43,7 @@ class CompareTests(Fixture):
             self.fresh[self.commit, rid] = self.part(self.stage(f"fresh-{len(self.fresh)}"), rid)
         return self.fresh[self.commit, rid]
 
-    def compare(self, fresh=None, *, code=0, rid=RID, reused=None, **environment):
+    def compare(self, fresh=None, *, code=0, rid=RID, reused=None, objects=({501: False}, {502: False}), **environment):
         """Run the check. Its count of reused objects is that of the partner unless the case names another."""
         finding = self.temp / "finding" / f"{rid}.json"
         for head in self.git("rev-list", "--all", "HEAD").split():
@@ -53,6 +53,8 @@ class CompareTests(Fixture):
             path = f"actions_workflows_product-ci.yml_runs?head_sha={head}&per_page=100"
             (self.host / path).write_text(json.dumps(
                 {"workflow_runs": finished + [run for run in self.reruns if run["head_sha"] == head]}))
+        if any(objects):
+            self.list_objects(rid, *objects)
         part = self.part(fresh, rid) if fresh else self.fresh_part(rid)
         args = []
         if rid == MAC_RID:
@@ -72,8 +74,11 @@ class CompareTests(Fixture):
             reused = record["partner"]["reused_objects"] if record["partner"] else 0
         self.assertEqual(str(reused), outputs["reused"])
         self.assertEqual((rid, self.commit), (record["rid"], record["commit"]))
-        # Objects are only saved behind a green check, and only those of main.
-        saved = rid in LINUX_RIDS and record["status"] in ("equal", "no-partner") and "GITHUB_REF" not in environment
+        # Objects are only saved behind a green check, and only those of main. The finding stands for the newest artifacts.
+        newest = [[number for number, expired in listed.items() if not expired][-1:] for listed in objects]
+        numbered = rid in LINUX_RIDS and record["status"] in ("equal", "no-partner") and all(newest)
+        self.assertEqual(dict(zip(STORE_JOBS, sum(newest, []))) if numbered else None, record["artifacts"])
+        saved = numbered and "GITHUB_REF" not in environment
         self.assertEqual(store_key(rid, "d" * 64, 77) if saved else None, record["key"])
         return record
 
@@ -140,6 +145,16 @@ class CompareTests(Fixture):
                 happen()
                 finding = self.compare(code=1)
                 self.assertEqual(("different", 41), (finding["status"], finding["partner"]["run"]))
+
+    def test_a_finding_stands_for_the_artifacts_that_github_lists_when_it_is_written(self):
+        for case, objects in (
+            ("GitHub does not answer", ({}, {})),
+            ("a rerun of the jobs", ({501: False, 511: False}, {502: True, 512: False})),
+            ("one has expired", ({501: False}, {502: True})),
+            ("one was never there", ({}, {502: False})),
+        ):
+            with self.subTest(case):
+                self.assertEqual("no-partner", self.compare(objects=objects)["status"])
 
     def test_a_library_run_is_no_partner(self):
         self.publish_pull_request(self.stage("landing"), run_id=41, day=2, head=self.head)
@@ -257,7 +272,8 @@ class CompareWindowsTests(Fixture):
         path = f"D:\\a\\KhaozEngine\\KhaozEngine\\native\\out\\build\\windows-x64\\{self.OBJECT}".replace("/", "\\")
         return b"\x64\x86\1\0" + time.to_bytes(4, "little") + b"\x01\x11\0\0\0\0" + path.encode() + b"\0" + code
 
-    def compare(self, build, worlddata, stored=None, *, fills=({}, {}), listed=None, code=0, ref="refs/heads/main"):
+    def compare(self, build, worlddata, stored=None, *, fills=({}, {}), listed=None, code=0, ref="refs/heads/main",
+                artifacts=("501", "502")):
         """Each store maps a key to the code of its object. The ccache here unpacks what is kept as it is."""
         ccache, work = self.temp / "ccache", self.temp / "windows"
         ccache.write_text('#!/bin/sh\ncp "$2" ccache-result.o; ! grep -q broken "$2"\n')
@@ -278,13 +294,15 @@ class CompareWindowsTests(Fixture):
             json.dumps({"total_count": int(stored is not None if listed is None else listed)}))
         finding = work / "finding.json"
         outputs = self.run_script(
-            "compare-windows", "--fills", str(work / "fills"), "--objects", str(work / "fresh"), "--stored", str(work / "stored"),
+            "compare-windows", "--fills", str(work / "fills"), "--objects", str(work / "fresh"), "--artifacts",
+            *artifacts, "--stored", str(work / "stored"),
             "--restored", f"{prefix}41" if stored else "", "--ccache", str(ccache), "--finding", str(finding), code=code,
             GITHUB_REF=ref, GITHUB_RUN_ID="77")
         record = json.loads(finding.read_text())
         self.assertEqual((record["status"], WINDOWS_RID, self.commit), (outputs["status"], record["rid"], record["commit"]))
         saved = record["partner"] is not None and record["status"] in ("equal", "no-partner") and ref == "refs/heads/main"
         self.assertEqual(f"{prefix}77" if saved else None, record["key"])
+        self.assertEqual({"build": 501, "worlddata": 502} if record["partner"] else None, record["artifacts"])
         return record["status"], record["differences"], record["partner"]
 
     def test_it_compares_both_jobs_with_each_other_and_with_the_stored_copy(self):
@@ -315,11 +333,13 @@ class CompareWindowsTests(Fixture):
             ("an entry that cannot be unpacked", (one, {"a": b"broken"}), {"code": 1}, "unreadable", []),
             ("no common key", (one, {"b": b"1"}), {"code": 1}, "unreadable", []),
             ("a job without objects", (one, {}), {"code": 1}, "unreadable", []),
+            ("artifacts without a number", (one, one), {"artifacts": ("", ""), "code": 1}, "unreadable", []),
         ):
             with self.subTest(case):
                 self.assertEqual((status, differences, None), self.compare(*stores, **options))
 
     def test_the_objects_are_fetched_only_where_both_jobs_filled_with_the_same_tools(self):
+        self.list_objects(WINDOWS_RID, {501: False, 511: False}, {512: False})
         for case, fills, expected in (
             ("both filled", ({}, {}), self.TOOLS), ("other tools", ({}, {"tools": self.OTHER}), ""),
             ("no ccache", ({"tools": ""}, {"tools": ""}), ""), ("a planted case failed", ({"failed": ["A case"]}, {}), ""),
@@ -330,7 +350,13 @@ class CompareWindowsTests(Fixture):
                 for job, changes in zip(("build", "worlddata"), fills):
                     (folder / job).mkdir(parents=True, exist_ok=True)
                     (folder / job / FILL_RECORD).write_text(json.dumps({"tools": self.TOOLS, "failed": [], "error": "", **changes}))
-                self.assertEqual({"tools": expected}, self.run_script("windows-tools", str(folder)))
+                # The comparison speaks for the artifacts that were fetched, so their numbers come before the downloads.
+                numbers = {"build": "511", "worlddata": "512"} if expected else {}
+                self.assertEqual({**numbers, "tools": expected}, self.run_script("windows-tools", str(folder), GITHUB_RUN_ID="77"))
+        for job in STORE_JOBS:
+            (folder / job / FILL_RECORD).write_text(json.dumps({"tools": self.TOOLS, "failed": [], "error": ""}))
+        self.list_objects(WINDOWS_RID, {501: False}, {502: True})
+        self.assertEqual({}, self.run_script("windows-tools", str(folder), code=1, GITHUB_RUN_ID="77"))
 
 
 def load_tests(loader, _tests, _pattern):

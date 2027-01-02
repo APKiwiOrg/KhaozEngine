@@ -335,6 +335,8 @@ class CheckpointIdentity(unittest.TestCase):
                     "output": f"CMakeFiles/Jolt.dir/{compiled}"}]))
                 with_header = known.identities()
                 self.assertNotEqual(first, with_header)
+                write_tree(folder, {header.name: f'#include "{Path(os.path.relpath(only, folder)).as_posix()}"\n'})
+                self.assertEqual(with_header, known.identities(), "a header counts alike by a relative and by its full name")
                 only.write_text("#pragma once\n#define VALUE 2\n")
                 self.assertNotEqual(with_header, known.identities())
 

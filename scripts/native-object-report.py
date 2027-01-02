@@ -183,7 +183,7 @@ def switch_body(rid, finding, run_id):
     lines = [
         f"{subject(rid, run_id)}{run_url(partner['run'])}, which reused {partner['reused_objects']} objects.",
         "", "Differing files", "", *(f"- `{name}`" for name in finding["differences"]), "",
-        f"Builds of {rid} now compile every object. Close this issue when the difference is explained.", "",
+        f"Builds of {rid} now compile every object. The pull request that repairs the cause should close this issue.", "",
     ]
     good = last_equal_commit(rid, run_id)
     if good is None:

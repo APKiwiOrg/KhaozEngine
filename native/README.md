@@ -8888,6 +8888,12 @@ wrong library can no longer be compared. A Linux comparison can then take anothe
 Linux reuse again. The Mac requires a successful clean comparison with a partner. The issue also holds reuse off until
 someone closes it.
 
+Let the pull request that repairs the cause close the switch issue (`Closes #<number>`). Reuse then comes back by itself
+with the first green library run after the landing, and every day that the issue stays open longer costs each pull
+request the full build. If the difference needs no repair, close it by hand with the reason. No job closes it, because a
+green comparison does not show that the cause is gone. With reuse off both sides were compiled from nothing, so they are
+equal even while the cache would still serve a wrong object.
+
 The first and the last need no write right and do not wait for the job of `native-library.yml`. The switch issue is a
 record and a message. Only the trimming and that message depend on that job, so they come with the next Product CI
 run that ends.
@@ -9004,7 +9010,8 @@ The required GPU roster is independent of CTest registration. Both ABI and drive
 must contain cases, and their filters are case-sensitive. Driver-free jobs require the `gpu.Abi.` cases,
 and the staged Vulkan job requires the `gpu.Device.` and `gpu.Wait.` cases. The macOS native suite also
 requires every case in `gpu-metal.txt`, and with a window server the Cocoa cases named in
-`check-required-tests.py`. A tooling test fails when CMake registers a GPU case that these lists lack.
+`check-required-tests.py`. That script also names the physics cases of Linux and macOS alone. A tooling test fails when
+CMake registers a case of any domain that no list names, or a list names one that CMake does not register.
 When `render` is selected, driver-free jobs require every `render.Abi.` and `render.Cpu.` case in
 `render.txt`, and the staged and sanitized Vulkan driver jobs require every `render.Device.` case. A
 tooling test fails when CMake registers a render case that the list lacks. The managed GPU candidate job

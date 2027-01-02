@@ -1,5 +1,7 @@
 #include "map_window_oracle_far_ring.hpp"
 
+#include <doctest/doctest.h>
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -107,16 +109,21 @@ void far_ring(map_rows& map, std::uint32_t seed) {
                4 + seed % 8, place + 1);
 }
 
-generated_map make_long_fraction_ring(std::uint32_t sample) {
+long_fraction_map make_long_fraction_map(std::uint32_t row) {
     constexpr std::uint32_t five_nanometre_rings = 11;
+    constexpr std::uint32_t rings = five_nanometre_rings + 8;
+    REQUIRE(row < long_fraction_rows);
+    if (row >= rings)
+        return {make_five_nanometre_grid(row - rings),
+                (4 * (row - rings) + 3) * static_cast<std::uint32_t>(map_kind::count)};
     map_rows map;
     map.poses << std::setprecision(17);
-    if (sample < five_nanometre_rings)
-        five_nanometre_ring(map, (sample + 1) * static_cast<std::uint32_t>(map_kind::count) +
+    if (row < five_nanometre_rings)
+        five_nanometre_ring(map, (row + 1) * static_cast<std::uint32_t>(map_kind::count) +
                                      static_cast<std::uint32_t>(map_kind::far_ring));
     else
-        real_size_ring(map, sample - five_nanometre_rings);
-    return {encode_map(map, true), std::move(map.borders), map_kind::far_ring, ""};
+        real_size_ring(map, row - five_nanometre_rings);
+    return {{encode_map(map, true), std::move(map.borders), map_kind::far_ring, ""}, row};
 }
 
 } // namespace map_window_oracle

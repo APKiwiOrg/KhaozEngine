@@ -47,9 +47,9 @@ topology_record footprint(std::string_view id, record_ref outdoor, patch_key_vie
                                 {bound_kind::open_top, {}, {}}}};
 }
 
-void grid(map_rows& map, std::uint32_t seed) {
+void grid(map_rows& map, std::uint32_t seed, std::int32_t finest = 8) {
     constexpr std::array numerators{1, 4, 1, 1};
-    constexpr std::array denominators{1, 1, 2, 200000000};
+    const std::array denominators{1, 1, 2, finest};
     const std::int64_t width = 3 + seed % 3;
     const auto scale = seed % numerators.size();
     floor_rows ground(map, {"floor", numerators[scale], denominators[scale], 25});
@@ -516,6 +516,13 @@ generated_map make_map(std::uint32_t seed) {
     }
     const auto uses_storeys = kind == map_kind::far_ring || kind == map_kind::split_ceiling;
     return {encode_map(map, uses_storeys), std::move(map.borders), kind, map.numeric_ids == 0 ? "" : "shore"};
+}
+
+generated_map make_five_nanometre_grid(std::uint32_t sample) {
+    map_rows map;
+    map.poses << std::setprecision(17);
+    grid(map, 4 * sample + 3, 200000000);
+    return {encode_map(map, false), std::move(map.borders), map_kind::grid, ""};
 }
 
 std::string make_slanted_soft_map(bool turned) {

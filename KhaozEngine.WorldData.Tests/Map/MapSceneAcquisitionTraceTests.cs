@@ -240,6 +240,41 @@ public sealed partial class MapSceneAcquisitionTraceTests
         finally { folder.Delete(recursive: true); }
     }
 
+    [Fact]
+    public void Scene_opens_at_its_exact_selected_resource_limit()
+    {
+        var (document, assets, scope) = MapScenesMovedSlots.SelectedResourceCeiling();
+        const int count = 555;
+        DirectoryInfo folder = Directory.CreateTempSubdirectory("khaoz-scene-resource-ceiling-");
+        try
+        {
+            MapDocumentFile.SaveTiled(document, folder.FullName);
+            using var source = MapDocumentSource.OpenTiled(folder.FullName);
+            foreach (int limit in new[] { count, count - 1 })
+            {
+                var limits = new MapSceneLimits(MaxSelectedResources: limit);
+                var scene = Assert.IsType<MapSceneSource>(MapSceneSource.Capture(source, assets, limits).Source);
+                var result = MapSceneAcquisition.Run(scene, scope, new MapSceneAdmission(limits));
+                using var owned = result.Scene?.PreparationOwnership;
+                if (limit == count)
+                {
+                    Assert.Equal(MapSceneStatus.CompleteForScope, result.Status);
+                    Assert.NotNull(result.Scene);
+                }
+                else
+                {
+                    Assert.Equal(MapSceneStatus.CapacityExceeded, result.Status);
+                    Assert.Equal(new MapSceneCapacity(nameof(MapSceneLimits.MaxSelectedResources), count, limit), result.Capacity);
+                }
+            }
+            var trace = new StringBuilder();
+            TiledRow(trace, "yard", folder);
+            Row(trace, count, scope.Surfaces.LocalMin.X, scope.Surfaces.LocalMin.Y, scope.Surfaces.LocalMax.X, scope.Surfaces.LocalMax.Y);
+            Compare("scene-windows-slot-selected-resources.tsv", trace);
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
     static void TiledRow(StringBuilder trace, string assetSet, DirectoryInfo folder) =>
         Row(trace, ["F", assetSet, .. folder.GetFiles("*.json", SearchOption.AllDirectories).OrderBy(f => f.FullName, StringComparer.Ordinal).SelectMany(f => new[]
             { Path.GetRelativePath(folder.FullName, f.FullName).Replace('\\', '/'), File.ReadAllText(f.FullName).Replace("\\", "\\\\").Replace("\n", "\\n") })]);

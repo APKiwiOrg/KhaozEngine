@@ -242,6 +242,42 @@ TEST_CASE("a tiled slot search counts bytes in slot order" * doctest::test_suite
     CHECK(capacity.limit() == limit);
 }
 
+TEST_CASE("a scene opens at its exact selected resource limit" * doctest::test_suite("map_scene_acquisition_seeds")) {
+    const auto rows = map_session::lines_of("fixtures/map/scene-windows-slot-selected-resources.tsv");
+    REQUIRE(rows.size() == 2);
+    map_trace::scratch_folder folder;
+    const auto map = tiled_map(rows[0], folder.path);
+    const auto generation = capture(*map, "yard");
+    const auto row = columns<5>(rows[1], '\t');
+    const auto count = map_session::number_of<std::int32_t>(row[0]);
+    const auto x0 = static_cast<float>(map_session::number_of<int>(row[1]));
+    const auto z0 = static_cast<float>(map_session::number_of<int>(row[2]));
+    const auto x1 = static_cast<float>(map_session::number_of<int>(row[3]));
+    const auto z1 = static_cast<float>(map_session::number_of<int>(row[4]));
+    scene_scope scope{
+        {{}, {x0, z0}, {x1, z1}, {}, {}, scene_roles, {}, {}}, {x0, -64, z0, x1, 32, z1}, scene_channels::all};
+    scope.surfaces.limits.candidate_patches = 4096;
+    scope.surfaces.limits.page_reads = 4096;
+    for (const auto limit : {count, count - 1}) {
+        CAPTURE(limit);
+        scene_acquisition_limits limits;
+        limits.demand.selected_resources = limit;
+        scene_acquisition_admission admission(limits);
+        const auto result = acquire_scene(*map, generation, scope, limits, {}, &admission);
+        if (limit == count) {
+            CHECK(result.status == scoped_scene_status::complete_for_scope);
+            REQUIRE(result.scene);
+        } else {
+            CHECK(result.status == scoped_scene_status::capacity_exceeded);
+            REQUIRE(result.capacity);
+            const auto& capacity = filled(result.capacity);
+            CHECK(capacity.budget().view() == "MaxSelectedResources");
+            CHECK(capacity.actual_count() == count);
+            CHECK(capacity.limit() == limit);
+        }
+    }
+}
+
 TEST_CASE("a window costs the same however many rooms follow in the row" *
           doctest::test_suite("map_scene_acquisition_seeds")) {
     compare_stored_scenes("fixtures/map/scene-windows-rows.tsv", 23);

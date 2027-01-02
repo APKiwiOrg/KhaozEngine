@@ -327,7 +327,8 @@ patches by their slots alone and may not meet their ground: on each moved suppor
 and the ceiling of each footprint under it. Where one of these surfaces is moved, or where the footprint belongs to a
 placed building and ends at ground of the map, `MapSceneSlots` asks for the same slots before, and the scene reads the
 patches in them that it does not have yet. Each slot search seeks the requested ranges for its floor and reads the
-hits in slot Z then slot X order. A footprint of the map never ends at ground of a building, because such a
+hits in slot Z then slot X order. The bound read uses existing empty coverage when the surface index has already
+covered the slot. A footprint of the map never ends at ground of a building, because such a
 map is refused when it is saved and when it is loaded. A window that finds a patch which the scene did not read whole
 is incomplete with `Unloaded` and takes nothing from that patch. A window over painted buildings asks for cells and
 heights alone, so what lies between two of them names nothing. A scene and its plants are resolved from the records

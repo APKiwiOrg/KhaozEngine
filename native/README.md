@@ -4964,7 +4964,8 @@ ceiling of each footprint under it (`effective_bound_slots`). Their ground may l
 [`scene_slots`](src/worlddata/map/scene_slots.hpp) asks for the same slots, also for the footprints of placed buildings
 that end at ground of the map (`scene_built_footprint`), and the scene reads the patches in them that it does not have
 yet. It seeks the requested ranges for each floor and reads their hits in slot Z then slot X order, including across
-index pages. The opened map keeps the cells of these footprints. `footprint_bytes` counts them, and no limit refuses them,
+index pages. Bound slots covered by a known-empty range reuse that coverage after the candidate check. The opened map
+keeps the cells of these footprints. `footprint_bytes` counts them, and no limit refuses them,
 because C# keeps none and opens the same map. So from about 227 cells on C++ holds more for such a room than C# counts
 for it. A patch with a list is read again, as a whole, when any of its records lies over the scene (`scene_reach`). A view that meets a patch which its scene did not read whole is incomplete with
 `unloaded` (`acquisition_window::holds_whole`) and takes nothing from it. `window_expansion::whole` is the only way by

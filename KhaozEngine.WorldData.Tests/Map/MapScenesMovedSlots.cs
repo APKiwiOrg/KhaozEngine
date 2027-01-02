@@ -114,6 +114,44 @@ internal static class MapScenesMovedSlots
         return (document, assets, MapScenesWindow.Create(East - .25f, -South - .25f, East + .25f, -South + .25f));
     }
 
+    internal static (MapDocument Document, MapAssetClosure Assets, MapSceneScope Scope) SelectedResourceCeiling()
+    {
+        const int West = 100 * Side, Houses = 50;
+        var (document, assets) = PrefabFixtures.Village();
+        document.Foliage = null;
+        ushort material = document.Surfaces.Patches.Values.First(p => p.Key.SurfaceId == "exterior").Cells[0].Underlay;
+        for (int z = -1; z <= 0; ++z)
+            for (int x = 100; x <= 101; ++x)
+                AddPatch(document.Surfaces, "terrain", Side * x, Side * z, Side, material, MapSurfaceRole.SupportFloor, 0);
+        var home = document.Surfaces.Patches[new("terrain", 100, 0)];
+        var outside = new MapRecordRef("town", home.Key);
+        home.Records.Add(new MapSpaceDoc(outside.Id, MapSpaceKind.Exterior, null, null, [], [], [], []));
+        home.Records.Add(new MapSpaceFootprint("town-cells", outside, home.Key, [0, 1, Side, Side + 1],
+            new(MapBoundKind.SupportFloor, "terrain", null), new(MapBoundKind.OpenTop, null, null)));
+        document.NativeResourceTransforms = [new(MapPrefabChildKind.Surface, "terrain", new(0, .25, 0, 0, 1), new string('a', 64))];
+        MapScenesBuilder.Seal(document);
+        for (int i = 0; i < Houses; ++i)
+        {
+            string id = $"b{i}";
+            var place = new MapPlacePrefab(id, "canopy", new(new(West + 6 + 12 * (i % 10), 0, 50 - 22 * (i / 10)), .371f * (i % 3), 1))
+            {
+                ParentSpace = outside,
+                InitialOverrides = [.. PrefabFixtures.MarkerNames(assets.GetPrefab("canopy"), id), .. Cellar(null, 4, "terrain")],
+            };
+            document = MapPrefabEdits.Prepare(document, assets, place).After;
+        }
+        document = MapDocumentFile.LoadText(MapDocumentFile.SaveText(document));
+        for (int i = 0; i < 38; ++i)
+            AddPatch(document.Surfaces, "terrain", Side * (102 + i % 7) + 5, Side * (3 + i / 7) + 5,
+                2, material, MapSurfaceRole.SupportFloor, 0);
+        MapScenesBuilder.Seal(document);
+        var scope = MapScenesWindow.Create(West + 1, -63, West + 127, 63);
+        return (document, assets, scope with
+        {
+            Surfaces = scope.Surfaces with { Limits = scope.Surfaces.Limits with { MaxPageReads = 4096, MaxCandidatePatches = 4096 } },
+        });
+    }
+
     static MapSurfacePatch AddPatch(MapSurfaceSet set, string id, long x, int z, int size, ushort material, MapSurfaceRole role, int height)
     {
         var made = new MapSurfaceSet();
@@ -125,23 +163,28 @@ internal static class MapScenesMovedSlots
         return patch;
     }
 
-    static IEnumerable<MapPrefabOverride> Cellar(string ceiling, int metres)
+    static IEnumerable<MapPrefabOverride> Cellar(string? ceiling, int metres, string? support = null)
     {
         MapRecordRef space = new("cellar", new("cellar-floor", 0, 0));
         string floor = space.Anchor.SurfaceId;
         MapPrefabReferenceSlot anchor = PrefabFixtures.Anchor(floor);
         MapPrefabSurfaceChild floorChild = PrefabFixtures.SurfaceChild(floor, MapSurfaceRole.SupportFloor, PrefabFixtures.Patch(floor, 1, 1, 0));
+        var references = new List<object>
+        {
+            anchor, PrefabFixtures.Ref("/value/space", space.Id, floor), PrefabFixtures.Surf("/value/lattice/surfaceId", floor),
+            support is null ? PrefabFixtures.Surf("/value/lower/surfaceId", floor) :
+                PrefabFixtures.Surf("/value/lower/surfaceId", support, MapPrefabReferenceScope.World),
+        };
+        if (ceiling is not null) references.Add(PrefabFixtures.Surf("/value/upper/surfaceId", ceiling, MapPrefabReferenceScope.World));
         MapPrefabChild[] added =
         [
             floorChild with { Surface = floorChild.Surface with { Frame = floorChild.Surface.Frame with { CellUnitMetres = new(metres, 1) } } },
-            new MapPrefabRecordChild(new(MapPrefabChildKind.Record, space.Id), new MapSpaceDoc(space.Id, MapSpaceKind.Cave, null, null, [], [], [], []), space.Anchor)
+            new MapPrefabRecordChild(new(MapPrefabChildKind.Record, space.Id), new MapSpaceDoc(space.Id, ceiling is null ? MapSpaceKind.Exterior : MapSpaceKind.Cave, null, null, [], [], [], []), space.Anchor)
             { References = [anchor] },
             new MapPrefabRecordChild(new(MapPrefabChildKind.Record, "cellar-cells"),
-                new MapSpaceFootprint("cellar-cells", space, space.Anchor, [0], new(MapBoundKind.SupportFloor, floor, null), new(MapBoundKind.Ceiling, ceiling, null)), space.Anchor)
-            {
-                References = PrefabFixtures.Slots(anchor, PrefabFixtures.Ref("/value/space", space.Id, floor), PrefabFixtures.Surf("/value/lattice/surfaceId", floor),
-                    PrefabFixtures.Surf("/value/lower/surfaceId", floor), PrefabFixtures.Surf("/value/upper/surfaceId", ceiling, MapPrefabReferenceScope.World)),
-            },
+                new MapSpaceFootprint("cellar-cells", space, space.Anchor, [0], new(MapBoundKind.SupportFloor, support ?? floor, null),
+                    ceiling is null ? new(MapBoundKind.OpenTop, null, null) : new(MapBoundKind.Ceiling, ceiling, null)), space.Anchor)
+            { References = PrefabFixtures.Slots(references.ToArray()) },
         ];
         return added.Select(child => new MapPrefabAddOverride(child.Key, child));
     }

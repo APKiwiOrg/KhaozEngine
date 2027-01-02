@@ -36,7 +36,7 @@ public sealed partial class MoveToRange
         if (replan)
         {
             _drop = null;
-            _follower.Reset<TPlanning>();
+            _follower.PlanAnew<TPlanning>();
             ClearStall();
             return false;
         }

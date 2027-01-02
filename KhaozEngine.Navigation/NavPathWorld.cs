@@ -10,6 +10,16 @@ namespace KhaozEngine.Navigation;
 /// <summary>A block of a path world, counted from its origin.</summary>
 internal readonly record struct NavBlockPlace(int X, int Z);
 
+/// <summary>What a change does to the blocks that are loaded, which only the loader knows.</summary>
+internal enum NavBlockChange : byte
+{
+    /// <summary>It only loads blocks that were not there, or takes some away.</summary>
+    LoadsOrRemoves,
+
+    /// <summary>It replaces blocks that are loaded, so it can open a way.</summary>
+    Replaces,
+}
+
 /// <summary>Where the columns of a path world lie. The edge is in metres.</summary>
 internal readonly record struct NavWorldFrame(float CellSize, float OriginX, float OriginZ, khaoz_nav_world_edge Edge)
 {
@@ -69,6 +79,7 @@ internal sealed class NavPathWorld : IDisposable
     private readonly List<WeakReference<NavNativeHandle>> _drops = [];
     private int _sweepAt = SmallestSweep;
     private int _forgetAt = SmallestSweep;
+    private long _edits;
 
     /// <param name="world">The native world, which this owner releases.</param>
     /// <param name="frame">Where its columns lie.</param>
@@ -86,6 +97,9 @@ internal sealed class NavPathWorld : IDisposable
 
     /// <summary>Counts the changes, so a question asks again after one and an answer is known to belong to one map.</summary>
     internal NavMapRevision Revision { get; } = new();
+
+    /// <summary>Counts the changes that replaced blocks, so a question that waits for a block hears of a way that opened.</summary>
+    internal long Edits => Volatile.Read(ref _edits);
 
     /// <summary>Where movers did not get past a waypoint.</summary>
     internal NavStuckWaypoints Stuck { get; } = new();
@@ -116,14 +130,18 @@ internal sealed class NavPathWorld : IDisposable
     }
 
     /// <summary>Adds, replaces and removes blocks at once. A refusal leaves everything as it was.</summary>
-    internal khaoz_nav_refusal Change(ReadOnlySpan<ulong> blocks, ReadOnlySpan<khaoz_nav_block_place> remove)
+    internal khaoz_nav_refusal Change(ReadOnlySpan<ulong> blocks, ReadOnlySpan<khaoz_nav_block_place> remove,
+        NavBlockChange kind)
     {
         using NavMapRevision.Running change = Revision.BeginChange();
         khaoz_nav_refusal refusal = _world.Change(blocks, remove);
         // A route lets its blocks go when its mover asks again. An idle or discarded mover may never ask.
         if (refusal.reason == (uint)khaoz_nav_piece_reason.KHAOZ_NAV_PIECE_REASON_OLD_BLOCKS && SweepRoutes())
             refusal = _world.Change(blocks, remove);
-        if (refusal.present == 0 && RouteCount >= _sweepAt) SweepRoutes();
+        if (refusal.present != 0) return refusal;
+        // After the publication, so a question that knew the older count asks once too often and never too seldom.
+        if (kind == NavBlockChange.Replaces) Volatile.Write(ref _edits, _edits + 1);
+        if (RouteCount >= _sweepAt) SweepRoutes();
         return refusal;
     }
 

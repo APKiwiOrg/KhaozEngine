@@ -5,11 +5,11 @@ using KhaozEngine.Navigation;
 namespace KhaozEngine.Movement;
 
 /// <summary>The searches leased to one profile's requests.</summary>
-internal sealed class GroundPlanningWorkspaces : NavNativeWorkspaces
+internal class GroundPlanningWorkspaces : NavNativeWorkspaces
 {
-    private readonly GroundNavigation _navigation;
+    private readonly GroundNavigation? _navigation;
 
-    internal GroundPlanningWorkspaces(GroundNavigation navigation, int count, PathQueryBudget largestBudget)
+    internal GroundPlanningWorkspaces(GroundNavigation? navigation, int count, PathQueryBudget largestBudget)
         : base(count, largestBudget)
         => _navigation = navigation;
 
@@ -30,18 +30,22 @@ internal sealed class GroundPlanningWorkspaces : NavNativeWorkspaces
 
     /// <summary>Freezes a request. The planner's fallback is consumed only once the pool accepts the query.</summary>
     internal PathPlanRequest Begin(GroundPlanner planner, Vector3 start, NavGoalRegion goal, PathQueryBudget budget,
-        Action validate)
+        Action validate, PlanningTurn? turn = null)
     {
         using var call = new PoolCall(this);
         ThrowIfDisposed();
         RequireProfile(planner.Navigation);
+        if (turn is null != Turns is null)
+            throw new ArgumentException("A mover brings its turn where movers take turns, and only there.", nameof(turn));
         validate();
         ValidateBudget(budget);
-        return Attach(_navigation.Map.Request(this, planner,
-            new(start, goal.Anchor, goal, budget, planner.BeginRoute())));
+        LeasedPathRequest request = planner.Navigation.Map.Request(this, planner,
+            new(start, goal.Anchor, goal, budget, planner.BeginRoute()));
+        request.Turn = turn;
+        return turn is null ? Attach(request) : request;
     }
 
-    private void RequireProfile(GroundNavigation navigation)
+    private protected virtual void RequireProfile(GroundNavigation navigation)
     {
         if (!ReferenceEquals(_navigation, navigation))
             throw new ArgumentException("The workspace pool belongs to another planner.", "workspaces");

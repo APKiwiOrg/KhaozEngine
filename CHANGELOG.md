@@ -637,6 +637,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   gone back up. A goal that walks on below costs no new plan.
 - A body that is pushed while a root holds it at the start of a drop goes back there and runs for the edge when the root
   ends. It stayed `Blocked`.
+- The movers of a server can take turns to plan over path worlds. At most 16 searches start in a tick, and all of them
+  together spend at most 2,400,000 units of work, so an edit beside 200 movers no longer starts 200 searches at once. A
+  mover that waits walks on along its route, or stands with `WaitingForPath` where it has none. `PlanningPending` is true
+  then. No public type makes such a pool yet, and movers without one plan as before.
 - `PathFollower` gives no direction where it gave one that is not a number: when the point that it follows lies exactly
   above or below the feet, as a waypoint on the next floor or a partial route that ends right below its goal.
 - `GroundPursuitDetail` has two new members at its end, `MapNotLoaded` and `MapChanged`, for maps that are loaded in

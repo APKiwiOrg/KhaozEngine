@@ -228,6 +228,7 @@ public sealed partial class PathFollower
         _planner = planner ?? throw new ArgumentNullException(nameof(planner));
         _config = config ?? PathFollowConfig.Default;
         _map = ResolvePlanningMap(map);
+        if (_config.Planning?.Workspaces is LeasedPlanWorkspaces { Turns: not null } pool) (_turns, Turn) = (pool, new());
         UsesPlanning = _config.Planning is not null || _planner is IIncrementalRegionPathPlanner { AlwaysRequests: true };
     }
 

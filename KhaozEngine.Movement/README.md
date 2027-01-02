@@ -626,6 +626,108 @@ its step and slide capsules per thread. Engine tests in the allocation-sensitive
 The remaining profile bytes are the result grids. A 48 m by 48 m flat world at 0.25 m (36,864 columns) allocated
 98.6 B per column in one dev Mac observation. These are allocation measurements.
 
+#### Movers that take turns to plan
+
+The movers of a server can share one pool of 16 searches over every profile of its path worlds. One edit ends the routes
+of every mover beside it, and without turns all of them would search in the same tick. No public type makes such a pool
+yet.
+
+- **Who starts.** At most 16 searches start in a tick, each on one of 16 places. Every fourth start goes to the far
+  mover that waits longest, the others to the near one that waits longest. An empty row leaves its start to the other
+  row. The host says before the tick which movers are far, all others are near.
+- **How long it takes** until the last one starts, when all ask at once:
+
+  | Movers | Way | The other row is empty | The other row never gets empty |
+  | --- | --- | ---: | ---: |
+  | 200 near | 5 m | 12 ticks | 17 ticks |
+  | 200 far | 5 m | 12 ticks | 50 ticks |
+  | 200 near | 30 m | 61 ticks | 81 ticks |
+  | 5,000 near | 5 m | 312 ticks | 417 ticks |
+  | 5,000 far | 5 m | 312 ticks | 1,250 ticks |
+
+  These are counted for straight ways in cells of a quarter metre, and the other row asks for ways of the same length.
+- **When the last one has its route** after an edit, over 30 m. The first one has it in the first tick. The way round a
+  wall costs twice the work and was counted with `MaxExpandedNodes` at 65,536. At the default of 4,096 every search ends
+  before it finds the way round, with a `Partial` route.
+
+  | Movers | Straight | Round a wall, 65,536 cells | Round a wall, 4,096 cells, all partial |
+  | --- | ---: | ---: | ---: |
+  | 20 | tick 8 | tick 13 | tick 6 |
+  | 50 | tick 16 | tick 30 | tick 13 |
+  | 200 | tick 64 | tick 112 | tick 51 |
+
+- **The routes are the same** as without the pool, and so is their status. The pool takes the `PathQueryBudget` of
+  each mover as it is, and refuses one beyond its own. A search that ends at the default limit of 4,096 cells before the
+  way round a wall is found gives the same `Partial` route with turns.
+- **The limit counts work, not time.** All searches of a tick together spend at most 2,400,000 units. A unit is a step
+  of the search and never a moment of the clock. So every server finds the same routes on the same ticks, and a slower
+  one takes longer over the same units. This is a whole tick of 200 movers on hosted machines, in milliseconds as the
+  ticks came, when all of them ask at once over 30 m with at most 65,536 cells each. Less than 0.5 ms of each median is
+  not planning.
+
+  | Machine | Straight, median | Straight, longest | Round a wall, median | Round a wall, longest |
+  | --- | ---: | ---: | ---: | ---: |
+  | Linux, Xeon 6975P-C | 4.1 | 7.2 | 5.6 | 7.3 |
+  | Linux, EPYC 9V45 | 3.9 | 5.1 | 5.4 | 8.3 |
+  | Linux, EPYC 9V74 | 4.8 | 6.5 | 6.4 | 14.6 |
+  | Windows, EPYC 7763, the worst of three | 7.4 | 15.1 | 10.3 | 41.1 |
+
+  Each machine did 30 rounds after one that warms up, on ground that is a function without shapes. With the contact
+  controller on shapes the walking of 200 bodies alone takes 34 to 65 ms there. The limit is provisional until it is
+  measured on a [real server](https://github.com/APKiwiOrg/KhaozEngine/issues/2644).
+- **A mover that plans alone** has the whole limit. In cells of a quarter metre a straight way of up to 58 m is there in
+  the tick in which the mover asks. A longer one goes on in the next tick.
+- **What comes on top.** The limit holds for the movers that share the pool and for nothing else.
+  - A mover without that pool plans at once and in full. That is how a player's order is planned, so it never waits. On
+    a client this is the client's own tick.
+  - A server that plans for its players pays for each order beside the limit. Over 30 m one order takes 1 ms straight
+    and 3 ms round a wall on the Linux machines above, and 2 and 6 ms on the older Windows one. With 20 orders round a
+    wall in every tick the whole tick of 200 movers took 53 to 109 ms in the median. The engine holds no order back, so
+    such a host has to bound how many it plans in a tick.
+  - `GroundPursuit` plans within its call, on admission and when it plans anew on its way.
+    `GroundPursuitSettings.MaximumPathLength` refuses a route that is too long only after it was found, so it does not
+    bound the search. `PathQueryBudget.MaxExpandedNodes` and the distance to the target do. The host bounds how many
+    pursuits it admits in one tick.
+  - A follower of a point has no requests. It searches within its tick.
+- **While a mover waits** it does what it does during its cooldown. It walks on along its old route, and each step is
+  checked as ever. It stands with `WaitingForPath` when it has no current route, at the end of its route and before a
+  drop. After an answer that nothing leads to the goal it goes on to say `Unreachable`, and so does one whose way [back
+  from an edge](#back-from-an-edge) leads nowhere. `PlanningPending` is true in all of these cases. Once its own search
+  runs it stands until the route is there, as in any pool.
+- **After an edit** every mover whose route crosses a replaced block stands until its turn, also when the edit changed
+  nothing under its way.
+- **Waiting is no stall.** Neither the three seconds of a walk over loaded blocks nor the `Stall` window of the caller
+  count while a mover waits for its turn. So one that is really stuck hears `Blocked` later.
+  - With a goal that stands still it waits once, for as long as the tables above say. Among 200 near movers over 5 m
+    that is at most 12 ticks while the far row is empty and 17 otherwise. Among 5,000 far ones beside a near row that
+    never gets empty it is 1,250.
+  - With a goal that moves it can wait several times, about once for each cooldown that fits into the window. It always
+    ends while the host calls `BeginTick`.
+  - On a host that never calls `BeginTick` nobody gets a turn, and the wait has no end. Only `AskedAgain`, the count of
+    movers that asked twice in one tick, shows it.
+- **The question is put when the search begins**, from where the body is then to where the goal is then.
+- **Who waits longest** goes by a number that the mover draws when it first asks. It keeps it when its goal moves, when
+  its rank changes, and when it plans anew by itself, as after a push to an edge or a refused straight step. `Reset`,
+  another shape or range of the target, arrival and a goal that its route leads to after all give it up. A search uses
+  it up. One that an edit broke starts again with the same number, for three tries in all.
+- **The host ticks every mover that wants a route on every tick.** One that does not ask in a tick loses its number or
+  its search. So nobody has to sign off a mover that sleeps or was thrown away, and one that is `Suspended` asks anew.
+- **The order of the calls decides** who asked first, so the host keeps to one order. It gives the pool the number of
+  its tick before the movers. One that steps its movers on several threads lets them plan in one pass before or after
+  that, because calls that overlap are refused with `InvalidOperationException`. A tick number that comes twice changes
+  nothing. The pool counts those, and the movers that asked twice in one tick. Both counts stay at zero on a healthy
+  server.
+- **A mover that lacks a block** gives its place back and starts again when that block is there, or after a change that
+  replaced loaded blocks, because such an edit can have opened another way. It hears of every edit in the world, tries
+  once, and waits again with a new number if it still lacks the block. A load of another block, a removal and a refused
+  change wake nobody.
+- **The loader says with every change what it does.** `NavBlockChange.Replaces` means that at least one of the blocks
+  was loaded before, and `LoadsOrRemoves` that none was. An edit has to replace its blocks in one change. A block that
+  is taken away first and loaded anew afterwards counts as a load, and a mover that lacks another block does not hear of
+  the way that it opened.
+- **A disposed pool** ends the searches that run. A mover that waits for its turn hears of it on its next tick, which
+  throws `ObjectDisposedException`.
+
 ### Unpowered Contact Drop routes
 
 Set finite nonnegative `GroundProfileOptions.MaxDropMetres` or `NavBakeProfile.MaxDropMetres` per body profile.
@@ -1536,10 +1638,10 @@ same driver and `PlayerPathMovement`.
 a window of 1 to 65,535 ticks and a finite positive travel, validated with the same messages as
 `DirectApproachOptions`, and has no engine default. With the option:
 
-- Every tick that returns `Following` or `WaitingForPath` is counted, except the hold for a zero travel bound. A
-  refused step, a refused straightened step, a zero offset waypoint and an exhausted partial route waiting on its
-  cooldown all count. `Suspended`, `InRange`, `Unreachable` and `UnsupportedTransition` count toward nothing, and the
-  last two return as without the option.
+- Every tick that returns `Following` or `WaitingForPath` is counted, except the hold for a zero travel bound and the
+  wait for a [turn to plan](#movers-that-take-turns-to-plan). A refused step, a refused straightened step, a zero offset
+  waypoint and an exhausted partial route waiting on its cooldown all count. `Suspended`, `InRange`, `Unreachable` and
+  `UnsupportedTransition` count toward nothing, and the last two return as without the option.
 - A window of `N` ticks spans `N` intervals between `N + 1` counted samples. When accumulated horizontal feet travel
   across the last window is under `TravelMetres`, that tick returns `Blocked` with zero input, so a window of 15
   latches on the 16th counted tick.

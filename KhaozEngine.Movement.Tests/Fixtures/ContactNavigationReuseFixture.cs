@@ -60,12 +60,12 @@ internal sealed class ContactNavigationReuseFixture : IDisposable
             using var source = context.CreateNavigationBakeBinding(tuning);
             using var proof = new ContactNavigationProof(capture, context, source, original.Footprint, policy);
             var cells = new List<(int Layer, int X, int Z)>();
-            var nodes = new bool[original.Space.Layers.Count][];
+            var nodes = new bool[original.Graph.Space.Layers.Count][];
             var exits = new byte[nodes.Length][];
             var addresses = new ContactNavigationSources();
             for (int layer = 0; layer < nodes.Length; layer++)
             {
-                NavGrid grid = original.Space.Layers[layer];
+                NavGrid grid = original.Graph.Space.Layers[layer];
                 nodes[layer] = new bool[grid.Width * grid.Height];
                 exits[layer] = new byte[nodes[layer].Length];
                 for (int z = 0; z < grid.Height; z++)
@@ -82,12 +82,12 @@ internal sealed class ContactNavigationReuseFixture : IDisposable
                                 addresses.Record(new(centre.X, raw, centre.Y), new(x, z, ordinal, BitConverter.SingleToInt32Bits(raw)));
                     }
             }
-            addresses.BindLayers(original.Space);
+            addresses.BindLayers(original.Graph.Space);
             if (reverseSources) cells.Reverse();
             int[] directions = reverseDirections ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
             foreach (var cell in cells)
             {
-                NavGrid grid = original.Space.Layers[cell.Layer];
+                NavGrid grid = original.Graph.Space.Layers[cell.Layer];
                 Assert.True(addresses.TryGet(cell.Layer, cell.X, cell.Z, out var address));
                 using var group = proof.BeginSource(address);
                 foreach (int direction in directions)
@@ -98,14 +98,14 @@ internal sealed class ContactNavigationReuseFixture : IDisposable
                         exits[cell.Layer][cell.Z * grid.Width + cell.X] |= (byte)(1 << direction);
                 }
             }
-            var layers = original.Space.Layers.Select((grid, layer) =>
+            var layers = original.Graph.Space.Layers.Select((grid, layer) =>
                 new NavTraversalLayer(grid.Width, grid.Height, nodes[layer], exits[layer])).ToArray();
-            var links = original.Space.Links.Where(link => link.Kind == NavLinkKind.Stair &&
+            var links = original.Graph.Space.Links.Where(link => link.Kind == NavLinkKind.Stair &&
                 original.Graph.IsNodePassable(link.FromLayer, link.FromX, link.FromZ) &&
                 original.Graph.IsNodePassable(link.ToLayer, link.ToX, link.ToZ) &&
-                proof.TryEdge(Feet(original.Space.Layers[link.FromLayer], link.FromX, link.FromZ),
-                    Feet(original.Space.Layers[link.ToLayer], link.ToX, link.ToZ))).ToArray();
-            var replacement = new GroundNavigation(new NavTraversalGraph(original.Space, original.AgentRadius,
+                proof.TryEdge(Feet(original.Graph.Space.Layers[link.FromLayer], link.FromX, link.FromZ),
+                    Feet(original.Graph.Space.Layers[link.ToLayer], link.ToX, link.ToZ))).ToArray();
+            var replacement = new GroundNavigation(new NavTraversalGraph(original.Graph.Space, original.AgentRadius,
                 original.AgentHeight, layers, links), tuning, original.Footprint, original.Aquatic);
             SameGraphBits(original, replacement);
             baked.ReplaceProfileForTests(name, replacement);

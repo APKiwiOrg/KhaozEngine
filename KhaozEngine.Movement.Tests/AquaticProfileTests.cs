@@ -315,9 +315,9 @@ public class AquaticProfileTests
         PhysicsNavColumns columns = navigation.Footprint.Columns;
         (int X, int Z)[] directions = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)];
         int into = 0, onto = 0;
-        for (int layer = 0; layer < navigation.Space.Layers.Count; layer++)
+        for (int layer = 0; layer < navigation.Graph.Space.Layers.Count; layer++)
         {
-            NavGrid grid = navigation.Space.Layers[layer];
+            NavGrid grid = navigation.Graph.Space.Layers[layer];
             for (int z = 0; z < grid.Height; z++)
                 for (int x = 0; x < grid.Width; x++)
                 {
@@ -346,8 +346,8 @@ public class AquaticProfileTests
 
     private static int DeckLayer(GroundNavigation navigation, int x, int z, float height)
     {
-        for (int layer = 0; layer < navigation.Space.Layers.Count; layer++)
-            if (navigation.Space.Layers[layer].SurfaceHeightAt(x, z) is float y && Bits(y) == Bits(height)) return layer;
+        for (int layer = 0; layer < navigation.Graph.Space.Layers.Count; layer++)
+            if (navigation.Graph.Space.Layers[layer].SurfaceHeightAt(x, z) is float y && Bits(y) == Bits(height)) return layer;
         throw new InvalidOperationException("No layer holds the deck node.");
     }
 
@@ -371,13 +371,13 @@ public class AquaticProfileTests
 
     private static float HeightOf(GroundNavigation navigation, NavWaypoint waypoint)
     {
-        NavGrid grid = navigation.Space.Layers[waypoint.Layer];
+        NavGrid grid = navigation.Graph.Space.Layers[waypoint.Layer];
         (int x, int z) = grid.CellOf(waypoint.Position.X, waypoint.Position.Y);
         return grid.SurfaceHeightAt(x, z)!.Value;
     }
 
     private static bool HasOpenNode(GroundNavigation navigation, int x, int z, float height) =>
-        navigation.Space.Layers.Any(grid => grid.ClearanceAt(x, z) != 0 && grid.SurfaceHeightAt(x, z) is float y &&
+        navigation.Graph.Space.Layers.Any(grid => grid.ClearanceAt(x, z) != 0 && grid.SurfaceHeightAt(x, z) is float y &&
             MathF.Abs(y - height) < 0.01f);
 
     private static uint Bits(float value) => BitConverter.SingleToUInt32Bits(value);

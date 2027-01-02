@@ -7,7 +7,7 @@ using static KhaozEngine.Native.Interop.khaoz_nav_state;
 namespace KhaozEngine.Navigation;
 
 /// <summary>One native search and its route buffer, held by one caller at a time.</summary>
-internal sealed unsafe class NavNativeSearch : IDisposable
+internal sealed unsafe partial class NavNativeSearch : IDisposable
 {
     private readonly NavNativeHandle _search = NavNativeHandle.CreateSearch();
     private khaoz_nav_waypoint[] _waypoints = new khaoz_nav_waypoint[64];
@@ -40,16 +40,33 @@ internal sealed unsafe class NavNativeSearch : IDisposable
     internal void Settle()
     {
         if (_stopped is not { } view) return;
+        EndWorld();
         // Its cell limit of zero ends the new question at once, also where a start without a place names an open cell.
         var nowhere = new khaoz_nav_vector { x = float.NaN, y = float.NaN, z = float.NaN };
         Start(view, new(new khaoz_nav_question { start = nowhere, radius = _radius, goal = { anchor = nowhere } }, []));
     }
 
+    /// <summary>Gives up a stopped question. False when the search cannot, so its owner has to replace it.</summary>
+    internal bool TrySettle()
+    {
+        try
+        {
+            Settle();
+            return true;
+        }
+        catch (Exception error) when (error is InvalidOperationException or OutOfMemoryException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>The route of a ready answer.</summary>
     internal NavPath Path(in khaoz_nav_answer answer)
+        => answer.waypoint_count == 0 && answer.status == (byte)khaoz_nav_status.KHAOZ_NAV_STATUS_UNREACHABLE
+            ? NavPath.Unreachable : new NavPath(StatusOf(answer), Waypoints(answer));
+
+    private NavWaypoint[] Waypoints(in khaoz_nav_answer answer)
     {
-        if (answer.waypoint_count == 0 && answer.status == (byte)khaoz_nav_status.KHAOZ_NAV_STATUS_UNREACHABLE)
-            return NavPath.Unreachable;
         var route = new NavWaypoint[answer.waypoint_count];
         for (int i = 0; i < route.Length; i++)
         {
@@ -65,14 +82,16 @@ internal sealed unsafe class NavNativeSearch : IDisposable
                 },
             };
         }
-        return new NavPath((khaoz_nav_status)answer.status switch
-        {
-            khaoz_nav_status.KHAOZ_NAV_STATUS_COMPLETE => NavPathStatus.Complete,
-            khaoz_nav_status.KHAOZ_NAV_STATUS_PARTIAL => NavPathStatus.Partial,
-            khaoz_nav_status.KHAOZ_NAV_STATUS_UNREACHABLE => NavPathStatus.Unreachable,
-            _ => throw new InvalidOperationException($"Unknown native route status {answer.status}."),
-        }, route);
+        return route;
     }
+
+    private static NavPathStatus StatusOf(in khaoz_nav_answer answer) => (khaoz_nav_status)answer.status switch
+    {
+        khaoz_nav_status.KHAOZ_NAV_STATUS_COMPLETE => NavPathStatus.Complete,
+        khaoz_nav_status.KHAOZ_NAV_STATUS_PARTIAL => NavPathStatus.Partial,
+        khaoz_nav_status.KHAOZ_NAV_STATUS_UNREACHABLE => NavPathStatus.Unreachable,
+        _ => throw new InvalidOperationException($"Unknown native route status {answer.status}."),
+    };
 
     public void Dispose()
     {

@@ -27,8 +27,8 @@ struct save_disk_image {
       public:
         using directory = std::map<std::u16string, std::size_t, std::less<>>;
 
-        [[nodiscard]] const directory& entries() const noexcept;
-        [[nodiscard]] std::size_t size() const noexcept { return entries().size(); }
+        [[nodiscard]] const directory& entries() const;
+        [[nodiscard]] std::size_t size() const { return entries().size(); }
         [[nodiscard]] bool operator==(const names& other) const;
         void set(std::u16string_view name, std::size_t inode);
         void remove(std::u16string_view name);

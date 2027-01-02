@@ -24,6 +24,9 @@ struct scene_scan_work {
     std::int64_t retained_bytes = 0;
     /// The index of the roof names. It is counted, and no limit refuses it.
     std::int64_t roof_name_bytes = 0;
+    /// What is kept of the footprints of buildings that end at ground of the map, counted in the same way. C# keeps
+    /// nothing of them.
+    std::int64_t footprint_bytes = 0;
 };
 
 class scene_scan {
@@ -39,6 +42,7 @@ class scene_scan {
     [[nodiscard]] std::optional<refusal> retain(std::uint64_t bytes, std::uint64_t memberships = 1) noexcept;
     void read_tile() noexcept { ++work_.tile_reads; }
     void count_roof_name(std::string_view name) noexcept;
+    void count_footprint(std::uint64_t bytes) noexcept { work_.footprint_bytes += static_cast<std::int64_t>(bytes); }
     [[nodiscard]] const scene_scan_limits& limits() const noexcept { return limits_; }
     [[nodiscard]] scene_scan_work work(bool accepted) const noexcept;
 

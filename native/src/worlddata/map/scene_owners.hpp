@@ -1,11 +1,13 @@
 #pragma once
 
 #include "effective_authored.hpp"
+#include "ground_lattice.hpp"
 #include "map_tile_content.hpp"
 #include "scene_bounds.hpp"
 #include "scene_dependencies.hpp"
 #include "scene_roofs.hpp"
 
+#include <array>
 #include <map>
 #include <optional>
 #include <set>
@@ -35,6 +37,18 @@ struct scene_marker_seat {
     std::optional<effective_transform> pose;
 };
 
+/// A footprint of a placed building whose floor or ceiling is ground of the map.
+struct scene_built_footprint {
+    std::string_view id;
+    patch_key_view lattice;
+    std::vector<std::int32_t> cells;
+    /// The floor and the ceiling. One that is no ground of the map is empty.
+    std::array<std::string_view, 2> bounds{};
+    /// The place of a lattice that the map does not have.
+    ground_frame frame = imported_metre_centimetre;
+    std::optional<effective_transform> pose{};
+};
+
 struct scene_owner {
     map_tile_coord storage;
     std::optional<prefab_placement> placement;
@@ -51,6 +65,7 @@ struct scene_owner {
     std::vector<std::string_view> owner_edges;
     std::vector<std::pair<double, double>> placement_seats;
     std::vector<scene_marker_seat> marker_seats;
+    std::vector<scene_built_footprint> footprints;
 
     [[nodiscard]] effective_authored_rows input() const noexcept;
 };

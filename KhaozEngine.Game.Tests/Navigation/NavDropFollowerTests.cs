@@ -52,8 +52,10 @@ public class NavDropFollowerTests
         var follower = new PathFollower(new FixedPlanner(), new PathFollowConfig { AcceptRadius = 1, ReplanCooldownSeconds = 0 }, space);
         Assert.Throws<InvalidOperationException>(() => follower.CompleteDrop());
         Assert.Equal(PathFollowState.Dropping, follower.Tick(new(0.5f, 4, 0.5f), new Vector3(2.5f, 0, 0.5f), 0, 0.1f).State);
+        int passed = follower.WaypointsPassed;
         follower.CompleteDrop();
         Assert.Equal(2, follower.ActiveWaypointIndex);
+        Assert.Equal(passed + 1, follower.WaypointsPassed);
         Assert.Throws<InvalidOperationException>(() => follower.CompleteDrop());
         Assert.Equal(PathFollowState.Dropping, follower.Tick(new(1.5f, 2, 0.5f), new Vector3(2.5f, 0, 0.5f), 0, 0.1f).State);
         follower.Reset();

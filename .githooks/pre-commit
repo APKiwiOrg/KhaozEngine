@@ -40,8 +40,7 @@ if [ -f scripts/check-prose.sh ]; then
   fi
 fi
 
-# 1c) Root instruction budget. Staged mode reads the index so an unstaged repair cannot hide an
-#     oversized instruction set that the commit would ship.
+# 1c) Check the size and routing of the root instructions in the staged index.
 if [ -f scripts/check-agent-instructions.sh ]; then
   if ! sh scripts/check-agent-instructions.sh; then
     fail=1

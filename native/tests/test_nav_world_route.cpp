@@ -299,6 +299,20 @@ TEST_SUITE("nav_world_route") {
         CHECK(nav_test::ask(over_blocks).answer.reason == KHAOZ_NAV_REASON_RADIUS);
     }
 
+    TEST_CASE("a question over blocks costs the work of one over a map of one layer") {
+        // The map has more cells than are compared with a goal before a search.
+        judged_world world(open_ground(200, 170), {50, 60});
+        const nav_test::search_token search;
+        for (const node to : {node{0, 6, 5}, node{0, 90, 70}}) {
+            auto over_blocks = world.question({0, 3, 3}, to, search.value);
+            auto over_map = over_blocks;
+            over_map.view = world.loaded.held.token.value;
+            const auto expected = nav_test::ask(over_map);
+            REQUIRE(expected.answer.status == KHAOZ_NAV_STATUS_COMPLETE);
+            CHECK(nav_test::ask(over_blocks).answer.work_spent == expected.answer.work_spent);
+        }
+    }
+
     TEST_CASE("cells and columns are listed over a border by their places in the path world") {
         level_map map(12, 6, 2);
         map.fill(0, 0.0F);

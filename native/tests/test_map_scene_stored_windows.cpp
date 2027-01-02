@@ -6,6 +6,7 @@
 #include "worlddata/map/effective_acquire.hpp"
 #include "worlddata/map/membership_coordinates.hpp"
 #include "worlddata/map/scene_acquisition.hpp"
+#include "worlddata/map/scene_native.hpp"
 #include "worlddata/map/scene_paint.hpp"
 #include "worlddata/map/scene_surface_admission.hpp"
 #include "worlddata/map/terrain_window.hpp"
@@ -45,9 +46,27 @@ scene_scope paint_scope(float_xz minimum, float_xz maximum) {
 
 constexpr std::array floors_alone{surface_role::support_floor};
 
+/// The map of an F row, which has the path and the text of each file. A line end and a backslash stand behind a
+/// backslash there.
+std::unique_ptr<open_map> tiled_map(std::string_view line, const map_session::fs::path& folder) {
+    const auto row = map_session::split(line, '\t');
+    map_session::folder_files files;
+    for (std::size_t at = 2; at + 1 < row.size(); at += 2) {
+        std::string text;
+        for (std::size_t next = 0; next < row[at + 1].size(); ++next) {
+            const auto letter = row[at + 1][next];
+            text += letter != '\\' ? letter : row[at + 1][++next] == 'n' ? '\n' : '\\';
+        }
+        files.emplace(row[at], std::move(text));
+    }
+    map_session::restore(folder, std::move(files));
+    return map_trace::opened(open_map::from_folder(map_trace::text_of(folder)));
+}
+
 /// Runs the windows of a file whose maps stand in front of them, each with the seats of its S row, the roles of its R
 /// row and the page reads of its P row.
 void compare_stored_scenes(const char* file, std::size_t count, std::string_view storage = {}) {
+    std::optional<map_trace::scratch_folder> folder;
     std::unique_ptr<open_map> map;
     std::shared_ptr<const scene_generation> generation;
     std::vector<space_scope> seats;
@@ -75,6 +94,13 @@ void compare_stored_scenes(const char* file, std::size_t count, std::string_view
             const auto row = columns<3>(line, '\t');
             map = map_trace::opened(open_map::from_memory(row[2]));
             generation = capture(*map, row[1]);
+            continue;
+        }
+        if (line.starts_with("F\t")) {
+            if (!folder)
+                folder.emplace();
+            map = tiled_map(line, folder->path / std::to_string(cases));
+            generation = capture(*map, columns<3>(line, '\t')[1]);
             continue;
         }
         const auto row = columns<51>(line, '\t');
@@ -184,6 +210,11 @@ TEST_CASE("a scene that ends beside a patch shows all of it or nothing" *
     compare_stored_scenes("fixtures/map/scene-windows-border.tsv", 29);
 }
 
+TEST_CASE("a scene has read what its window asks for by the slots of moved ground" *
+          doctest::test_suite("map_scene_acquisition_seeds")) {
+    compare_stored_scenes("fixtures/map/scene-windows-slots.tsv", 13);
+}
+
 TEST_CASE("a window costs the same however many rooms follow in the row" *
           doctest::test_suite("map_scene_acquisition_seeds")) {
     compare_stored_scenes("fixtures/map/scene-windows-rows.tsv", 20);
@@ -252,6 +283,55 @@ TEST_CASE("a window that reads a room without its ring or the ring alone is refu
 TEST_CASE("seats and the window that they belong to hold the ground that each of them alone finds" *
           doctest::test_suite("map_scene_acquisition_seeds")) {
     compare_stored_scenes("fixtures/map/scene-windows-seats.tsv", 4);
+}
+
+TEST_CASE("a contained paint seat uses the same ground reads" * doctest::test_suite("map_scene_acquisition_seeds")) {
+    using namespace map_scene_trace;
+    std::string_view document;
+    std::string_view assets;
+    for (const auto& line : map_session::lines_of("fixtures/map/scene-windows-seats.tsv")) {
+        if (line.starts_with("M\t")) {
+            const auto row = columns<3>(line, '\t');
+            assets = row[1];
+            document = row[2];
+        }
+        if (!line.starts_with("W\tyard\tPaintedFoliageSeat\t"))
+            continue;
+        REQUIRE(!document.empty());
+        const auto map = map_trace::opened(open_map::from_memory(document));
+        const auto generation = capture(*map, assets);
+        window_scope window(columns<51>(line, '\t'));
+        window.value.surfaces.roles = floors_alone;
+        window.value.channels = scene_channels::terrain;
+        constexpr float x = 138.375F, z = 10.625F;
+        const std::array seats{point_seat(x, z)};
+        const auto before = acquire_scene(*map, generation, window.value, {}, scene_acquisition_foliage{{{}, {}}, {}});
+        const auto after =
+            acquire_scene(*map, generation, window.value, {}, scene_acquisition_foliage{{{}, seats}, {}});
+        REQUIRE(before.status == scoped_scene_status::complete_for_scope);
+        REQUIRE(after.status == scoped_scene_status::complete_for_scope);
+        const auto control = discover_scene(*map, generation, window.value, {}, scene_foliage_demand{{}, {}});
+        const auto demand = discover_scene(*map, generation, window.value, {}, scene_foliage_demand{{}, seats});
+        const auto read_ground = [&](const scene_demand_result& discovered) {
+            const scene_native_ground ground{discovered.windows, true, &generation->native(),
+                                             discovered.native_surfaces, discovered.footprints};
+            scene_native_work work;
+            const auto result =
+                acquire_scene_native(map_lease::of(generation->lease_owner()), discovered.native_patches,
+                                     {window.value.surfaces.limits}, work, nullptr, nullptr, nullptr, ground);
+            REQUIRE(std::holds_alternative<scene_native_input>(result));
+            return work;
+        };
+        const auto control_ground = read_ground(control);
+        const auto ground = read_ground(demand);
+        REQUIRE(control_ground.patch_scopes > 0);
+        CHECK(ground.patch_scopes == control_ground.patch_scopes);
+        CHECK(ground.queries_opened == control_ground.queries_opened);
+        CHECK(demand.windows.size() == 1);
+        CHECK(demand.paint_only_windows.size() == 1);
+        return;
+    }
+    FAIL("Missing painted foliage seat fixture");
 }
 
 TEST_CASE("a view beyond its scene names the patch that the scene did not read whole" *

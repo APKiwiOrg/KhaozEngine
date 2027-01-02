@@ -172,7 +172,8 @@ nor publishes a predicted arrival. The predicted continuation is checked against
 read identity. A changed basis suspends in flight and replans once supported. Known obstruction is Blocked, while unavailable evidence suspends or follows the
 existing environment error contract. A missing retained dependency instead ends the attempt as `Blocked` with
 `RangeSteering.DropRefusal` equal to `ContactDropRuntimeRefusal.DependencyMissing`. It never escapes to the host,
-means absent geometry or selects the sharp policy. Flight requests ordinary bounded input, with no jump or direct-driver fallback.
+means absent geometry or selects the sharp policy. Live shapes that are not the baked ones end it with `ShapesChanged`.
+Flight requests ordinary bounded input, with no jump or direct-driver fallback.
 Airborne descent is excluded from ground-stall accounting.
 
 Player hosts pass one `PlayerPathInput` carrying this tick's finite camera yaw to `MoveToRange.Tick`, then create

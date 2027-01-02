@@ -227,6 +227,9 @@
     <Compile Include="../KhaozEngine.WorldData.Tests/Tiles/Oracle/CoverSampleOracle.cs" Link="TileWorld/CoverSampleOracle.cs" />
     <Compile Include="../KhaozEngine.WorldData.Tests/Tiles/Oracle/CoverBatchOracle.cs" Link="TileWorld/CoverBatchOracle.cs" />
     <Compile Include="../KhaozEngine.WorldData.Tests/Tiles/Oracle/InteriorFillOracle.cs" Link="TileWorld/InteriorFillOracle.cs" />
+    <Compile Include="../KhaozEngine.WorldData.Tests/Tiles/Oracle/TileWorldInteriors.cs" Link="TileWorld/TileWorldInteriors.cs" />
+    <Compile Include="../KhaozEngine.WorldData.Tests/Tiles/Oracle/TileInteriorRoofSamples.cs" Link="TileWorld/TileInteriorRoofSamples.cs" />
+    <Compile Include="../KhaozEngine.WorldData.Tests/Tiles/Oracle/TileInteriorInputs.cs" Link="TileWorld/TileInteriorInputs.cs" />
   </ItemGroup>
   <Import Project="../test-shared/AllocationMeasurement.props" />
   <Import Project="../KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets" />

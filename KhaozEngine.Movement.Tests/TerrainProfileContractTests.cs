@@ -38,7 +38,7 @@ public class TerrainProfileContractTests
         byte[] control = TerrainProfileFile.Create(profile, [[0, 0], [0, 0]], recipe, out var expected);
         var loaded = GroundNavigationBake.Load(new MemoryStream(control), expected);
         Assert.Equal(NavBakeLoadStatus.Loaded, loaded.Status);
-        Assert.Equal(recipe, loaded.Bake!.GetProfile("player").Space.Links);
+        Assert.Equal(recipe, loaded.Bake!.GetProfile("player").Graph.Space.Links);
         NavLink[] malformed = fault == "reordered" ? [recipe[1], recipe[0], recipe[2], recipe[3]] :
             fault == "incomplete" ? [recipe[0], recipe[1]] : [new(0, 0, 0, 0, 1, 0)];
         byte[] hostile = TerrainProfileFile.Create(profile, [[0, 0], [0, 0]], malformed, out expected);

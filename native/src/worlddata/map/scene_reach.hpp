@@ -13,6 +13,12 @@
 
 namespace khaoz::worlddata::map {
 
+[[nodiscard]] std::optional<space_pose> scene_pose(const scene_native_ground& ground, std::string_view kind,
+                                                   std::string_view id);
+/// A surface of the map as it stands in the scene.
+[[nodiscard]] effective_surface scene_surface(const scene_native_ground& ground, const map_lease& lease,
+                                              std::string_view id);
+
 /// Tells which of the patches that a scene has read for some of their records count for a window as a whole.
 class scene_reach {
   public:
@@ -29,14 +35,18 @@ class scene_reach {
     [[nodiscard]] std::optional<patch_key_view> next_near();
 
   private:
+    struct far_patch {
+        const map_surface* surface;
+        std::int64_t slot_x;
+        std::int64_t slot_z;
+    };
     struct open_record {
         const topology_record* record;
-        std::vector<patch_key_view> elsewhere;
+        std::vector<far_patch> elsewhere;
     };
 
     void reserve(std::uint64_t bytes);
     [[nodiscard]] const effective_surface& surface(std::string_view id);
-    [[nodiscard]] std::optional<space_pose> pose(std::string_view kind, std::string_view id) const;
     [[nodiscard]] bool touches(const membership_rect& extent) const;
 
     const scene_native_ground* ground_;

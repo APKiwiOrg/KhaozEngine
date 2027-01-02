@@ -35,7 +35,7 @@ public sealed class GroundNativeTranslationTests
         GroundNavigation baked = terrain.Map;
         NavLink drop = baked.Graph.Links.First(link => baked.Terrain!.Route(link) == ContactDropRoute.Terrain);
         NavLink[] links = [drop, drop with { Kind = NavLinkKind.Hop }];
-        var graph = new NavTraversalGraph(new NavSpace(baked.Space.Layers, links), baked.Graph.AgentRadius,
+        var graph = new NavTraversalGraph(new NavSpace(baked.Graph.Space.Layers, links), baked.Graph.AgentRadius,
             baked.Graph.AgentHeight, baked.Graph.Layers, links);
         var navigation = new GroundNavigation(graph, terrain.Tuning, baked.Footprint, false, 6, true);
         navigation.AttachTerrain(baked.Terrain!.Evidence, [drop], baked.Terrain.SlopeCos);

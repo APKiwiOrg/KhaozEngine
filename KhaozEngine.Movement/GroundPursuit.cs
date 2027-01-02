@@ -13,7 +13,7 @@ public sealed class GroundPursuit
 {
     private readonly GroundNavigation? _navigation;
     private readonly IRegionPathPlanner _planner;
-    private readonly NavSpace _space;
+    private readonly NavRouteMap _map;
     private readonly Func<Vector3, Vector3, bool> _allowsSegment;
     private readonly PathFollowConfig _follow;
     private readonly PathQueryBudget _budget;
@@ -28,18 +28,24 @@ public sealed class GroundPursuit
     /// and resolved context binding must match the profile. Follower defaults supply query and replan policy.</summary>
     /// <exception cref="ArgumentException"><paramref name="follow"/> enables fixed-quota planning.</exception>
     public GroundPursuit(GroundNavigation navigation, PathFollowConfig? follow = null)
-        : this(new GroundPlanner(navigation ?? throw new ArgumentNullException(nameof(navigation)), straighten: true),
-            navigation.Space, navigation.AllowsSegment, follow)
+        : this(new GroundPlanner(navigation ?? throw new ArgumentNullException(nameof(navigation)), straighten: true, MissingBlocks.Stop),
+            navigation.Map.Routes, navigation.AllowsSegment, follow, navigation)
     {
-        _navigation = navigation;
     }
 
     // Friend tests give their own planner. Hop, Drop and unknown waypoint kinds are still refused.
     internal GroundPursuit(IRegionPathPlanner planner, NavSpace space,
         Func<Vector3, Vector3, bool> allowsSegment, PathFollowConfig? follow = null)
+        : this(planner, new NavSpaceRouteMap(space ?? throw new ArgumentNullException(nameof(space))), allowsSegment, follow)
+    {
+    }
+
+    internal GroundPursuit(IRegionPathPlanner planner, NavRouteMap map,
+        Func<Vector3, Vector3, bool> allowsSegment, PathFollowConfig? follow, GroundNavigation? navigation = null)
     {
         _planner = planner ?? throw new ArgumentNullException(nameof(planner));
-        _space = space ?? throw new ArgumentNullException(nameof(space));
+        _navigation = navigation;
+        _map = map;
         _allowsSegment = allowsSegment ?? throw new ArgumentNullException(nameof(allowsSegment));
         _follow = follow ?? PathFollowConfig.Default;
         if (_follow.Planning is not null)
@@ -95,6 +101,7 @@ public sealed class GroundPursuit
         NavGoalRegion goal = GroundPursuitGoal.Create(tuning, current, _settings.StopDistance);
         Vector3 feet = Feet(body, tuning);
         _cooldown = MathF.Max(0, _cooldown - dt);
+        if (!_route.IsCurrent) return Plan(feet, goal, tuning.CapsuleRadius, GroundPursuitStatus.Travelling);
         bool entryAllowed = _route.Advance(feet, _follow.AcceptRadius, _allowsSegment);
         bool terminal = _route.AtTerminal(feet, _follow.AcceptRadius);
         if (!terminal) _freshTerminal = false;
@@ -104,7 +111,7 @@ public sealed class GroundPursuit
             || GroundPursuitRoute.Distance(goal.Anchor, _plannedAnchor) > _follow.GoalRetargetTolerance
             || Math.Abs((double)goal.Anchor.Y - _plannedAnchor.Y) > _follow.GoalRetargetVerticalTolerance
             || _route.CorridorDistance(feet) > _follow.CorridorTolerance
-            || !_allowsSegment(feet, _route.Active);
+            || _route.RefusesActive(feet, _allowsSegment);
         if (due)
         {
             if (_cooldown > 0 && !(terminal && !_freshTerminal))
@@ -118,6 +125,7 @@ public sealed class GroundPursuit
     /// teleporting or manually cancelling. Tick after reset returns UnsupportedState with NotAdmitted.</summary>
     public void Reset()
     {
+        _route?.LetGo();
         _route = null;
         _settings = default;
         _plannedAnchor = default;
@@ -128,11 +136,10 @@ public sealed class GroundPursuit
 
     private GroundPursuitResult Plan(Vector3 feet, NavGoalRegion goal, float radius, GroundPursuitStatus status)
     {
-        NavPath path = _planner.FindPath(feet, goal, radius, _budget);
-        GroundPursuitDetail detail = GroundPursuitRoute.Validate(path, _space, goal, feet, _allowsSegment, out var route);
-        if (detail != GroundPursuitDetail.None)
-            return Finish(GroundPursuitStatus.NoPath,
-                GroundPursuitAreaDiagnostic.Classify(_navigation, feet, goal, radius, _budget, detail));
+        GroundPursuitDetail detail = TryPlan(feet, goal, radius, out var route);
+        if (detail == GroundPursuitDetail.MapChanged) detail = TryPlan(feet, goal, radius, out route);
+        if (detail != GroundPursuitDetail.None) return Finish(GroundPursuitStatus.NoPath, detail);
+        _route?.LetGo();
         _route = route!;
         _route.Advance(feet, _follow.AcceptRadius, _allowsSegment);
         _plannedAnchor = goal.Anchor;
@@ -141,6 +148,18 @@ public sealed class GroundPursuit
         double length = _route.Remaining(feet);
         if (length > _settings.MaximumPathLength) return Finish(GroundPursuitStatus.TooLong);
         return Steering(feet, status);
+    }
+
+    // A route that is refused lets its blocks go here.
+    private GroundPursuitDetail TryPlan(Vector3 feet, NavGoalRegion goal, float radius, out GroundPursuitRoute? route)
+    {
+        long asked = _map.Revision;
+        NavPath path = _planner.FindPath(feet, goal, radius, _budget);
+        GroundPursuitDetail detail = GroundPursuitRoute.Validate(path, _map, goal, feet, _allowsSegment, out route);
+        if (!path.IsCurrent) detail = GroundPursuitDetail.MapChanged;
+        if (detail == GroundPursuitDetail.None) return detail;
+        path.LetGo();
+        return GroundPursuitAreaDiagnostic.Classify(_navigation, asked, feet, goal, radius, _budget, detail);
     }
 
     private GroundPursuitResult Steering(Vector3 feet, GroundPursuitStatus status)

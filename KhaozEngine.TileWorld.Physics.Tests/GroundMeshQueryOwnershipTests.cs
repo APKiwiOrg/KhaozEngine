@@ -181,7 +181,7 @@ public class GroundMeshQueryOwnershipTests
             foreach (NavWaypoint waypoint in path.Waypoints)
             {
                 Assert.Equal(NavWaypointKind.Walk, waypoint.Kind);
-                NavGrid grid = nav.Space.Layers[waypoint.Layer];
+                NavGrid grid = nav.Graph.Space.Layers[waypoint.Layer];
                 (int x, int z) = grid.CellOf(waypoint.Position.X, waypoint.Position.Y);
                 Vector3 next = new(waypoint.Position.X, grid.SurfaceHeightAt(x, z)!.Value, waypoint.Position.Y);
                 Assert.True(nav.AllowsSegment(previous, next));

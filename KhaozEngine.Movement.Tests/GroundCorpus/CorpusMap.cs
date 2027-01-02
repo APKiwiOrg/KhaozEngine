@@ -26,7 +26,7 @@ internal static class CorpusMap
         WriteColumns(writer, navigation.Footprint.Columns);
         writer.Write(navigation.Graph.Layers.Count);
         for (int i = 0; i < navigation.Graph.Layers.Count; i++)
-            WriteLayer(writer, navigation.Space.Layers[i], navigation.Graph.Layers[i], mathFields);
+            WriteLayer(writer, navigation.Graph.Space.Layers[i], navigation.Graph.Layers[i], mathFields);
 
         // The links are the product's own, so the recorded sets judge what the native map is given.
         var links = GroundNativeMapBuilder.Links(navigation);

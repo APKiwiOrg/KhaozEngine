@@ -11,8 +11,8 @@ class scene_paint_catalog;
 class scene_owner_capture {
   public:
     scene_owner_capture(std::shared_ptr<const map_root> root, std::shared_ptr<const verified_assets> assets,
-                        std::string_view digest, scene_box world, scene_owners& output, scene_scan& scan,
-                        scene_foliage_capture& foliage);
+                        const map_lease& lease, std::string_view digest, scene_box world, scene_owners& output,
+                        scene_scan& scan, scene_foliage_capture& foliage);
     void capture_paint(scene_paint_catalog& paint) noexcept { paint_ = &paint; }
     void add_placement(prefab_placement value, map_tile_coord storage);
     void add_globals(const scene_owners::record_places& records);
@@ -31,10 +31,12 @@ class scene_owner_capture {
     void add_instance(const prefab_instance& instance);
     void capture_rows(std::string_view id, scene_owner& owner);
     void patch_lights();
+    void place_footprints();
     [[nodiscard]] prefab_placement own_placement(prefab_placement value);
 
     std::shared_ptr<const map_root> root_;
     std::shared_ptr<const verified_assets> assets_;
+    const map_lease& lease_;
     std::string_view digest_;
     scene_box world_;
     scene_owners& output_;
@@ -47,6 +49,8 @@ class scene_owner_capture {
     std::map<std::string_view, std::vector<const standalone_transform*>, ordinal_less> poses_by_owner_;
     std::map<std::string_view, std::vector<const prefab_attachment_transfer*>, ordinal_less> attachments_;
     std::vector<external_light> lights_;
+    // Floors of buildings whose cells differ from the usual ones.
+    std::map<std::string_view, ground_frame, ordinal_less> frames_;
     scene_roof_names roof_names_;
     std::set<std::string_view, ordinal_less> placements_;
     std::set<std::int64_t> numeric_;

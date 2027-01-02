@@ -126,8 +126,8 @@ The commitment timeout bounds total pursuit duration.
 Ready always supplies a finite nonzero unit `Direction` and positive finite remaining length for
 `MovementCommitmentRequest.ForGroundTravel`. AlreadyInRange and OutOfRange are separate admission outcomes.
 NoPath, TooLong and UnsupportedState refuse or terminate. `GroundPursuitDetail` distinguishes partial,
-unreachable, excluded-area, non-walk, empty, invalid endpoint, invalid entry and unusable direction routes, plus unsupported
-state and profile diagnostics. Malformed parameters remain BCL exceptions.
+unreachable, excluded-area, non-walk, empty, invalid endpoint, invalid entry and unusable direction routes, a map that is
+not loaded where the route needs it, plus unsupported state and profile diagnostics. Malformed parameters remain BCL exceptions.
 
 Call `Tick(in MoveState, in MoveTuning, ReachTarget? target, float dt, GroundMoveContext)` from the authoritative
 game tick. It checks the current target's exact reach before route following. It replans on target drift, corridor
@@ -500,11 +500,103 @@ waypoints. `MoveToRange` straightens them under `RouteApproachOptions.Straighten
 half extent of zero asks for the levels of that cell alone. The places are feet positions, sorted by row, column and
 height, and a view from `ExcludingAreas` leaves out the ones its areas close. The list is cleared first, and a list
 that is kept allocates nothing once it is large enough. `GroundMapCoverage` says whether the whole map in that
-square is loaded. Every profile answers `Whole` today, and a game treats `Partial` as "ask again later".
+square is loaded. Every profile that a game can make answers `Whole` today, and a game treats `Partial` as "ask again later".
 
 `WholeSpace` is the baked topology for tools and tests. Every profile returns it today. The type allows null for a
 profile that does not hold a whole map, so a game asks `FindStands` instead. `NavWaypoint.Layer` names a level of the
 route's own map. Compare it with other waypoints of that route and do not index `WholeSpace` with it.
+
+#### A profile over loaded blocks
+
+Inside the engine a `GroundNavigation` can also stand on a [path world](../native/README.md#path-worlds), whose blocks
+a loader adds, replaces and removes from its own thread while movers walk. No public type makes one yet, and any profile
+can stand on one. While every block that a mover asks about is loaded, `MoveToRange` and `GroundPursuit` walk as on the
+whole map, bit for bit, with two exceptions. A sliced plan can be
+ready on another call, because its work units differ. And where a deck lies so near above the floor that nothing
+beside the middle of a column tells the level, a mover with `CarryThroughStraightRuns` steps onto each middle, and a
+pursuit lets `AllowsSegment` decide. Under a deck 0.42 m over the floor the walks of a 0.4 m body took at most a tenth
+longer with feet up to 25 mm off the height at rest and half as long again at 50 mm. Its pursuits came one tick later.
+From about half the body's height on nothing may tell the level on a waypoint either, and the mover gives up there as
+described below.
+
+- `Space` and `WholeSpace` are null, and no copy of the map is kept in C#. `NavWaypoint.Layer` counts the changes of
+  level along the route. Callers that already require a whole bake read its graph's space.
+- A mover holds the blocks under its route and asks before each step whether they are still the ones it planned on. If
+  not, it plans again in the same tick, without its cooldown and without counting a stall. A square is one file, so an
+  edit in a square that the route never touches leaves the route alone. The mover keeps its route on arrival. A change
+  that finds too many old blocks held asks every held route whether it is still current, so an idle, arrived or
+  discarded mover holds no change up.
+- An answer about a route only counts on a map that still has the blocks of the route. The path world counts its changes
+  before and after each one, so a mover reads the count around its question. If a change ran or came in between, it asks
+  once more and then takes the answer as unknown: it steers on, keeps its waypoint and decides on the next tick. A body
+  that already stands on that waypoint has no direction until the change ends, and such a tick does not count for a
+  stall. A mover that something else holds counts as always. Nobody waits for the loader. The changes themselves run one
+  after the other.
+- A mover that needs a block which is not loaded waits for it with `WaitingForPath`, which is no stall, and the loader
+  gets a list of the blocks that movers wait for, each once. While it waits it still follows its target and its own
+  body. Changes to a waiting goal can start a new request after the normal replan cooldown. Ground beside a goal is not
+  waited for, only a column whose centre lies in the square of the goal. A mover made to go on without missing blocks
+  takes them for closed ground and walks as far as the loaded map allows.
+- The list can name a block that is loaded. Its file then does not fit that of a loaded neighbour, and the loader has to
+  bring the current file of its square again. A loader that skips loaded blocks lets the body wait for good. An edit in
+  one block can change the files of the squares around it as well, and all of them have to be replaced.
+- A mover that stands before its waypoint for three seconds drops its route and plans once more from where it stands.
+  When it stands for three more seconds at the same place, it latches `Blocked` with the ends that `Stall` has, without
+  any option. Time passes only while the body does not come nearer, from one tick to the next and in the plane. So one
+  that was pushed back loses none on its way, and one that paces back and forth ends later than one that stands. The
+  time starts again when the body is a centimetre nearer than the best distance that counted last, and when it passes a
+  waypoint. A change elsewhere on the map does not do that. A new plan only measures the distance anew. When it begins
+  with another waypoint, as it can each time while the target circles, the time goes on, unless the body is more than
+  three quarters of a cell from where the time began.
+- The second time only ends the walk within three quarters of a cell of the place of the new plan, or where the map said
+  no or unsure to the level at both times. Anywhere else it is a first time again. The first time only counts if the
+  body is still that near to where its time began, give or take its own step, or if the map refused the level. So a walk
+  only ends for a body that stood at one place for six seconds in all, not counting the time in which it came nearer. Time
+  in which something slowly carried it off counts as well, once it is back near that place. A body that is pushed back and
+  forth over more than that distance, or over a waypoint, can go on for ever, at the cost of a new plan now and then.
+- The mover also forgets the first time once it passes a waypoint, or when it comes a centimetre nearer than it ever was
+  to this waypoint three seconds after the new plan. That distance a new plan does not start anew, only another waypoint
+  does. So one that something lets a little farther now and then, always to the same place, ends too. A body that
+  something moved more than three quarters of a cell away from its own step begins anew with everything.
+- This time passes only while the body could move, refused steps included. `Suspended`, `WaitingForPath`, a drop, a zero
+  travel bound, a missing block and a change that keeps back the answer about the level cost none. Neither does a step
+  that the map refuses while it changes, but one that the live ground refuses always does. A stricter `Stall` still ends
+  the walk earlier. On a whole map nothing but `Stall` does.
+- The path world counts the waypoints that movers do not get past, in a shipped build too: where the map did not say yes
+  to the level for 30 ticks without such a gain, and where a mover gave up. A stricter `Stall` that ends the
+  walk on that very tick does not keep it from being counted. Each mover reports a waypoint once, and a later yes takes
+  nothing back. The world keeps the last one with its stand and the last answer.
+- A goal that is a function of the caller is asked again when a block of its square is replaced before the route is
+  found, also when the search has not come there yet. An answer that found no way stays, although a block that was
+  missing in the square came in the meantime, or one under the start was replaced before the search read it. The mover
+  plans again after its cooldown.
+- `GroundPursuit` plans within its call. It ends with `NoPath` and `GroundPursuitDetail.MapNotLoaded` where a block is
+  missing, and with `GroundPursuitDetail.MapChanged` when the map changed around each of its tries. After `MapChanged`
+  a game asks again on the next tick.
+- A waiting request of a planning pool keeps its workspace only while nobody else needs one. Then it gives it up and
+  rejoins at the tail when the world changes. Pool disposal cancels these requests too. Ticking a mover that needs the
+  disposed map fails the same way as a native whole-map query after its map has been released.
+- A question that needs more blocks than its limit ends without a route, and the mover tries again after its cooldown.
+- A body that drops over an edge takes a hold of its own on the blocks of both ends right before its run, in one step
+  with a last look at its route. Until then a change makes the mover plan again or wait with `WaitingForPath`, and one
+  that only stands at the edge holds nothing. From then on the map may change as it likes: the run and the fall go as
+  the preview proved them or are given up, and the held blocks tell the landing. The hold begins with the run and not
+  when the body leaves the ground, because from the first step of the run on no route begins where the body stands, on a
+  whole map either. It ends on the landing, with `Reset`, with another route, with the path world and when the body
+  swims. When the path world ends while the drop decides about a step, the body does not leave the ground, and one in
+  the air falls without steering. On the ground it also ends with every tick that does not go on in the run: the body
+  stalls, jumps or commits to another movement, the water gives no answer, or the tick throws. When that leaves the body
+  as it was, the run takes a new hold and goes on while the route is still current. Otherwise it is given up, and the
+  mover plans from where the body stands, which beside the edge can end in `Unreachable`. The loader waits for what
+  falling bodies hold once their old blocks fill the budget. So a host that stops ticking a mover on its way down calls
+  `Reset` or lets go of the mover.
+- A drop down a slope goes the same way. The [record](../native/README.md#path-world-pieces) of it in the file of its
+  source has the faces under its way. The mover reads it once, when it stands before the drop, in one step with a look
+  at its route, and keeps its own copy until it has landed or plans anew. From then on it compares the live shapes with
+  that copy. When the shapes changed and the map did not hear of it, the mover says `Blocked` with
+  `ContactDropRuntimeRefusal.ShapesChanged`, as on a whole map, even where every column stayed as it was.
+- `AllowsSegment` answers false where a block is missing. `FindStands` lists the places on the loaded blocks and
+  answers `Partial` when the square reaches a missing one, or when the map changed while it read the blocks one by one.
 
 `AllowsSegment` is a pure endpoint and segment guard. It rejects unknown, padded, off-grid and incompatible
 height endpoints, checks every footprint cell and directed crossed edge, and only admits an accepted cross-layer
@@ -994,6 +1086,8 @@ The terrain follower returns a zero-input `Dropping` command for terminal Hold a
 next supplied body authenticates that command. A later Walk cannot replace the Hold before submission.
 A missing retained dependency returns `Blocked` with `RangeSteering.DropRefusal` set to
 `ContactDropRuntimeRefusal.DependencyMissing`, ending that attempt without sharp fallback or a host exception.
+`ContactDropRuntimeRefusal.ShapesChanged` beside `Blocked` means that the live shapes are not the ones that the map was
+baked from. Bake the map again with the engine that runs it.
 
 In format 3, disabled profiles encode those four appended values as 0, 1, 1 and false. Enabled profiles
 retain their actual flight inputs. The 13 added identity bytes per profile change neither the layer layout

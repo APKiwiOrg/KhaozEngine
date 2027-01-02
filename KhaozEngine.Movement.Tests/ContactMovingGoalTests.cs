@@ -46,7 +46,7 @@ public class ContactMovingGoalTests
         GroundNavigation navigation, GroundMoveContext context)
     {
         var recorder = new RecordingPlanner(navigation.Planner);
-        var mover = new MoveToRange(recorder, navigation.Space, navigation.AllowsSegment, null, new()
+        var mover = new MoveToRange(recorder, navigation.Graph.Space, navigation.AllowsSegment, null, new()
         {
             CarryThroughStraightRuns = true,
             StraightenRoutes = true,

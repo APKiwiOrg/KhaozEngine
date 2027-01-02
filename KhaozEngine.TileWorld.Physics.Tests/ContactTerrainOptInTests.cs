@@ -24,7 +24,7 @@ public class ContactTerrainOptInTests
         Assert.DoesNotContain(ordinary.Graph.Links, link => link.Kind == NavLinkKind.Drop);
         var terrain = capture.BuildProfile(ContactTerrainScene.Tuning, default,
             new GroundProfileOptions { MaxDropMetres = 6, AllowTerrainDescents = true });
-        var grid = terrain.Space.Layers[0];
+        var grid = terrain.Graph.Space.Layers[0];
         var (sx, sz) = grid.CellOf(scene.From.X, scene.From.Z);
         var (tx, tz) = grid.CellOf(scene.To.X, scene.To.Z);
         Assert.Contains(terrain.Graph.Links, link => link.Kind == NavLinkKind.Drop && link.FromX == sx &&

@@ -32,7 +32,7 @@ public class ContactTerrainSharpParityTests
             using var binding = fixture.Context.CreateNavigationBakeBinding(ContactDropFixture.Tuning);
             using var proof = new ContactNavigationProof(fixture.Capture, fixture.Context, binding, nav.Footprint, maxDropMetres: 6);
             if (terrain) proof.EnableTerrainDescents(empty, sources);
-            return proof.TryDrop(nav.Space, link);
+            return proof.TryDrop(nav.Graph.Space, link);
         }
     }
 }

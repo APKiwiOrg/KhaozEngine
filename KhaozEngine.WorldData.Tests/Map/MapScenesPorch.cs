@@ -52,6 +52,9 @@ internal static class MapScenesPorch
         return MapScenesWindow.Create(px - half, pz - half, px + half, pz + half);
     }
 
+    /// <summary>A window that the box of no building reaches, so nothing of the tower is read.</summary>
+    internal static MapSceneScope BesideEverything => At(10, 18);
+
     /// <summary>The smallest window that holds a point of the tower and the middle of its floor.</summary>
     internal static MapSceneScope AndTheFloor(float x, float z)
     {

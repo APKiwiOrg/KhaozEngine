@@ -14,7 +14,7 @@ public class ContactTerrainProofBoundaryTests(ContactTerrainPolicyFixture fixtur
     {
         Assert.True(fixture.Prove().Accepted);
         var link = fixture.Link with { ToX = fixture.Link.ToX + 4 };
-        var grid = fixture.Navigation.Space.Layers[link.ToLayer];
+        var grid = fixture.Navigation.Graph.Space.Layers[link.ToLayer];
         Assert.Equal(grid.RestingHeightAt(fixture.Link.ToX, link.ToZ), grid.RestingHeightAt(link.ToX, link.ToZ));
         var refused = fixture.Prove(link: link);
         Assert.False(refused.Accepted);
@@ -24,7 +24,7 @@ public class ContactTerrainProofBoundaryTests(ContactTerrainPolicyFixture fixtur
     [Fact]
     public void AnUnboundRawLayerCannotBorrowTheSameRestingAnchor()
     {
-        var space = fixture.Navigation.Space;
+        var space = fixture.Navigation.Graph.Space;
         // Reuse the captured immutable grid. Only the logical layer address changes, never any anchor float.
         var layers = space.Layers.Append(space.Layers[fixture.Link.ToLayer]).ToArray();
         var addressed = new NavSpace(layers, space.Links);

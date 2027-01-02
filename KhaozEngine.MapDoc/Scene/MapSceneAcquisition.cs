@@ -110,9 +110,10 @@ internal static class MapSceneAcquisition
                 var (box, finds) = windows.Open(window);
                 if (asked) Discover(box, finds);
             }
+            var built = new MapSceneBuiltFootprints(data, preparation);
             bool main = foliageRequest is null || scope.Channels != 0;
             DiscoverGround(scope.Surfaces, main);
-            foreach (var seat in foliageRequest?.Seats ?? []) DiscoverGround(seat);
+            foreach (var seat in foliageRequest?.Seats ?? []) DiscoverSeatWindow(seat, automatic: false);
             while (pending.Count != 0)
             {
                 string id = pending.Dequeue();
@@ -136,6 +137,7 @@ internal static class MapSceneAcquisition
                         Discover(bounds, k => k.Kind == "Patch" && deps.Any(d => d.Id == data.NativePatches[k].Key.SurfaceId));
                     }
                 var enumeration = MapEffectiveResolutionKernel.Enumerate(owner.Input, data.Assets, metadataOnly: true);
+                built.Add(enumeration);
                 foreach (var placed in enumeration.Children.OfType<MapPrefabPlacementChild>().Where(p => p.Value.Y is null))
                 {
                     var pose = enumeration.Transforms["Placement:" + placed.Value.Id];
@@ -152,23 +154,37 @@ internal static class MapSceneAcquisition
             }
             // What stands outside of the world is refused with its name, when the scene is resolved.
             static bool InWorld(double x, double z) => Math.Max(Math.Abs(x), Math.Abs(z)) <= MapResourceTransform.MaxCoordinateMetres;
-            void DiscoverSeat(MapExactPoint point)
+            void DiscoverSeat(MapExactPoint point) =>
+                DiscoverSeatWindow(MapResolverV2.SeatScope(point, scope.Surfaces.Limits), automatic: true);
+            void DiscoverSeatWindow(MapSurfaceScope seat, bool automatic)
             {
-                var seat = MapResolverV2.SeatScope(point, scope.Surfaces.Limits);
                 bool covered = main && windows.InMain(seat);
-                if (covered && windows.MainIncludesPaint) return;
-                preparation.Reserve(128);
-                DiscoverGround(seat, asked: !covered);
+                if (covered && !windows.MainIncludesPaint && seat.Roles.Contains(MapSurfaceRole.PaintOverride))
+                {
+                    preparation.Reserve(128);
+                    windows.OpenForPaint(seat);
+                    return;
+                }
+                if (automatic)
+                {
+                    if (covered) return;
+                    preparation.Reserve(128);
+                }
+                DiscoverGround(seat);
             }
             var selectedFoliage = required.Where(k => k.Kind == "Foliage").ToArray();
             var foliage = AcquireFoliage(data, selectedFoliage, admission, required, present, empty, unavailable, foliageRequest);
             if (unavailable.Count != 0) throw new MapSceneSourceException(MapSceneStatus.Incomplete, "Required foliage density is unavailable.");
+            if (admission.AcquisitionDiagnostics is { } observedAcquisition)
+                observedAcquisition.GroundWindows = windows.Places.Count;
             using var inputDiagnostics = admission.AcquisitionDiagnostics?.Enter(MapAcquisitionStage.NativeInput);
             using var inputPreparation = admission.BeginPreparation();
             admission.ReserveBytes(checked(4096L + 128L * owners.Count + 128L * nativeNeeded.Count));
             var input = Merge(data, owners.Select(id => data.Owners[id]).ToArray());
+            var footprints = built.Placed();
             var (acquiredNative, nativeOwnership, nativeDigests, nativeHeld) = AcquireNativeOwned(data, nativeNeeded, admission, scope.Surfaces.Limits, waterDependencies,
-                windows);
+                windows, data.PosedFloors || footprints.Count != 0 ? new(data, windows, nativeDeclared, footprints) : null);
+            built.Release();
             int acquiredPatchCount = acquiredNative.Patches.Count;
             foreach (var patch in acquiredNative.Patches) input.Surfaces.Patches.Add(patch.Key, patch.Value);
             foreach (var surface in acquiredNative.Refs.Where(s => s.Role == MapSurfaceRole.PaintOverride))
@@ -283,7 +299,7 @@ internal static class MapSceneAcquisition
         => AcquireNativeOwned(data, needed, admission, queries).Surfaces;
     static (MapSurfaceSet Surfaces, MapPreparationReservation Ownership, MapPatchDigests Digests, MapHeldRecords Held) AcquireNativeOwned(MapSceneData data,
         IReadOnlySet<MapPatchKey> needed, MapSceneAdmission admission, MapQueryLimits queries, MapWaterDependencyStore? dependencies = null,
-        MapSceneWindows? windows = null)
+        MapSceneWindows? windows = null, MapSceneSlots? slots = null)
     {
         using var preparation = admission.BeginPreparation();
         dependencies?.BeginNativePass();
@@ -297,6 +313,7 @@ internal static class MapSceneAcquisition
         while (reached is not null)
             if (surfaces.Patches.Values.FirstOrDefault(p => !held.AllOf(p.Key) && reached.Counts(p)) is { } patch) Need(patch.Key);
             else if (reached.NextNear() is { } near) Take(near);
+            else if (slots?.Next(surfaces.Patches.ContainsKey) is { } asked) Take(asked);
             else break;
         var resultOwnership = preparation.Complete(checked(new MapSceneInventory().Surfaces(surfaces) + held.Bytes));
         return (surfaces, resultOwnership, digests, held);
@@ -340,6 +357,7 @@ internal static class MapSceneAcquisition
                 {
                     preparation.Reserve(checked(256L + 8L * (descriptor.IndoorSpan?.DomainTags.Count ?? 0)));
                     surfaces.Refs.Add(MapAcquiredFacts.CopySurface(descriptor));
+                    slots?.Known(descriptor);
                 }
             foreach (var entry in view.Witness.Present)
             {
@@ -351,6 +369,7 @@ internal static class MapSceneAcquisition
                     var patch = view.Patch(entry.Key).Patch!;
                     if (patch.PreparationOwnership is { } ownership) queryPreparation.Export(ownership, preparation);
                     surfaces.Patches.Add(entry.Key, patch);
+                    slots?.Known(patch);
                     // The view verified this digest, and its copy stays in this acquisition's own set.
                     digests.Carry(patch, entry.Value);
                 }

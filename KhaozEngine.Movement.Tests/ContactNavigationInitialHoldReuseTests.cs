@@ -273,7 +273,7 @@ public class ContactNavigationInitialHoldReuseTests(ITestOutputHelper output)
             if (degree > 1)
             {
                 using var scene = new SmallStairScene(water: fixture.Water);
-                int bands = ContactNavigationWorkers.BandCount(degree, scene.Build(null).Space.Links.Count);
+                int bands = ContactNavigationWorkers.BandCount(degree, scene.Build(null).Graph.Space.Links.Count);
                 int completed = 0;
                 SupportQueryDiagnostics.Reset();
                 using var hooks = ContactNavigationBuildHooks.Install(new()
@@ -289,7 +289,7 @@ public class ContactNavigationInitialHoldReuseTests(ITestOutputHelper output)
                 Assert.Equal(0, refused.ExpectedGeneration);
                 Assert.Equal(1, refused.ActualGeneration);
                 Assert.True(SupportQueryDiagnostics.Snapshot().InitialHoldReuseHits > 0);
-                Assert.NotEmpty(scene.Build(new(degree)).Space.Layers);
+                Assert.NotEmpty(scene.Build(new(degree)).Graph.Space.Layers);
                 return;
             }
             fixture.Water.GenerationReads = 0;

@@ -41,6 +41,7 @@ internal sealed class TileWorkloadRows
     /// <summary>The cost of one run on a collected heap.</summary>
     internal static Cost Of<T>(T input, Action<T> run) where T : allows ref struct
     {
+        NativeImports.Link();
         GC.Collect();
         GC.WaitForPendingFinalizers();
         GC.Collect();

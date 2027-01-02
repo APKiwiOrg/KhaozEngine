@@ -103,8 +103,8 @@ public class WaterBoundaryScopeTests
         Assert.Equal(0, dropField.Consulted);
         NavLink link = nav.Graph.Links.First(candidate => candidate.Kind == NavLinkKind.Drop &&
             (!terrain || nav.Terrain!.Route(candidate) == ContactDropRoute.Terrain));
-        Vector3 from = ContactDropProof.Feet(nav.Space.Layers[link.FromLayer], link.FromX, link.FromZ);
-        Vector3 to = ContactDropProof.Feet(nav.Space.Layers[link.ToLayer], link.ToX, link.ToZ);
+        Vector3 from = ContactDropProof.Feet(nav.Graph.Space.Layers[link.FromLayer], link.FromX, link.FromZ);
+        Vector3 to = ContactDropProof.Feet(nav.Graph.Space.Layers[link.ToLayer], link.ToX, link.ToZ);
         if (terrain) nav.PrepareTerrainDescents();
         var body = new MoveState { Position = from + Vector3.UnitY * tuning.CapsuleHalfHeight, Grounded = true, SpeedScale = 1 };
         _ = ContactDropPreview.Prove(nav, new NavDropTraversal(link, from, to), body, tuning, false, 1f / 30,

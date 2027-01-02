@@ -33,6 +33,7 @@ internal sealed class MapAcquisitionDiagnostics(Func<(long Retained, long Worksp
     MapAcquisitionCaller _caller = MapAcquisitionCaller.ProductView;
     internal IReadOnlyDictionary<MapAcquisitionStage, MapAcquisitionStageCounts> Stages => _stages;
     internal IReadOnlyDictionary<MapAcquisitionCaller, MapAcquisitionCallerCounts> Callers => _callers;
+    internal int GroundWindows { get; set; }
     internal long ReservationKeysCopied { get; set; }
     internal long PayloadStampTicks { get; set; }
     internal Action<MapAcquisitionBoundary>? Boundary { get; set; }

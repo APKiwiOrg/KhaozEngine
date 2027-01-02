@@ -58,6 +58,7 @@ class world_columns {
         }
         [[nodiscard]] bool needs_read() const noexcept { return !observed_; }
         void require(int x) noexcept;
+        [[nodiscard]] bool closed() const noexcept;
 
       private:
         void enter(int x) noexcept;
@@ -78,6 +79,11 @@ class world_columns {
     /// The loaded block that holds a column.
     [[nodiscard]] const loaded_block* loaded_at(int x, int z) const noexcept {
         return enter(block_of(x, z)) ? block_ : nullptr;
+    }
+
+    /// The loaded block at a place, without counting it as read. The one that was read last needs no look at the list.
+    [[nodiscard]] const loaded_block* known(block_place place) const noexcept {
+        return block_ && block_->place == place ? block_ : world_->find(place);
     }
 
     /// Whether a block was lacking or one too many, which a search asks after every operation.

@@ -83,7 +83,7 @@ void scene_scan::count_roof_name(std::string_view name) noexcept {
 scene_scan_work scene_scan::work(bool accepted) const noexcept {
     auto result = work_;
     if (!accepted)
-        result.retained_bytes = result.roof_name_bytes = 0;
+        result.retained_bytes = result.roof_name_bytes = result.footprint_bytes = 0;
     return result;
 }
 

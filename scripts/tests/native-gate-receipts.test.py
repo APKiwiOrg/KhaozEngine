@@ -32,6 +32,10 @@ class Receipts(GateCase):
     def test_a_working_run_says_that_it_can_miss_a_test(self):
         self.assertIn("it can miss a test. --final decides", self.first.output)
 
+    def test_a_working_run_lints_with_the_local_header(self):
+        logs = [(self.fixture.root / self.first.steps[name]["log"]).read_text() for name in EVERY_SOURCE]
+        self.assertFalse([log for log in logs if "--without-header" in log])
+
     def test_a_comment_in_a_header_reruns_the_lint_of_its_readers_and_no_test(self):
         self.fixture.append("native/src/render/render.hpp", "// A comment.\n")
         chosen = self.chosen()

@@ -154,6 +154,46 @@ public sealed class MapScenePaintSearchTests
     }
 
     [Fact]
+    public void AContainedPaintSeat_ReusesTheMainGroundReads()
+    {
+        string root = Path.Combine(AppContext.BaseDirectory, "Fixtures", "paint-search");
+        var document = MapDocumentFile.Load(Path.Combine(root, "paint-on-moved-floor.json"));
+        document.NativeAssets.Clear();
+        var assets = MapAssetClosure.Load([], new MapDirectoryAssetSource(root));
+        using var stored = MapDocumentSource.FromDocument(document);
+        var source = Assert.IsType<MapSceneSource>(MapSceneSource.Capture(stored, assets).Source);
+        const float x = 138.375f, z = 10.625f;
+        var limits = new MapQueryLimits(MaxPageReads: 128);
+        var seat = new MapSurfaceScope(WorldFrame.Origin, new(x, z), new(x, z),
+            null, null, Enum.GetValues<MapSurfaceRole>(), null, limits);
+        var main = new MapSceneScope(seat with
+        {
+            LocalMin = new(x - .25f, z - .25f),
+            LocalMax = new(x + .25f, z + .25f),
+            Roles = [MapSurfaceRole.SupportFloor],
+        }, new(x - .25f, -32, z - .25f, x + .25f, 32, z + .25f), MapSceneChannels.Terrain);
+
+        var control = Read([]);
+        var withSeat = Read([seat]);
+        var ground = control.Callers[MapAcquisitionCaller.NativeKey];
+        var groundWithSeat = withSeat.Callers[MapAcquisitionCaller.NativeKey];
+        Assert.True(ground.Scopes > 0);
+        Assert.Equal(ground.Scopes, groundWithSeat.Scopes);
+        Assert.Equal(ground.Keys, groundWithSeat.Keys);
+        Assert.Equal(1, control.GroundWindows);
+        Assert.Equal(control.GroundWindows, withSeat.GroundWindows);
+
+        MapAcquisitionDiagnostics Read(MapSurfaceScope[] seats)
+        {
+            var admission = new MapSceneAdmission(source.Data.Limits);
+            var observed = admission.ObserveAcquisition();
+            var result = MapSceneAcquisition.Run(source, main, admission, new([], new HashSet<MapSceneResourceKey>(), seats));
+            Assert.Equal(MapSceneStatus.CompleteForScope, result.Status);
+            return observed;
+        }
+    }
+
+    [Fact]
     public void AWindowBesidePaintWithoutItsFloor_StaysEmpty()
     {
         var fixture = PrefabFixtures.WithOutsidePaint();

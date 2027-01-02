@@ -324,10 +324,7 @@ scene_paint_input find_scene_paint(const std::shared_ptr<const scene_generation>
             workspace->reserve(256);
         wanted.emplace(key, wanted_patch{painter, target, payload});
     };
-    for (std::size_t index = demand.main_paint ? 0 : 1; index < demand.windows.size(); ++index) {
-        if (std::ranges::binary_search(demand.windows_without_paint, index))
-            continue;
-        const auto& window = demand.windows[index];
+    const auto inspect = [&](const membership_rect& window) {
         const auto search = paint_index_window(window, catalog.turned());
         std::uint64_t visits = 0;
         const auto hits =
@@ -362,7 +359,12 @@ scene_paint_input find_scene_paint(const std::shared_ptr<const scene_generation>
                     want({paint.id, data.key.slot_x, data.key.slot_z}, paint, target->id, patch.geometry);
             }
         }
-    }
+    };
+    for (std::size_t index = demand.main_paint ? 0 : 1; index < demand.windows.size(); ++index)
+        if (!std::ranges::binary_search(demand.windows_without_paint, index))
+            inspect(demand.windows[index]);
+    for (const auto& window : demand.paint_only_windows)
+        inspect(window);
 
     std::set<std::string_view, ordinal_less> described;
     std::unique_ptr<surface_session> reader;
@@ -370,9 +372,9 @@ scene_paint_input find_scene_paint(const std::shared_ptr<const scene_generation>
         admission.before_paint_target(row.target);
         if (described.insert(row.painter.id).second) {
             if (row.painter.native_row)
-                output.descriptors.push_back(row.painter.native_row);
+                output.descriptors.emplace_back(std::in_place_type<const root_surface*>, row.painter.native_row);
             else
-                output.descriptors.emplace_back(describe_generated(row.painter));
+                output.descriptors.emplace_back(std::in_place_type<root_surface>, describe_generated(row.painter));
             if (const auto& p = row.painter.search.pose)
                 output.transforms.push_back(
                     {"Surface", row.painter.id, {p->x, p->y, p->z, p->yaw_radians, p->scale}, {}});

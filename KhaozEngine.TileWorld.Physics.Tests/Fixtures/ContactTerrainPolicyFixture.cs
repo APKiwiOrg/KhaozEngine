@@ -18,8 +18,8 @@ public sealed class ContactTerrainPolicyFixture : IDisposable
     internal GroundNavigation Navigation { get; }
     internal ContactTerrainProfileEvidence Sources { get; }
     internal NavLink Link { get; }
-    internal Vector3 From => ContactDropProof.Feet(Navigation.Space.Layers[Link.FromLayer], Link.FromX, Link.FromZ);
-    internal Vector3 To => ContactDropProof.Feet(Navigation.Space.Layers[Link.ToLayer], Link.ToX, Link.ToZ);
+    internal Vector3 From => ContactDropProof.Feet(Navigation.Graph.Space.Layers[Link.FromLayer], Link.FromX, Link.FromZ);
+    internal Vector3 To => ContactDropProof.Feet(Navigation.Graph.Space.Layers[Link.ToLayer], Link.ToX, Link.ToZ);
     public ContactTerrainPolicyFixture() : this(4) { }
     internal ContactTerrainPolicyFixture(float height, TileWorldDocument? document = null,
         NavAreaClassifier? classify = null, IMovementWaterField? water = null,
@@ -31,16 +31,16 @@ public sealed class ContactTerrainPolicyFixture : IDisposable
         Capture = PhysicsNavBake.CaptureDescent(Scene.Context, options, classify ?? (_ => 0));
         Navigation = Capture.BuildProfile(ContactTerrainScene.Tuning, default);
         Sources = new(Capture.DescentEvidence!, Navigation);
-        var grid = Navigation.Space.Layers[0];
+        var grid = Navigation.Graph.Space.Layers[0];
         var (sx, sz) = grid.CellOf(Scene.From.X, Scene.From.Z);
         var destination = target ?? Scene.To;
         var (tx, tz) = grid.CellOf(destination.X, destination.Z);
-        int from = Enumerable.Range(0, Navigation.Space.Layers.Count).Single(i => Navigation.Graph.Layers[i].IsAccepted(sx, sz));
-        int to = Enumerable.Range(0, Navigation.Space.Layers.Count).Single(i => Navigation.Graph.Layers[i].IsAccepted(tx, tz));
+        int from = Enumerable.Range(0, Navigation.Graph.Space.Layers.Count).Single(i => Navigation.Graph.Layers[i].IsAccepted(sx, sz));
+        int to = Enumerable.Range(0, Navigation.Graph.Space.Layers.Count).Single(i => Navigation.Graph.Layers[i].IsAccepted(tx, tz));
         Link = new(from, sx, sz, to, tx, tz) { Kind = NavLinkKind.Drop };
     }
     internal ContactTerrainDropCertificate Certificate() => ContactTerrainDropCertificate.Create(Capture.DescentEvidence!,
-        Sources, Navigation.Footprint, ContactTerrainScene.Tuning, Navigation.Space, Link, From, To, 6)
+        Sources, Navigation.Footprint, ContactTerrainScene.Tuning, Navigation.Graph.Space, Link, From, To, 6)
         ?? throw new InvalidOperationException("The physical control requires a complete terrain certificate.");
     internal (bool Accepted, ContactTerrainDropRefusal Reason, IReadOnlyList<ContactDropStepObservation> Steps) Prove(
         NavSpace? space = null, NavLink? link = null, MoveTuning? tuning = null, NavAreaFilter? areas = null)
@@ -52,7 +52,7 @@ public sealed class ContactTerrainPolicyFixture : IDisposable
         using var binding = Scene.Context.CreateNavigationBakeBinding(body);
         using var proof = new ContactNavigationProof(Capture, Scene.Context, binding, ground, maxDropMetres: 6);
         proof.EnableTerrainDescents(Capture.DescentEvidence!, Sources);
-        bool accepted = proof.TryDrop(space ?? Navigation.Space, link ?? Link);
+        bool accepted = proof.TryDrop(space ?? Navigation.Graph.Space, link ?? Link);
         return (accepted, proof.TerrainRefusal, steps);
     }
     internal IReadOnlyList<ContactDropStepObservation> ObserveRunUntilRefusal()

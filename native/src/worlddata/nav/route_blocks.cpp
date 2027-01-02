@@ -22,8 +22,21 @@ struct block_axis {
     [[nodiscard]] double edge(int block_index) const noexcept { return origin + block_index * size; }
 };
 
-/// Visits the blocks that a body of the world touches along a line.
-template <class Visit> void for_touched(const path_world& world, uint32_t body, khaoz_nav_segment leg, Visit visit) {
+/// How much larger a block counts, on each side.
+double beyond_edge(const path_world& world, route_reach reach) noexcept {
+    if (reach == route_reach::footprint)
+        return 0.0;
+    const auto& extent = world.extent();
+    const float farthest =
+        std::max({std::abs(extent.min_x), std::abs(extent.min_z), std::abs(extent.max_x), std::abs(extent.max_z)});
+    // The centre of a column and the feet are rounded to a float.
+    return extent.cell_size * 0.5 + farthest * 0x1p-22;
+}
+
+/// Visits the blocks within the reach of a body of the world along a line.
+template <class Visit>
+void for_touched(const path_world& world, uint32_t body, khaoz_nav_segment leg, route_reach reach, Visit visit) {
+    const double beyond = beyond_edge(world, reach);
     const double radius = world.identity().bodies[body].numbers.radius;
     const auto& extent = world.extent();
     const auto first = world.first_column();
@@ -36,10 +49,11 @@ template <class Visit> void for_touched(const path_world& world, uint32_t body, 
     const block_axis z{extent.min_z - first.z * cell, stride, begin.z, end.z};
     if (leg.from.z > leg.to.z)
         std::swap(leg.from, leg.to);
-    const auto first_z = z.index(leg.from.z - radius);
-    const auto last_z = z.index(leg.to.z + radius);
-    const auto first_x = x.index(std::min(leg.from.x, leg.to.x) - radius);
-    const auto last_x = x.index(std::max(leg.from.x, leg.to.x) + radius);
+    const double around = radius + beyond;
+    const auto first_z = z.index(leg.from.z - around);
+    const auto last_z = z.index(leg.to.z + around);
+    const auto first_x = x.index(std::min(leg.from.x, leg.to.x) - around);
+    const auto last_x = x.index(std::max(leg.from.x, leg.to.x) + around);
     if (first_x == last_x && first_z == last_z) {
         visit({first_x, first_z});
         return;
@@ -49,13 +63,13 @@ template <class Visit> void for_touched(const path_world& world, uint32_t body, 
     const double dz = static_cast<double>(leg.to.z) - leg.from.z;
     for (int row = first_z; row <= last_z; ++row) {
         const double bottom = z.edge(row);
-        const double enter = dz == 0.0 ? 0.0 : std::clamp((bottom - radius - leg.from.z) / dz, 0.0, 1.0);
-        const double exit = dz == 0.0 ? 1.0 : std::clamp((bottom + stride + radius - leg.from.z) / dz, 0.0, 1.0);
+        const double enter = dz == 0.0 ? 0.0 : std::clamp((bottom - around - leg.from.z) / dz, 0.0, 1.0);
+        const double exit = dz == 0.0 ? 1.0 : std::clamp((bottom + stride + around - leg.from.z) / dz, 0.0, 1.0);
         const auto [left, right] = std::minmax({enter * dx, exit * dx});
-        const auto low_x = std::max(first_x, x.index(leg.from.x + left - radius));
-        const auto high_x = std::min(last_x, x.index(leg.from.x + right + radius));
+        const auto low_x = std::max(first_x, x.index(leg.from.x + left - around));
+        const auto high_x = std::min(last_x, x.index(leg.from.x + right + around));
         for (int column = low_x; column <= high_x; ++column)
-            if (touches(leg, {x.edge(column), bottom, stride}, radius))
+            if (touches(leg, {x.edge(column) - beyond, bottom - beyond, stride + 2.0 * beyond}, radius))
                 visit({column, row});
     }
 }
@@ -71,24 +85,29 @@ template <class Visit> void for_legs(khaoz_nav_vector start, std::span<const raw
     }
 }
 
-} // namespace
-
-std::optional<block_place> missing_under(const path_world& world, uint32_t body, khaoz_nav_segment line) noexcept {
+std::optional<block_place> missing_within(const path_world& world, uint32_t body, khaoz_nav_segment line,
+                                          route_reach reach) noexcept {
     std::optional<block_place> missing;
-    for_touched(world, body, line, [&](block_place place) {
+    for_touched(world, body, line, reach, [&](block_place place) {
         if (!missing && !world.find(place) && world.exists(place))
             missing = place;
     });
     return missing;
 }
 
+} // namespace
+
+std::optional<block_place> missing_under(const path_world& world, uint32_t body, khaoz_nav_segment line) noexcept {
+    return missing_within(world, body, line, route_reach::footprint);
+}
+
 std::optional<block_place> missing_under(const path_world& world, uint32_t body, khaoz_nav_vector start,
-                                         std::span<const raw_waypoint> route) noexcept {
+                                         std::span<const raw_waypoint> route, route_reach reach) noexcept {
     std::optional<block_place> missing;
     if (world.has_rim())
         for_legs(start, route, [&](khaoz_nav_segment leg) {
             if (!missing)
-                missing = missing_under(world, body, leg);
+                missing = missing_within(world, body, leg, reach);
         });
     return missing;
 }
@@ -98,14 +117,16 @@ std::shared_ptr<world_hold> path_world_store::keep_route(const world_hold& searc
     if (route.empty() || searched.stream_.get() != this || !searched.list_)
         return {};
     const auto& world = *searched.list_;
-    if (!world.column_of(start.x, start.z) || missing_under(world, searched.body_, start, route))
+    if (!world.column_of(start.x, start.z) ||
+        missing_under(world, searched.body_, start, route, route_reach::footprint))
         return {};
     auto held = std::make_shared<world_hold>();
     held->kind_ = hold_kind::route;
+    held->body_ = searched.body_;
     held->stream_ = shared_from_this();
     std::unordered_set<const block*> seen;
     for_legs(start, route, [&](khaoz_nav_segment leg) {
-        for_touched(world, searched.body_, leg, [&](block_place place) {
+        for_touched(world, searched.body_, leg, route_reach::rests, [&](block_place place) {
             if (const auto* found = world.find(place); found && seen.insert(found->facts.get()).second)
                 held->blocks_.push_back(found->facts);
         });

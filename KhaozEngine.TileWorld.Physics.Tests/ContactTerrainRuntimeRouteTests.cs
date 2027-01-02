@@ -32,7 +32,7 @@ public class ContactTerrainRuntimeRouteTests
             bool atLanding = false;
             if (landing is { Kind: KhaozEngine.Navigation.NavWaypointKind.Drop } marker)
             {
-                var grid = nav.Space.Layers[marker.Layer];
+                var grid = nav.Graph.Space.Layers[marker.Layer];
                 var cell = grid.CellOf(marker.Position.X, marker.Position.Y);
                 atLanding = body.Grounded && GroundTraversalProbe.Near(body.Position - Vector3.UnitY * tuning.CapsuleHalfHeight,
                     new(marker.Position.X, grid.RestingHeightAt(cell.X, cell.Z)!.Value, marker.Position.Y));

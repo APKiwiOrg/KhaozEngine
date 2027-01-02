@@ -73,6 +73,9 @@ struct scene_demand_result {
     std::vector<membership_rect> windows;
     bool main_paint = false;
     std::vector<std::size_t> windows_without_paint;
+    std::vector<membership_rect> paint_only_windows;
+    /// The footprints of the chosen buildings that end at ground of the map.
+    std::vector<const scene_built_footprint*> footprints;
     std::optional<scene_merge_result> merged;
     std::shared_ptr<const scene_generation> backing;
     std::shared_ptr<const std::set<std::string, ordinal_less>> retained_names;

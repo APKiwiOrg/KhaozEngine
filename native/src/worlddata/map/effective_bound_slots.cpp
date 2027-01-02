@@ -11,20 +11,38 @@
 
 #include <algorithm>
 #include <limits>
+#include <utility>
 
 namespace khaoz::worlddata::map {
-namespace {
 
-membership_rect box_of(const cell_polygon& points) noexcept {
-    membership_rect bounds{points.front(), points.front()};
-    for (const auto point : points) {
-        bounds.minimum.x = std::min(bounds.minimum.x, point.x);
-        bounds.minimum.z = std::min(bounds.minimum.z, point.z);
-        bounds.maximum.x = std::max(bounds.maximum.x, point.x);
-        bounds.maximum.z = std::max(bounds.maximum.z, point.z);
-    }
+membership_rect effective_cells_extent(const fp::FpScope& scope, const ground_frame& frame, const resource_pose* pose,
+                                       patch_key_view lattice, std::span<const std::int32_t> cells) {
+    membership_rect bounds{};
+    bool first = true;
+    for (const auto cell : cells)
+        for (const auto point : lattice_value(surface_cell_polygon(scope, frame, pose, lattice, cell))) {
+            if (std::exchange(first, false))
+                bounds = {point, point};
+            bounds.minimum.x = std::min(bounds.minimum.x, point.x);
+            bounds.minimum.z = std::min(bounds.minimum.z, point.z);
+            bounds.maximum.x = std::max(bounds.maximum.x, point.x);
+            bounds.maximum.z = std::max(bounds.maximum.z, point.z);
+        }
     return bounds;
 }
+
+surface_slot_rect effective_slots_around(const fp::FpScope& scope, const effective_surface& surface,
+                                         const membership_rect& rectangle) {
+    const auto pose = surface.pose ? std::optional(pose_of(*surface.pose)) : std::nullopt;
+    const auto cells = lattice_value(
+        surface_cell_range(scope, surface.ground.frame, pose ? &*pose : nullptr, rectangle.minimum, rectangle.maximum));
+    constexpr auto low = std::numeric_limits<std::int64_t>::min();
+    if (cells.max_x == low || cells.max_z == low)
+        require(exact_status::overflow);
+    return slots_of({cells.min_x, cells.min_z, cells.max_x, cells.max_z});
+}
+
+namespace {
 
 class effective_slots {
   public:
@@ -39,13 +57,12 @@ class effective_slots {
         const auto& surface = source_(row.lattice.surface_id);
         const auto pose = surface.pose ? std::optional(pose_of(*surface.pose)) : std::nullopt;
         const auto near = !pose ? near_footprint_cells(surface.ground.frame, row.lattice, window_) : std::nullopt;
-        for (const auto cell : row.slot_cells) {
+        for (const auto& cell : row.slot_cells) {
             if (near && !footprint_range_contains(*near, cell))
                 continue;
             require(metadata_.before_metadata());
-            const auto polygon = lattice_value(
-                surface_cell_polygon(fp_, surface.ground.frame, pose ? &*pose : nullptr, row.lattice, cell));
-            const auto rectangle = box_of(polygon);
+            const auto rectangle =
+                effective_cells_extent(fp_, surface.ground.frame, pose ? &*pose : nullptr, row.lattice, {&cell, 1});
             if (!window_.touches(rectangle))
                 continue;
             if (row.lower.surface_id)
@@ -73,13 +90,7 @@ class effective_slots {
 
   private:
     void collect(const effective_surface& surface, const membership_rect& rectangle, bool known_coverage) {
-        const auto pose = surface.pose ? std::optional(pose_of(*surface.pose)) : std::nullopt;
-        const auto cells = lattice_value(surface_cell_range(fp_, surface.ground.frame, pose ? &*pose : nullptr,
-                                                            rectangle.minimum, rectangle.maximum));
-        constexpr auto low = std::numeric_limits<std::int64_t>::min();
-        if (cells.max_x == low || cells.max_z == low)
-            require(exact_status::overflow);
-        const auto slots = slots_of({cells.min_x, cells.min_z, cells.max_x, cells.max_z});
+        const auto slots = effective_slots_around(fp_, surface, rectangle);
         const auto gross = bound_slot_area(slots);
         if (gross > static_cast<std::uint64_t>(limit_))
             reject(refusal(refusal_reason::work_capacity_exceeded)

@@ -50,7 +50,7 @@ public class ContactTerrainBandGapTests
                 accepted[zCell * e.Width + endpoint] = layer.IsAccepted(endpoint, zCell);
             return new NavTraversalLayer(e.Width, e.Height, accepted, new byte[accepted.Length]);
         }).ToArray();
-        var isolated = new GroundNavigation(new NavTraversalGraph(ordinary.Space, ordinary.AgentRadius,
+        var isolated = new GroundNavigation(new NavTraversalGraph(ordinary.Graph.Space, ordinary.AgentRadius,
             ordinary.AgentHeight, layers, []), ContactTerrainScene.Tuning, ordinary.Footprint);
         Assert.Contains(layers, layer => layer.IsAccepted(sourceX, zCell));
         Assert.Contains(layers, layer => layer.IsAccepted(targetX, zCell));

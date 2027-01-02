@@ -126,9 +126,10 @@ std::shared_ptr<const scene_generation> capture(std::span<const std::string_view
         REQUIRE(denied != nullptr);
         REQUIRE(denied->status == scene_status::capacity_exceeded);
         REQUIRE(denied->detail.has_value());
-        CHECK(denied->detail->budget().view() == "MaxMetadataBytes");
-        CHECK(denied->detail->actual_count() == limits.metadata_bytes);
-        CHECK(denied->detail->limit() == tight_limits.metadata_bytes);
+        const auto& detail = filled(denied->detail);
+        CHECK(detail.budget().view() == "MaxMetadataBytes");
+        CHECK(detail.actual_count() == limits.metadata_bytes);
+        CHECK(detail.limit() == tight_limits.metadata_bytes);
         CHECK(denied->work.retained_bytes == 0);
     }
     return generation;

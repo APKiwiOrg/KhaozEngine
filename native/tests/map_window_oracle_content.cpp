@@ -4,6 +4,7 @@
 #include "map_window_oracle_unread_wall.hpp"
 
 #include "worlddata/map/paint_clip.hpp"
+#include "worlddata/map/scoped_scene.hpp"
 #include "worlddata/map/space_geometry.hpp"
 #include "worlddata/map/surface_scope.hpp"
 #include "worlddata/map/water_polygon.hpp"

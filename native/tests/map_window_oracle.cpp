@@ -12,6 +12,7 @@
 #include "map_window_oracle_water.hpp"
 
 #include "worlddata/map/refusal_error.hpp"
+#include "worlddata/map/scene_acquisition.hpp"
 #include "worlddata/map/terrain_boundary.hpp"
 #include "worlddata/map/terrain_canonical.hpp"
 

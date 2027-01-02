@@ -5,6 +5,7 @@
 #include "map_window_oracle_content.hpp"
 
 #include "worlddata/map/plant_raster.hpp"
+#include "worlddata/map/scene_acquisition.hpp"
 #include "worlddata/map/scene_foliage_kernel.hpp"
 #include "worlddata/map/scene_plant_chunk.hpp"
 

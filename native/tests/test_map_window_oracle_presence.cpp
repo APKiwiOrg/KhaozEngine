@@ -2,7 +2,7 @@
 #include "map_window_oracle_fixture.hpp"
 #include "map_window_oracle_windows.hpp"
 
-#include "map_open_folder.hpp"
+#include "worlddata/map/scene_acquisition.hpp"
 #include "worlddata/map/space_geometry.hpp"
 
 #include "common/fp_scope.hpp"
@@ -17,7 +17,7 @@ comparison compare_presence(std::string_view document, const window_case& window
     save_sample("seed-" + std::string(window.map) + ".json", document);
     if (export_only())
         return {outcome::equal, {}};
-    const auto map = map_trace::opened(open_map::from_memory(document));
+    const auto map = open_document(document);
     return compare_window(*map, capture_fixture(*map, assets), window, {.narrow = narrow_scene, .whole = whole_scene});
 }
 
@@ -114,7 +114,7 @@ TEST_CASE("saved model and building geometry stays at its authored world positio
                                 placed_vertex{"prefab/a/Surface/deck%2Fdeck-support%2Ffloor", 2836958, -4362716},
                                 placed_vertex{"b/ceiling", 13561549, -4905674}};
     constexpr std::int64_t coordinate_grid = 1'048'576;
-    const auto map = map_trace::opened(open_map::from_file("fixtures/map/maps/yard/whole.json"));
+    const auto map = open_file("fixtures/map/maps/yard/whole.json");
     const auto generation = capture_fixture(*map, "yard");
     const khaoz::fp::FpScope fp;
     for (const auto& point : points) {

@@ -1,7 +1,7 @@
-#include "map_open_folder.hpp"
 #include "map_window_oracle.hpp"
 #include "map_window_oracle_fixture.hpp"
 #include "map_window_oracle_windows.hpp"
+#include "worlddata/map/scene_acquisition.hpp"
 
 #include <doctest/doctest.h>
 
@@ -17,8 +17,7 @@ using namespace map_window_oracle;
 
 /// Two halls and their roof, each in a window of its own.
 struct roof_map {
-    explicit roof_map(const char* file)
-        : map(map_trace::opened(open_map::from_file(file))), source(capture_fixture(*map, "placement-union")) {}
+    explicit roof_map(const char* file) : map(open_file(file)), source(capture_fixture(*map, "placement-union")) {}
 
     comparison compare(const scene_scope& scope) const {
         return compare_window(*map, source, {"hidden-roof", 0, scope}, {.narrow = narrow_scene, .whole = whole_scene});

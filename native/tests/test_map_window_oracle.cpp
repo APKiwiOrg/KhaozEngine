@@ -10,8 +10,8 @@
 #include "map_window_oracle_unread_wall.hpp"
 #include "map_window_oracle_windows.hpp"
 #include "worlddata/map/root_surfaces.hpp"
+#include "worlddata/map/scene_acquisition.hpp"
 
-#include "map_open_folder.hpp"
 #include "map_prefab_inventory_trace.hpp"
 #include "map_trace_environment.hpp"
 
@@ -61,7 +61,7 @@ void check_map(const open_map& map, std::string_view assets, const window_case& 
 }
 
 void compare_map(const std::filesystem::path& file, std::string_view assets, const window_case& window) {
-    const auto map = map_trace::opened(open_map::from_file(file.string()));
+    const auto map = open_file(file.string());
     check_map(*map, assets, window);
 }
 
@@ -77,7 +77,7 @@ void compare_trace_map(std::string_view scene, std::string_view name, const scen
         } else if (line.starts_with("W\t")) {
             const auto row = map_prefab_inventory_trace::columns<4>(line, '\t');
             if (row[1] == scene && row[2] == name) {
-                const auto map = map_trace::opened(open_map::from_memory(document));
+                const auto map = open_document(document);
                 check_map(*map, scene, {name, 0, scope});
                 return;
             }
@@ -132,7 +132,7 @@ void check_seed(std::uint32_t seed, const generated_map& generated, sweep_counts
     save_sample("seed-" + std::to_string(seed) + ".json", generated.document);
     if (export_only())
         return;
-    const auto map = map_trace::opened(open_map::from_memory(generated.document));
+    const auto map = open_document(generated.document);
     const auto generation = capture_fixture(*map, generated.assets);
     const auto check = [&](const scene_scope& scope) {
         window_case window{kind_name(generated.kind), seed, scope};
@@ -159,7 +159,7 @@ void compare_solid_cases(std::string_view group) {
         const auto coordinates = [&](std::size_t column) { return std::stof(std::string(fields[column])); };
         const auto scope = scope_for(coordinates(3), coordinates(4), coordinates(5), coordinates(6));
         const auto path = cases / fields[1];
-        const auto map = map_trace::opened(open_map::from_file(path.string()));
+        const auto map = open_file(path.string());
         std::vector<std::string_view> expected;
         for (const auto part : std::views::split(fields[9], ','))
             expected.emplace_back(part.begin(), part.end());
@@ -190,7 +190,7 @@ TEST_CASE("a slanted soft outline agrees across patch joins" * doctest::test_sui
         save_sample(name, document);
         if (export_only())
             continue;
-        const auto map = map_trace::opened(open_map::from_memory(document));
+        const auto map = open_document(document);
         const auto generation = capture_fixture(*map, "");
         constexpr std::array windows{std::array{7.5F, 24.5F}, std::array{7.75F, 8.25F}, std::array{15.75F, 16.25F},
                                      std::array{23.75F, 24.25F}};
@@ -235,8 +235,7 @@ TEST_CASE("a window may lack only what has no ground of the floor of its lines" 
                               std::tuple{"stairs-over-other-floor.json", "stair-2-0", wall_ground::other_floor}};
     for (const auto& [file, id, expected] : maps) {
         CAPTURE(file);
-        const auto map = map_trace::opened(
-            open_map::from_file((std::filesystem::path("fixtures/map/window-oracle/solid") / file).string()));
+        const auto map = open_file((std::filesystem::path("fixtures/map/window-oracle/solid") / file).string());
         const auto product = whole_product(capture_fixture(*map, "mixed"), whole_query(), false);
         const authored_topology raw(product->context().source(), {});
         CHECK(ground_at_record(raw.view(), id) == expected);
@@ -274,7 +273,7 @@ TEST_CASE("a window over only the porch holds the porch records" * doctest::test
 
 TEST_CASE("the far storage patch supplies a room ring at its own location" * doctest::test_suite("map_window_oracle")) {
     constexpr std::array<std::string_view, 2> ring{"distant-ring", "distant-ring-domain"};
-    const auto map = map_trace::opened(open_map::from_file("fixtures/map/window-oracle/fine-ring.json"));
+    const auto map = open_file("fixtures/map/window-oracle/fine-ring.json");
     const auto answer = compare_window(*map, capture_fixture(*map, "shore"),
                                        {.map = "fine-ring",
                                         .seed = 0,
@@ -290,7 +289,7 @@ TEST_CASE("ground with cells of five nanometres is drawn whole" * doctest::test_
     constexpr float place = 600;
     const auto sample = make_long_fraction_map(row).map;
     save_sample("seed-fine-ground.json", sample.document);
-    const auto map = map_trace::opened(open_map::from_memory(sample.document));
+    const auto map = open_document(sample.document);
     check_map(*map, sample.assets,
               {"fine-ground", row, scope_for(place - 1, -1, place + 1, 1, scene_channels::terrain)});
 }
@@ -308,7 +307,7 @@ TEST_CASE("a limit that only the window meets is a fault up to 200 m in both dir
 
 TEST_CASE("a window reports its own page limit" * doctest::test_suite("map_window_oracle")) {
     const auto sample = make_map(0);
-    const auto map = map_trace::opened(open_map::from_memory(sample.document));
+    const auto map = open_document(sample.document);
     auto scope = scope_for(-.25F, -.25F, 1.25F, 1.25F, scene_channels::terrain);
     constexpr std::int32_t page_limit = 1;
     scope.surfaces.limits.page_reads = page_limit;
@@ -394,7 +393,7 @@ TEST_CASE("paint inside the window participates in the comparison" *
 
 TEST_CASE("a difference outside requires a proof that only external building paint was omitted" *
           doctest::test_suite("map_window_oracle_paint_outside")) {
-    const auto map = map_trace::opened(open_map::from_file("fixtures/map/window-oracle/paint-rounded-cut.json"));
+    const auto map = open_file("fixtures/map/window-oracle/paint-rounded-cut.json");
     const auto generation = capture_fixture(*map, "mixed");
     for (const float edge : {.5F, 1.5F}) {
         const auto answer = compare_window(*map, generation,
@@ -571,7 +570,7 @@ TEST_CASE("a turned building paint and plants agree two kilometres from the orig
         return;
     if (map_trace::environment("KE_MAP_WINDOW_ORACLE_REQUIRE_PAIR_COVERAGE") == "1")
         REQUIRE(accepted_documents().contains(document_digest(document)));
-    const auto map = map_trace::opened(open_map::from_memory(document));
+    const auto map = open_document(document);
     const window_case window{sample, 0, scope_for(2046, -7, 2054, 3)};
     const auto answer = compare_window(*map, capture_fixture(*map, "paint-gap"), window,
                                        {.narrow = narrow_scene, .whole = whole_scene});
@@ -631,7 +630,7 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
             MESSAGE("map seed-mix-" << seed << " has no C# acceptance");
             continue;
         }
-        const auto map = map_trace::opened(open_map::from_memory(generated.document));
+        const auto map = open_document(generated.document);
         const auto generation = capture_fixture(*map, "mixed");
         const auto holds = [&](map_kind kind) {
             return std::ranges::find(generated.ingredients, kind, &ingredient_borders::kind) !=

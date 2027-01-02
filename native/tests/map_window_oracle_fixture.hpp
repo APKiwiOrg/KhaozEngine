@@ -5,6 +5,8 @@
 namespace map_window_oracle {
 
 [[nodiscard]] std::string document_digest(std::string_view bytes);
+[[nodiscard]] std::shared_ptr<const open_map> open_file(std::string_view path);
+[[nodiscard]] std::shared_ptr<const open_map> open_document(std::string_view document);
 [[nodiscard]] std::shared_ptr<const scene_generation> capture_fixture(const open_map& map, std::string_view assets);
 
 void save_sample(std::string_view name, std::string_view document);

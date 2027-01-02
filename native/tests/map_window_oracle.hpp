@@ -1,6 +1,6 @@
 #pragma once
 
-#include "worlddata/map/scene_acquisition.hpp"
+#include "worlddata/map/scene_demand.hpp"
 
 #include <array>
 #include <cstddef>
@@ -10,6 +10,16 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+namespace khaoz::worlddata::map {
+class effective_product;
+struct effective_enumeration;
+class open_map;
+struct scene_acquisition_limits;
+struct scene_acquisition_result;
+class scene_generation;
+class scoped_scene;
+} // namespace khaoz::worlddata::map
 
 namespace map_window_oracle {
 

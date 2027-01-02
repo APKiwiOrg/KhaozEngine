@@ -2,6 +2,7 @@
 
 #include "worlddata/map/effective_acquire.hpp"
 #include "worlddata/map/generation_files.hpp"
+#include "worlddata/map/scene_acquisition.hpp"
 #include "worlddata/map/scene_effective_input.hpp"
 
 #include <doctest/doctest.h>

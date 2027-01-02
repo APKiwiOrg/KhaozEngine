@@ -5,6 +5,7 @@
 #include "map_window_oracle_paint_cut.hpp"
 #include "map_window_oracle_refusals.hpp"
 
+#include "worlddata/map/scoped_scene.hpp"
 #include "worlddata/map/terrain_window.hpp"
 
 #include "common/fp_scope.hpp"

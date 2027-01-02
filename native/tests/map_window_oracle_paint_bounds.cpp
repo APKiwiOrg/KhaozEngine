@@ -2,6 +2,7 @@
 
 #include "worlddata/map/prefab_set.hpp"
 #include "worlddata/map/resource_pose.hpp"
+#include "worlddata/map/scoped_scene.hpp"
 
 #include "common/fp_scope.hpp"
 

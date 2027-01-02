@@ -5,6 +5,7 @@ using System.Numerics;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Identity;
 using KhaozEngine.MapDoc.Prefabs;
+using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Surfaces;
 
@@ -50,8 +51,10 @@ internal static partial class PrefabFixtures
         {
             changed = false;
             foreach (MapPrefabChild child in asset.Children.Where(c => !removed.Contains(c.Key)))
-                if (LocalTargets(child).Any(removed.Contains)) changed |= removed.Add(child.Key);
+                if (LocalTargets(child).Any(removed.Contains) || LosesItsRing(child)) changed |= removed.Add(child.Key);
         }
+        bool LosesItsRing(MapPrefabChild child) => child is MapPrefabRecordChild { Value: MapSpaceDoc { Kind: MapSpaceKind.Room } room } &&
+            asset.Children.OfType<MapPrefabRecordChild>().Any(c => c.Value is MapPrismDomain ring && ring.Space.Id == room.Id && removed.Contains(c.Key));
         return asset with
         {
             Children = asset.Children.Where(c => !removed.Contains(c.Key)).ToArray(),

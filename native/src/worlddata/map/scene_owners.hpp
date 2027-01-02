@@ -1,11 +1,13 @@
 #pragma once
 
 #include "effective_authored.hpp"
+#include "ground_lattice.hpp"
 #include "map_tile_content.hpp"
 #include "scene_bounds.hpp"
 #include "scene_dependencies.hpp"
 #include "scene_roofs.hpp"
 
+#include <array>
 #include <map>
 #include <optional>
 #include <set>
@@ -22,7 +24,8 @@ struct scene_key_less {
 struct scene_resource {
     scene_dependency_key key;
     map_tile_coord storage;
-    scene_box bounds;
+    /// Empty for a group that a window finds only through its links and rooms.
+    std::optional<scene_box> bounds;
     std::string digest;
     std::vector<scene_dependency_key> dependencies;
     std::optional<std::string_view> owner;
@@ -32,6 +35,18 @@ struct scene_marker_seat {
     std::string_view id;
     prefab_vector position;
     std::optional<effective_transform> pose;
+};
+
+/// A footprint of a placed building whose floor or ceiling is ground of the map.
+struct scene_built_footprint {
+    std::string_view id;
+    patch_key_view lattice;
+    std::vector<std::int32_t> cells;
+    /// The floor and the ceiling. One that is no ground of the map is empty.
+    std::array<std::string_view, 2> bounds{};
+    /// The place of a lattice that the map does not have.
+    ground_frame frame = imported_metre_centimetre;
+    std::optional<effective_transform> pose{};
 };
 
 struct scene_owner {
@@ -50,6 +65,7 @@ struct scene_owner {
     std::vector<std::string_view> owner_edges;
     std::vector<std::pair<double, double>> placement_seats;
     std::vector<scene_marker_seat> marker_seats;
+    std::vector<scene_built_footprint> footprints;
 
     [[nodiscard]] effective_authored_rows input() const noexcept;
 };
@@ -61,14 +77,16 @@ class scene_owners {
     using owner_map = std::map<std::string, scene_owner, ordinal_less>;
     using row_map = std::map<scene_dependency_key, scene_resource, scene_key_less>;
     using pose_map = std::map<scene_dependency_key, effective_transform, scene_key_less>;
+    /// The patch of each record on the map's own surfaces.
+    using record_places = std::map<std::string_view, patch_key_view, ordinal_less>;
 
     [[nodiscard]] std::string_view text(std::string_view value);
     [[nodiscard]] scene_dependency_key key(scene_dependency_key value);
     [[nodiscard]] std::pair<std::string_view, scene_owner&> start(scene_dependency_key name, map_tile_coord storage);
     void add_native(scene_dependency_key key, map_tile_coord storage, scene_box bounds, std::string_view digest);
-    void add_owned(scene_owner& owner, std::string_view id, scene_dependency_key key, scene_box bounds,
+    void add_owned(scene_owner& owner, std::string_view id, scene_dependency_key key, std::optional<scene_box> bounds,
                    std::span<const scene_dependency_key> dependencies, std::string digest);
-    void complete_edges();
+    void complete_edges(const record_places& records);
 
     owner_map owners;
     row_map rows;

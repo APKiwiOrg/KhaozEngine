@@ -234,7 +234,11 @@ internal static partial class PrefabFixtures
             MapPrefabRecordChild { Value: MapSpaceDoc { Id: "room" } } room => room with
             { Anchor = anchor, References = room.References.Select(r => r.Path == "/anchor/surfaceId" ? r with { Target = r.Target with { Id = "remote-anchor" } } : r).ToArray() },
             MapPrefabRecordChild { Value: MapPrismDomain domain } record when domain.Space.Id == "room" => record with
-            { Value = domain with { Space = new("room", anchor) }, References = record.References.Select(r => r.Path == "/value/space/anchor/surfaceId" ? r with { Target = r.Target with { Id = "remote-anchor" } } : r).ToArray() },
+            {
+                Anchor = anchor,
+                Value = domain with { Space = new("room", anchor) },
+                References = record.References.Select(r => r.Path is "/anchor/surfaceId" or "/value/space/anchor/surfaceId" ? r with { Target = r.Target with { Id = "remote-anchor" } } : r).ToArray(),
+            },
             MapPrefabRecordChild { Value: MapCavePortal portal } record when portal.FromSpace.Id == "room" => record with
             { Value = portal with { FromSpace = new("room", anchor) }, References = record.References.Select(r => r.Path == "/value/fromSpace/anchor/surfaceId" ? r with { Target = r.Target with { Id = "remote-anchor" } } : r).ToArray() },
             _ => child,
@@ -259,11 +263,6 @@ internal static partial class PrefabFixtures
         {
             if (fault == "parent-floor" && read.Key.SurfaceId == "exterior" || fault == "remote-anchor" && read.Key.SurfaceId == "a/remote-anchor")
                 return read with { Status = MapPatchStatus.Unloaded, Patch = null, SemanticSha256 = null };
-            if (fault is "room-domain" or "prism" && read.Patch is { } original && original.Records.Any(r => r.Id == "a/room-domain"))
-            {
-                var patch = original.Clone(); patch.Records.RemoveAll(r => r.Id == "a/room-domain");
-                return read with { Patch = patch, SemanticSha256 = MapSurfaceSemantics.PatchDigest(patch) };
-            }
             return read;
         }
         public MapPatchRead ReadPatch(MapPatchKey key) => Fault(source.ReadPatch(key));
@@ -343,7 +342,6 @@ internal static partial class PrefabFixtures
         { "manifest" => manifest, "deck-support" => support, _ => original.Read(reference) };
     }
     internal static MapScopedSurfaces AcquireAll(MapEffectiveResources resources) => resources.Acquire(Scope(resources));
-    internal static IReadOnlyList<string> UnavailableIds(MapScopedSurfaces view) => view.Witness.Unavailable.Select(u => u.What == "a/room-domain" ? "room-domain" :
-        u.Key.SurfaceId == "exterior" ? "parent-floor" : u.Key.SurfaceId == "a/remote-anchor" ? "remote-anchor" : u.What).Distinct().ToArray();
+    internal static IReadOnlyList<string> UnavailableIds(MapScopedSurfaces view) => view.Witness.Unavailable.Select(u => u.Key.SurfaceId == "exterior" ? "parent-floor" : u.Key.SurfaceId == "a/remote-anchor" ? "remote-anchor" : u.What).Distinct().ToArray();
     internal static bool UnrelatedFactsRemainReadable(MapScopedSurfaces view) => view.Witness.Present.Any(p => view.Patch(p.Key).Patch is not null);
 }

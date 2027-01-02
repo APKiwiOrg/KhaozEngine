@@ -73,6 +73,19 @@ internal static partial class PrefabFixtures
         }
     }
 
+    /// <summary>Two patches of ground that meet at x = 0. A building paints 2 by 2 cells from <paramref name="x"/> on.</summary>
+    internal static PrefabFixture PaintBesideABorder(float x, float yaw)
+    {
+        var f = Create("uneven-painted");
+        var west = f.Document.Surfaces.Patches[new("ground", 0, 0)].Clone();
+        west.Key = new("ground", -1, 0);
+        west.CellMinX = 64 - west.Width;
+        for (int i = 0; i < west.Heights.Length; i++) west.Heights[i] -= 25 * west.Width;
+        f.Document.Surfaces.Patches.Add(west.Key, west);
+        f.Document.Prefabs = new(1, 1, [f.Document.Prefabs!.Instances.Single() with { Transform = new(new(x, 9, -2), yaw, 1) }], []);
+        return f;
+    }
+
     static bool TryPaintVariant(string variant, out PrefabFixture? fixture)
     {
         fixture = null;

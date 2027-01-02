@@ -42,14 +42,17 @@ public sealed class MapWaterOccupiedRefusalTests
     [Fact]
     public void UnrepresentableAcquisition_RetainsItsStatusAndAcceptsOrdinaryUnits()
     {
-        var doc = AcquisitionBoundFixtures.AdversarialUnits();
-        var view = ScopeFixtures.Acquire(MapDocumentSurfaceSource.Capture(doc), AcquisitionBoundFixtures.AdversarialScope);
+        var view = ScopeFixtures.Acquire(AcquisitionBoundFixtures.PastExactValues(), AcquisitionBoundFixtures.MicroScope);
         Assert.Equal(MapAcquireStatus.NotRepresentable, view.Status);
         var min = new MapExactXz(new(0, 1), new(0, 1));
         var max = new MapExactXz(new(1, 1), new(1, 1));
         var error = Assert.Throws<MapDocumentException>(() => MapWaterOccupiedPieces.Of(view, min, max, new(), new(new())));
         Assert.Equal(MapDocumentRefusal.GeometryNotRepresentable, error.Reason);
         Assert.Equal(MapAcquireStatus.NotRepresentable, error.AcquireStatus);
-        Assert.Empty(MapWaterOccupiedPieces.Of(MapScopedSurfaces.CompleteView(doc.Surfaces), min, max, new(), new(new())));
+        Assert.NotEmpty(MapWaterOccupiedPieces.Of(MapScopedSurfaces.CompleteView(AcquisitionBoundFixtures.AcquiredBounds().Surfaces), min, max, new(), new(new())));
+        // The room lies beside this water. The cells under it count all the same.
+        var tooMany = Assert.Throws<MapWaterCapacityException>(() =>
+            MapWaterOccupiedPieces.Of(MapScopedSurfaces.CompleteView(AcquisitionBoundFixtures.AdversarialUnits().Surfaces), min, max, new(), new(new())));
+        Assert.Equal(nameof(MapWaterCompileLimits.MaxBoundCells), tooMany.Finding.Budget);
     }
 }

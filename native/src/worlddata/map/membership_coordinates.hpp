@@ -12,6 +12,7 @@ struct membership_rect {
     exact_xz maximum;
 
     [[nodiscard]] bool contains(exact_xz point) const noexcept;
+    [[nodiscard]] bool covers(const membership_rect& other) const noexcept;
     [[nodiscard]] bool touches(const membership_rect& other) const noexcept;
 };
 

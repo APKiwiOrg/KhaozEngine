@@ -16,7 +16,7 @@ tiled	building	CompleteForScope	30792	FootprintCells=56,MapBoundaryChain=8,MapSp
 tiled	corner	CompleteForScope	13644	-
 tiled	seam	CompleteForScope	13644	-
 tiled	empty	CompleteForScope	13644	-
-tiled	height	CompleteForScope	32160	FootprintCells=56,MapBoundaryChain=8,MapSpaceDoc=2,MapSpaceFootprint=2,MapWallStrip=4,Patches=3,ReadRows=3,Surfaces=3,WaterBodies=2,WaterRects=2
+tiled	height	CompleteForScope	33504	FootprintCells=56,MapBoundaryChain=8,MapSpaceDoc=2,MapSpaceFootprint=2,MapWallStrip=4,Patches=3,ReadRows=3,Surfaces=3,WaterBodies=2,WaterRects=2
 tiled	rooms	CompleteForScope	30816	FootprintCells=56,MapBoundaryChain=8,MapSpaceDoc=2,MapSpaceFootprint=2,MapWallStrip=4,Patches=3,Surfaces=3,WaterBodies=2,WaterRects=2
 tiled-resident	all	WholeWorldComplete	26832	FootprintCells=56,MapBoundaryChain=8,MapSpaceDoc=2,MapSpaceFootprint=2,MapWallStrip=4,Patches=3,ReadRows=3,Surfaces=3,WaterBodies=2,WaterRects=2
 tiled-resident	building	CompleteForScope	26832	FootprintCells=56,MapBoundaryChain=8,MapSpaceDoc=2,MapSpaceFootprint=2,MapWallStrip=4,Patches=3,ReadRows=3,Surfaces=3,WaterBodies=2,WaterRects=2

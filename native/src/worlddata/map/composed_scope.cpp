@@ -1,6 +1,7 @@
 #include "composed_source.hpp"
 
 #include "resource_pose.hpp"
+#include "search_margin.hpp"
 #include "surface_scope.hpp"
 
 #include "common/fp_scope.hpp"
@@ -44,6 +45,19 @@ lattice_result<space_scope> composed_local_scope(const space_scope& scope, space
     if (auto error = check_scope(result))
         return std::move(*error);
     return result;
+}
+
+double search_reach(const fp::FpScope&, const searched_floor& floor) noexcept {
+    using namespace search_margin;
+    const auto cell = floor.cell_metres * floor.scale;
+    return std::max(least_metres, float_steps * floor.farthest_cell * cell / float_parts) + turned_cells * cell;
+}
+
+double farthest_cell(const surface_slot_rect& cells) noexcept {
+    double farthest = 0;
+    for (const auto cell : {cells.min_x, cells.min_z, cells.max_x, cells.max_z})
+        farthest = std::max(farthest, std::abs(static_cast<double>(cell)));
+    return farthest;
 }
 
 } // namespace khaoz::worlddata::map

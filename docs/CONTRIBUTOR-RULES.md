@@ -569,8 +569,10 @@ The gate removes the cache and CMake's own files itself, because `cmake --fresh`
 with them. Ninja then compiles only what changed.
 
 The gate looks up and captures answers inside SDL's project directory. The key includes the variables and cache
-SDL sees there, its vendor inputs, the selected tools, the SDK, and the probe environment. A variable whose name is
-all lowercase counts only when SDL's own files mention it, so a new list in one of our listings keeps the answers. The gate runs the checks
+SDL sees there, its vendor inputs, the selected tools, the SDK, the build of macOS and `SOURCE_DATE_EPOCH`. A variable whose name is
+all lowercase counts only when SDL's own files mention it, so a new list in one of our listings keeps the answers.
+The configure runs in a language of its own, because agents start with different ones. A tool counts by its path, file
+number, size and times but not by its volume, which macOS numbers anew at each start. The gate runs the checks
 directly for a custom toolchain, user preset, probe search path, visible probe library target, or project-supplied
 SDL hook. Sharing requires `SDL_HIDAPI_LIBUSB=OFF`. The store trusts that no listing replaces CMake's own check
 commands, the gate refuses first-party functions and macros outside the `khaoz_` namespace and the two existing GPU
@@ -704,6 +706,16 @@ source that something moved, renamed or put back since its last build. A CI envi
 
 `--skip gpu,lint` leaves out groups of steps. With `build-slot` on `PATH` the parts run side by side as one job, and a
 run with test suites waits for any other full suite on the machine.
+
+A native build gives its slot back after 150 seconds. It is cold when Ninja then has 400 or more steps left, which took
+ten more minutes or longer in the recorded builds. A cold build goes on to its end in a heavy place as
+`native-build cold`, so it does not queue again for every slice. Every other build is warm. It goes on in ordinary
+slices and never takes a heavy place, unless four of them were not enough. A slice that CMake's configure used up does
+not make a build cold.
+
+While Ninja runs, an edit of a file below `native/` or a new commit ends the build within half a minute, since the run
+could not pass any more. The next run keeps the objects that are done. The build of a local host library goes on after
+a new commit, because it belongs to its files alone.
 
 The non-packable `KhaozEngine.Physics.AotProbe` and `KhaozEngine.Server.AotProbe`
 projects and the native package smoke share a

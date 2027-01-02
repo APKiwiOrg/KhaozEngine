@@ -39,6 +39,7 @@ worlddata.NavSearchAllocations
 worlddata.NavSearchCorpus
 worlddata.NavSearchPrices
 worlddata.NavSquareFile
+worlddata.NavWayBack
 worlddata.NavWorld
 worlddata.NavWorldDrop
 worlddata.NavWorldHandles

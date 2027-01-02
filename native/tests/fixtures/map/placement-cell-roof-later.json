@@ -1,0 +1,202 @@
+{
+  "formatVersion": 9,
+  "id": "invented-native-scene",
+  "displayName": "",
+  "bounds": {
+    "minX": -32000,
+    "minZ": -32000,
+    "maxX": 32000,
+    "maxZ": 32000
+  },
+  "tileSize": 64,
+  "terrain": {
+    "seed": 1,
+    "waterLevel": 0,
+    "biomeBlend": 24,
+    "gentleFrequency": 0.02,
+    "gentleAmplitude": 1.5,
+    "detailFrequency": 0.03,
+    "detailOctaves": 4,
+    "biomes": [],
+    "features": []
+  },
+  "scatterLayers": [],
+  "companionLayers": [],
+  "exclusions": [],
+  "scatterOverrides": [],
+  "placements": [
+    {
+      "id": "door",
+      "kind": "door",
+      "x": 1010,
+      "z": 0.5,
+      "y": 1,
+      "yaw": 0,
+      "scale": 1,
+      "tags": [],
+      "numericId": "1",
+      "assetId": "ordinary-tree"
+    },
+    {
+      "id": "tree-1011",
+      "kind": "prop",
+      "x": 1011,
+      "z": 0.5,
+      "y": 1,
+      "yaw": 0,
+      "scale": 1,
+      "tags": [],
+      "numericId": "2",
+      "assetId": "tree"
+    }
+  ],
+  "spawns": [],
+  "playerSpawns": [],
+  "regions": [],
+  "prefabs": {
+    "payloadVersion": 1,
+    "expansionVersion": 1,
+    "instances": [
+      {
+        "id": "distant",
+        "resourceId": "placement-union-prefab",
+        "resourceSha256": "fe3320209c12b4674a041d011fe4e50def217ced01d0a74525c314e28d8ff461",
+        "transform": {
+          "position": {
+            "x": 1100,
+            "y": 0,
+            "z": 0.5
+          },
+          "yawRadians": 0,
+          "scale": 1
+        },
+        "bindings": {
+          "entries": [
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "leaf"
+              },
+              "worldId": "leaf",
+              "numericId": "3",
+              "removed": false
+            }
+          ]
+        },
+        "overrides": []
+      }
+    ],
+    "transfers": []
+  },
+  "buildingIntent": {
+    "payloadVersion": 1,
+    "roofLinks": [
+      {
+        "id": "hall-roof",
+        "roof": {
+          "scope": "World",
+          "kind": "Placement",
+          "id": "door"
+        },
+        "rooms": [],
+        "groups": [
+          {
+            "scope": "World",
+            "kind": "RoofGroup",
+            "id": "halls"
+          }
+        ],
+        "aboveY": 3
+      }
+    ],
+    "roofGroups": [
+      {
+        "id": "halls",
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "hall-14"
+          }
+        ]
+      }
+    ],
+    "lights": [],
+    "markers": [],
+    "roofs": [
+      {
+        "scope": "World",
+        "kind": "Placement",
+        "id": "door"
+      }
+    ],
+    "storeys": [
+      {
+        "payloadVersion": 1,
+        "id": "halls-storey",
+        "name": "Halls",
+        "instanceId": null
+      }
+    ]
+  },
+  "supportRecipe": "AuthoredBindingsV2",
+  "surfaces": [
+    {
+      "id": "halls-floor",
+      "frame": {
+        "cellUnitMetres": {
+          "numerator": 1,
+          "denominator": 1
+        },
+        "heightUnitMetres": {
+          "numerator": 1,
+          "denominator": 100
+        },
+        "rowDirection": "NegativeZ",
+        "datum": "WorldY0"
+      },
+      "role": "SupportFloor",
+      "presencePolicy": "Native",
+      "semanticSha256": "6261c7a48571c1871387bddad2beab32e7f9ed4d15bb3948986352a66da9c774"
+    }
+  ],
+  "surfacePatches": [{"key":{"surfaceId":"halls-floor","slotX":"14","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":4,"depth":4,"heights":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==","cells":"CgAAAAAAAAAKAAAAAAAAAAoAAAAAAAAACgAAAAAAAAAKAAAAAAAAAAoAAAAAAAAACgAAAAAAAAAKAAAAAAAAAAoAAAAAAAAACgAAAAAAAAAKAAAAAAAAAAoAAAAAAAAACgAAAAAAAAAKAAAAAAAAAAoAAAAAAAAACgAAAAAAAAA=","presence":"//8AAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"space","id":"hall-14","kind":2,"parent":{"id":"yard-14","anchor":{"surfaceId":"halls-floor","slotX":"14","slotZ":"0"}},"aliasOf":null,"domainTags":[],"walls":[],"portals":[],"links":[]},{"type":"prism","id":"hall-14-ring","payloadVersion":1,"space":{"id":"hall-14","anchor":{"surfaceId":"halls-floor","slotX":"14","slotZ":"0"}},"parent":{"id":"yard-14","anchor":{"surfaceId":"halls-floor","slotX":"14","slotZ":"0"}},"instanceId":"","storeyId":"halls-storey","footprint":{"frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":"NegativeZ","datum":"WorldY0"},"rects":[{"minX":"897","minZ":"1","maxX":"899","maxZ":"3"}],"rings":[]},"lowerY":0,"upperY":3},{"type":"space","id":"yard-14","kind":1,"parent":null,"aliasOf":null,"domainTags":[],"walls":[],"portals":[],"links":[]},{"type":"footprint","id":"yard-14-cells","space":{"id":"yard-14","anchor":{"surfaceId":"halls-floor","slotX":"14","slotZ":"0"}},"lattice":{"surfaceId":"halls-floor","slotX":"14","slotZ":"0"},"slotCells":[0,1,2,3,64,65,66,67,128,129,130,131,192,193,194,195],"lower":{"kind":0,"surfaceId":"halls-floor","opening":null},"upper":{"kind":3,"surfaceId":null,"opening":null}}]}
+  ],
+  "playableBounds": {
+    "minX": -32000,
+    "minZ": -32000,
+    "maxX": 32000,
+    "maxZ": 32000
+  },
+  "nativeAssets": [
+    {
+      "id": "root-a",
+      "path": "assets/root-a",
+      "sha256": "0f68a3035a464cb8b1d0026201efb141205ab31f58099adca92d70e2c1e6d35b",
+      "payloadVersion": 1
+    },
+    {
+      "id": "root-b",
+      "path": "assets/root-b",
+      "sha256": "560aa5f234e4c7c6dc07f42c63f1c04c6c5b9add811a1d9411c1bcd334586e34",
+      "payloadVersion": 1
+    },
+    {
+      "id": "root-scene",
+      "path": "assets/root-scene",
+      "sha256": "64e51dbe1272fbff067d5c6c9d33bc7667bb0548154a0b1f766dd9dbacdc270c",
+      "payloadVersion": 1
+    },
+    {
+      "id": "placement-union-root",
+      "path": "assets/placement-union-root",
+      "sha256": "04266e890cc0012a1033e30a4e2c872e4710f2c777b8541a9050c7a2660872b5",
+      "payloadVersion": 1
+    }
+  ],
+  "numericIdHighWaterMark": "3",
+  "resolverIdentity": {
+    "payloadVersion": 1,
+    "resolverVersion": 2
+  }
+}

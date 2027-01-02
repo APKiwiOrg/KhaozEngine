@@ -1462,8 +1462,44 @@ The live controller holds a body whose middle is nearer to an edge than its radi
 stand there, because the footprint reaches over the hole. The same holds a little behind that, up to the first cell on
 whose middle a body can stand. A route from such a place begins with the nearest stand to
 which the body can go back in a straight line, and goes on like the route of a body on that stand. This is so after a
-push, a `Reset`, a root and a goal that moves during the run for an edge. A body that is pushed there on its way plans
-anew on the first step that is refused.
+push, a `Reset`, a root and a goal that moves during the run for an edge.
+
+Nine rules decide about it, and each looks at one thing.
+
+1. **When.** A body looks for a way back wherever the map does not let it stand near an edge, whatever it stands on. On
+   something that the map does not know, as on a crate, it goes towards the nearest stand as far as it gets.
+2. **Where to.** To the nearest stand in a straight line on the ground that carries it. Stands less than a step higher
+   or lower than that ground come first, so a body beside a ramp goes back along it. Only without one a step of the same
+   ledge counts, up or down, and none that lies more than one step above the feet.
+3. **Which step.** It ends no farther from the stand, and no more than a quarter of the radius beside the straight line
+   there. At its end that stand is still the nearest, or another one is that lies at least a centimetre nearer than the
+   first one did. Where the body may stand at its end, it also has to be able to walk on from there to the stand. A
+   missing block on the way is waited for like any other.
+4. **How far down.** No step back ends more than a step of height below its start.
+5. **Whether a tick leads on.** It brings the body nearer by more than a hundredth of its own step, or to a height that
+   it has not had on this way back. For a body that stands still only the height counts. The legacy controller smooths
+   heights, so a body can rise without a step or go on sinking while it waits.
+6. **When it plans again.** When its step is refused or does not lead on, standing still does not either, and a new
+   route would begin with another stand, or from where the body may stand by now. The distance that it made does not
+   count, so a step of a few millimetres can be enough.
+7. **When it gives up.** In the same case, when a new route would begin with the same stand. A straightened route first
+   gets one plan without straightening. The mover then says `Unreachable` on that tick, on a whole map and over pieces.
+   It asks again on every tick, so a body goes back without a new order once what stood in its way is gone. With the
+   legacy controller the first `Unreachable` can be followed by a way back, because the controller goes on lifting or
+   lowering the body while it waits. A caller should give up only when the answer stays for some ticks.
+8. **How often it plans.** The first new route comes at once. Each further one waits for `ReplanCooldownSeconds`, until
+   the body passes a waypoint. So something that pushes a body on every tick does not make it plan on every tick.
+9. **How long it is on its way back.** As long as the map does not let it stand, and until it has passed the first stand
+   of its route. One that comes to where it may stand before that gets one new route from there.
+
+A way back ends, because no step leads farther from the stand and each change to another stand brings a centimetre. Only
+where a body rises or sinks without a step it can turn to a stand that lies farther away, and each height counts once.
+What something else does to a body has no end, and there rule 8 limits the plans.
+
+Not every body comes back. With the legacy controller some stay at a corner between two ledges in cells of 0.5 m and
+more, and some that walk at about 0.2 m a second or slower slip off the edge with their first small step and stay.
+
+What the map takes for ground, for a hole and for an obstacle:
 
 - The ground that carries the body is the nearest floor within its radius that is not below its feet, or else the
   nearest one in height. The stand is the centre of an accepted cell on that ground, so never one on a floor below the
@@ -1472,20 +1508,6 @@ anew on the first step that is refused.
   either, so a body whose straight way ends in such a drop has no way back. Along each axis the stand is at most two
   radii and one and a half columns away. At an inner corner it is on the nearer side, and at an outer corner diagonally
   inside.
-- On something that the map does not know, as on a crate, a body can be taken for one near an edge. It then goes towards
-  the nearest stand as far as it gets, never down by more than a step at once, and hears `Unreachable` there.
-- A way back is none when its step is refused or brings the body no nearer, and a new route would begin with the same
-  stand. The mover then says `Unreachable` on that tick, on a whole map and over pieces. It asks again on every tick, so a
-  body goes back without a new order once what stood in its way is gone.
-- The mover only says so, or plans anew, when the controller leaves the body where it is. The old controller smooths
-  heights, so a body can rise without a step or go on sinking while it waits. Each height counts once on a way back, so
-  one that only goes up and down ends too.
-- What brings a new route is another stand to begin with, or that the body may stand by now, and never the distance that
-  it made. A step of a few millimetres can do that. The first new route comes at once. Until the body passes a waypoint,
-  each further one waits for `ReplanCooldownSeconds`, so something that pushes a body on every tick does not make it plan
-  on every tick.
-- Stands less than a step higher or lower come first, by distance, so a body beside a ramp goes back along it. Only
-  without one a step of the same ledge counts, up or down, and none that lies more than one step above the feet.
 - The captured columns check the way. Each column that the footprint touches holds ground for the body or is a hole. An
   empty column is a hole, because the steep side of a cliff leaves its columns empty. A column with ground farther
   below is one when the space over that ground is free up to over the head of the body, or when what covers it ends below
@@ -1507,12 +1529,6 @@ anew on the first step that is refused.
   axis. When one of them goes, the mover plans anew or waits.
 - Over pieces a body on its way back costs none of the [time of a walk](#a-profile-over-loaded-blocks) while it comes
   nearer to the stand, however slow it is.
-- No step ends farther from the stand than it began, none more than a step of height below its start, and none more than
-  a quarter of the radius beside the straight line there. One that ends where the body may stand counts only when it can
-  walk on from there to the stand. A missing block on the way is waited for like any other.
-- A step can end a little lower, where another stand is the nearest. The body then goes on to that one, but only when it
-  lies at least a centimetre nearer than the first one did before the step. So the distance falls with every change, and
-  no body goes to and fro between two stands. Otherwise the step is refused.
 - The mover steers only to where the body keeps its feet on the ground. One step at a run can reach past an edge where
   one at a walk does not, so beside a crease of the edge a body that runs can hear `Unreachable` where a walking one
   comes back.

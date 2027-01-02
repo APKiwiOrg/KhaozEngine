@@ -2,8 +2,10 @@ using System;
 using System.Linq;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Editing;
+using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Surfaces;
+using KhaozEngine.Tests.MapDoc.Storage;
 using Xunit;
 
 namespace KhaozEngine.Tests.MapDoc;
@@ -89,6 +91,54 @@ public sealed class TerrainEditsTests
         Assert.Equal(new MapRecordRef("far-chain", farEast), r.Candidate.AllRecords().OfType<MapWallStrip>().Single(w => w.Id == "far-wall").UpperChain);
         Assert.Empty(MapTopologyReferenceValidator.Validate(r.Candidate.Refs, r.Candidate.Patches.Values));
         Assert.True(r.Effects.Invalidates.HasFlag(MapNativeInvalidation.Residency));
+    }
+    [Theory]
+    [InlineData("hall")]
+    [InlineData("hall,hall-ring")]
+    [InlineData("hall-ring,hall")]
+    public void AMovedRoomTakesItsRing_AndTheRoomsInsideItNameItsNewPatch(string listed)
+    {
+        MapRecordRef before = new("hall", WindowGroundFixtures.Far), after = new("hall", WindowGroundFixtures.Next);
+        MapSurfaceSet set = WindowGroundFixtures.Named(WindowGroundFixtures.Row(2),
+            [.. WindowGroundFixtures.Room("hall", 1280), .. WindowGroundFixtures.Room("closet", 1280, parent: before)]);
+        MapSurfaceSet moved = Prepare(set, new MapReanchorRecords([.. listed.Split(',').Select(id => new MapRecordAnchorMove(id, before.Anchor, after.Anchor))])).Candidate;
+        Assert.Equal(["hall", "hall-ring"], moved.Patches[after.Anchor].Records.Where(r => r is MapSpaceDoc or MapPrismDomain).Select(r => r.Id).Order());
+        var rings = moved.AllRecords().OfType<MapPrismDomain>().ToDictionary(p => p.Id);
+        Assert.Equal(after, rings["hall-ring"].Space);
+        Assert.Equal(after, rings["closet-ring"].Parent);
+        Assert.Equal(after, moved.AllRecords().OfType<MapSpaceDoc>().Single(s => s.Id == "closet").Parent);
+    }
+    /// <summary>The ring goes alone, or to another patch than its room.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARingThatLeavesItsRoom_IsRefused(bool withRoom)
+    {
+        MapPatchKey far = WindowGroundFixtures.Far, next = WindowGroundFixtures.Next, near = WindowGroundFixtures.Near;
+        MapSurfaceSet set = WindowGroundFixtures.Named(WindowGroundFixtures.Row(2), WindowGroundFixtures.Room("hall", 1280));
+        MapRecordAnchorMove[] moves = withRoom ? [new("hall", far, next), new("hall-ring", far, near)] : [new("hall-ring", far, next)];
+        var error = Assert.Throws<MapDocumentException>(() => Prepare(set, new MapReanchorRecords(moves)));
+        var findings = error.Findings!;
+        Assert.All(findings, f => Assert.Equal((MapDocumentRefusal.SpacePrismPatchMismatch, "hall"), (f.Reason, f.SpaceId)));
+        var ring = Assert.Single(findings, f => f.RecordId == "hall-ring");
+        Assert.Equal((withRoom ? near : next, withRoom ? next : far), (ring.Patch!.Value, ring.ExpectedPatch!.Value));
+        Assert.Equal(withRoom ? next : far, Assert.Single(findings, f => f.RecordId is null).Patch);
+    }
+    /// <summary>Only the end of an edit counts, so its steps may part the two for a while, also around a step that looks at the whole map.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARingAndItsRoom_MayMoveInTwoSteps(bool withAConversion)
+    {
+        MapPatchKey far = WindowGroundFixtures.Far, next = WindowGroundFixtures.Next;
+        MapSurfaceSet set = WindowGroundFixtures.Named(WindowGroundFixtures.Row(2), WindowGroundFixtures.Room("hall", 1280));
+        var conversion = new MapFinePatchRequest("ground", [new(20, 0, 21, 1)], 2, "fine", AcceptAuthoredDifferences: true);
+        MapReanchorRecords ring = new([new("hall-ring", far, next)]), room = new([new("hall", far, next)]);
+        var moved = Prepare(set, new MapCompositeEdit(withAConversion ? [ring, new MapConvertFinePatch(conversion), room] : [ring, room])).Candidate;
+        Assert.Equal(new("hall", next), Assert.Single(moved.Patches[next].Records.OfType<MapPrismDomain>()).Space);
+        Assert.Equal(withAConversion, moved.Refs.Any(s => s.Id == "fine"));
+        Assert.Equal(MapDocumentRefusal.SpacePrismPatchMismatch,
+            Assert.Throws<MapDocumentException>(() => MapFinePatchConversion.Convert(WindowGroundFixtures.Parted(), conversion)).Reason);
     }
     [Fact]
     public void RecordDigest_IsTheEnvelopeDigestEditEffectsReport()

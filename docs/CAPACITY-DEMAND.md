@@ -237,6 +237,10 @@ Native strict roof and occupied water return typed clip-budget refusals.
 effective patches per window. These fixed limits have no profile origin and are absent from the scope digest.
 `MaxRecordReads` still bounds additional record-anchor patch reads.
 
+`MaxPageReads` is 128 by default. A window holds the ground just beside its border whole, so over ground with a patch in
+every square it needs up to 94 page reads: two floors, 4 by 3 squares, moved by half a square. A quarter of the default
+stays free for such windows, and `MapFilledGroundSceneTests` keeps it so.
+
 `MaxPageMetadataChecks` and `MaxPageRangeOperations` are representation ceilings scaled from
 `MaxPageReads` as `1 + 4 * 256 * MaxPageReads`, not profile fields. A page budget taken from a query profile, and the
 composed surface ceiling, also report each check against every origin of the caller's `MaxPageReads` in whole page

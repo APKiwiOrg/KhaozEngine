@@ -68,6 +68,7 @@ class Gate:
         self.build_folder = NativeBuild(self.tree, self.preset)
         self.built = None
         self.children = self.temporary = None
+        self.heavy = False
 
     @property
     def hides_includes(self):

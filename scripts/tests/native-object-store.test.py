@@ -4,6 +4,7 @@ import contextlib
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import struct
 import subprocess
@@ -19,6 +20,7 @@ from native_gate.children import Children, group_exists
 from native_gate.gate import Gate
 from native_gate.object_store import LAUNCHER, ObjectStore, StoreUnusable, empty_store
 from native_gate.tools import Tools
+from object_store_folder import LAUNCHER_RECORD, emptied, held
 
 ROOT = Path(__file__).resolve().parents[2]
 PATHS = ROOT / "native/scripts/check-worktree-paths.py"
@@ -281,6 +283,28 @@ class RealToolchain(unittest.TestCase):
 
         with mock.patch.object(object_store_check, "_daemon", reused), self.assertRaises(StoreUnusable):
             object_store_check.check(self.store, self.folder)
+
+    def test_an_emptied_store_gets_the_headers_of_a_build_back(self):
+        objects = Path(self.folder, "key/objects")
+        built = object_store_check._Folder(self.store, Path(os.path.realpath(self.folder), "checkout"))
+        (built.build / LAUNCHER_RECORD).write_text("\n".join(built.launcher(objects)) + "\n")
+        (built.build / "compile_commands.json").write_text(json.dumps([{
+            "directory": str(built.build), "file": str(built.build / "cmake_pch.hxx.cxx"), "command": shlex.join(built.command(*built.header()))}]))
+        first = built.compile(objects, {})
+        header = built.build / "cmake_pch.hxx.pch"
+        before = header.stat().st_mtime_ns
+        for _ in range(2):
+            self.assertTrue(emptied(built.build))
+            subprocess.run([sys.executable, "-B", ROOT / "scripts/object_store_folder.py", built.build], check=True, capture_output=True)
+            self.assertFalse(emptied(built.build))
+            shutil.rmtree(objects)
+            objects.mkdir()
+        with self.assertRaisesRegex(StoreUnusable, "compiled plain"):
+            built.source(objects, {})
+        with held(built.build):
+            again = built.source(objects, {})
+        self.assertEqual((again[0], again[1]), (object_store_check.MISS, first[1]))
+        self.assertEqual(header.stat().st_mtime_ns, before, "the next build would compile every source again")
 
     def test_objects_that_name_their_folder_are_noticed(self):
         launcher = Path(self.folder, "launcher.sh")

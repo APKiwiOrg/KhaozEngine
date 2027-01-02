@@ -14,8 +14,8 @@ FILES = {
     "native/value.hpp": "#pragma once\n#define VALUE 1\n",
     "native/unit.cpp": '#include "value.hpp"\n#ifndef SHIFT\n#define SHIFT 0\n#endif\n'
                        'const char* place() { return __FILE__; }\nint unit(int32_t base) { return base * made() + VALUE + SHIFT; }\n',
-    "native/out/build/pch.hxx": '#include "../../made.hpp"\n',
-    "native/out/build/pch.hxx.cxx": "\n"}
+    "native/out/build/cmake_pch.hxx": '#include "../../made.hpp"\n',
+    "native/out/build/cmake_pch.hxx.cxx": "\n"}
 
 
 class _Folder:
@@ -28,9 +28,15 @@ class _Folder:
             (root / name).parent.mkdir(parents=True, exist_ok=True)
             (root / name).write_text(text, encoding="utf-8")
 
+    def launcher(self, objects):
+        return [str(LAUNCHER), str(objects), str(self.store.tools), self.store.sdk, str(self.build), str(self.root / "native")]
+
+    @staticmethod
+    def command(output, *arguments):
+        return ["/usr/bin/c++", "-std=c++20", "-g", "-o", str(output), *arguments]
+
     def _run(self, objects, scan, output, *arguments):
-        command = [str(LAUNCHER), str(objects), str(self.store.tools), self.store.sdk, str(self.build), str(self.root / "native"),
-                   "/usr/bin/c++", "-std=c++20", "-g", "-o", str(output), *arguments]
+        command = [*self.launcher(objects), *self.command(output, *arguments)]
         result = subprocess.run(command, cwd=self.build, env={**os.environ, **scan}, capture_output=True, text=True, timeout=120)
         said = result.stdout + result.stderr
         verdict = next((verdict for verdict in (HIT, MISS) if verdict in said), None)
@@ -40,9 +46,16 @@ class _Folder:
 
     def compile(self, objects, scan, *extra):
         """Compile the header and the source that reads it, and return the source's verdict, its object and what it read."""
-        header, output, read = self.build / "pch.hxx", self.build / "unit.o", self.build / "unit.d"
-        self._run(objects, scan, f"{header}.pch", "-Xclang", "-emit-pch", "-Xclang", "-include", "-Xclang", str(header),
-                  "-x", "c++-header", *extra, "-c", f"{header}.cxx")
+        self._run(objects, scan, *self.header(*extra))
+        return self.source(objects, scan, *extra)
+
+    def header(self, *extra):
+        header = self.build / "cmake_pch.hxx"
+        return (f"{header}.pch", "-Xclang", "-emit-pch", "-Xclang", "-include", "-Xclang", str(header),
+                "-x", "c++-header", *extra, "-c", f"{header}.cxx")
+
+    def source(self, objects, scan, *extra):
+        header, output, read = self.build / "cmake_pch.hxx", self.build / "unit.o", self.build / "unit.d"
         verdict = self._run(objects, scan, output, "-Xclang", "-include-pch", "-Xclang", f"{header}.pch", "-Xclang", "-include",
                             "-Xclang", str(header), "-MD", "-MT", "unit.o", "-MF", str(read), *extra,
                             "-c", str(self.root / "native/unit.cpp"))

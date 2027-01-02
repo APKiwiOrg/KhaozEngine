@@ -10,7 +10,7 @@ from native_break_cpp_fixture import BUILD, FIRST, CppFixture, fault
 
 sys.path.insert(0, str(ROOT / "scripts"))
 import native_break_clean
-from native_break_objects import LAUNCHER_RECORD
+from object_store_folder import LAUNCHER_RECORD
 
 # The compiler gives the same code for it, so only a build that is not what its commands give now can fail with it.
 HARMLESS = fault("stored-is-a-sum", "stored.h", "value * 2", "value + value", "rows.kept", own_build=True)
@@ -72,15 +72,16 @@ class CleanSide(CppFixture):
         self.assertEqual(self.run_faults([item])[1], {item["name"]: "caught"})
 
     def test_a_build_with_an_object_store_compiles_through_its_launcher(self):
-        launcher, started = self.tree.scratch / "launcher", self.tree.scratch / "started"
-        launcher.write_text('#!/bin/sh\necho one >>"$1"\nshift\nexec "$@"\n')
+        launcher, objects = self.tree.scratch / "launcher", self.tree.scratch / "store/key/objects"
+        objects.mkdir(parents=True)
+        launcher.write_text('#!/bin/sh\necho one >>"$1/started"\nshift\nexec "$@"\n')
         launcher.chmod(0o755)
         record = self.tree.root / BUILD / LAUNCHER_RECORD
         self.addCleanup(record.unlink)
-        record.write_text(f"{launcher}\n{started}\n")
+        record.write_text(f"{launcher}\n{objects}\n")
         status, results, log = self.run_faults([FIRST])
         self.assertEqual((status, results), (0, {FIRST["name"]: "caught"}), log)
-        self.assertTrue(started.exists())
+        self.assertTrue((objects / "started").exists())
 
     def test_a_variable_that_no_command_shows_is_refused(self):
         folder = self.tree.scratch / "include"

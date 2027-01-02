@@ -9,13 +9,14 @@ import shutil
 import time
 
 from check_conventions import CHECKS
+from object_store_folder import LAUNCHER_RECORD, emptied
 from required_test_lists import SCRIPT as REQUIRED_NAMES_SCRIPT, input_path as required_names_input
 
 from .compile_sources import CompileSources
 from .compiler_answers import CompilerAnswers
 from .configure_probes import CAPTURE, SDL, ProbeAnswers
 from .native_build import DATABASE
-from .object_store import LAUNCHER_RECORD, StoreUnusable
+from .object_store import StoreUnusable
 from .object_tally import ObjectTally
 from .receipts import read_json, stamp, write_json
 from .sources import include_readers, renew
@@ -77,6 +78,8 @@ class NativeCompile(Step):
         tally = ObjectTally(gate.run, store, why)
         with sources.held():
             self._configure(log, folder, store)
+            if store and emptied(folder):
+                self.call(log, *python("scripts/object_store_folder.py", folder))
             left = budget - (time.monotonic() - started) if budget else None
             if budget and left < budget / 3:
                 raise Unfinished("cmake took the time of this part, so ninja starts in the next one")

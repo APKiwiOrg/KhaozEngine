@@ -233,6 +233,10 @@ compile, [`object_store.sh`](../scripts/native_gate/object_store.sh) repeats tha
 The launcher stands in the rules of Ninja and not in `compile_commands.json`. A build folder belongs to one way, since a
 plain compiler cannot read a precompiled header of the store. So a change between the two compiles everything once.
 
+A precompiled header of the store only refers to what the store holds. When someone emptied it since the last build,
+[`object_store_folder.py`](../scripts/object_store_folder.py) compiles the headers of the folder into it again and leaves
+the folder as it is, so the next build still compiles only what changed. `native-break.py` does the same.
+
 #### Strict header check
 
 Most sources with `-frounding-math` share a header that is parsed with that option. It saves each of them about half a

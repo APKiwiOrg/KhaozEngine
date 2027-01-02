@@ -12,9 +12,10 @@ import time
 import native_break_clean as clean_side
 import native_break_guards as guards
 from native_break_faults import ROOT, ControlFailure
-from native_break_objects import MARKS, Marks, dev_sources, header_of, is_header, launcher, own_command
+from native_break_objects import MARKS, Marks, dev_sources, header_of, is_header, own_command
 from native_break_runs import LIMIT, Trial, clone, copy_outputs, ending_of, first_error, prove, run_limited
 from native_break_work import Workspace
+from object_store_folder import launcher
 
 DEV_BUILD = dev_sources.DEV_BUILD
 GUARDED_SUFFIXES = {".cpp", ".h", ".hpp"}

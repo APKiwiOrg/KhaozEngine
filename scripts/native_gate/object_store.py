@@ -9,6 +9,8 @@ import shutil
 import subprocess
 import time
 
+from object_store_folder import lock
+
 from .configure_probes import OVERRIDES, apple_toolchain
 from .receipts import read_json, write_json
 from .tools import result_environment
@@ -22,7 +24,6 @@ FULL = 8 * GIB
 ROOM = 50 * GIB
 LAUNCHER = Path(__file__).resolve().with_name("object_store.sh")
 HOOK = "scripts/native_gate/object_store.cmake"
-LAUNCHER_RECORD = "khaoz-object-launcher.txt"
 # What of the toolchain decides an object. The rest of that record is about CMake's own search.
 TOOLCHAIN = ("system", "developer", "xcode", "sdk", "sdk settings", "toolchain")
 SOCKET = "CLANG_CACHE_SCAN_DAEMON_SOCKET_PATH"
@@ -49,22 +50,10 @@ def _size(folder):
     return total
 
 
-@contextlib.contextmanager
-def _lock(root, kind):
-    """Builds share the store, and who empties it needs it alone. A build waits, and who wants to empty it gets None."""
-    root.mkdir(parents=True, exist_ok=True)
-    with open(root / "lock", "a+", encoding="utf-8") as file:
-        try:
-            fcntl.flock(file, kind if kind == fcntl.LOCK_SH else kind | fcntl.LOCK_NB)
-        except BlockingIOError:
-            file = None
-        yield file
-
-
 def empty_store():
     """Remove every object. Returns the bytes, or None when a build uses the store."""
     root = store_root()
-    with _lock(root, fcntl.LOCK_EX) as held:
+    with lock(root, fcntl.LOCK_EX) as held:
         if held is None:
             return None
         held_bytes = _size(root)
@@ -116,6 +105,7 @@ class ObjectStore:
         from .object_store_check import check
 
         self._make_room()
+        self.objects.mkdir(parents=True, exist_ok=True)
         if (read_json(self.checked) or {}).get("format") == FORMAT:
             return
         try:
@@ -125,7 +115,7 @@ class ObjectStore:
         write_json(self.checked, {"format": FORMAT})
 
     def _make_room(self):
-        with _lock(self.root, fcntl.LOCK_EX) as held:
+        with lock(self.root, fcntl.LOCK_EX) as held:
             if held is None:
                 return
             for entry in self.root.iterdir():
@@ -142,8 +132,7 @@ class ObjectStore:
     def session(self, children, scratch):
         """The environment for one Ninja call, whose compiles share a scan daemon that ends with it."""
         socket = Path(scratch) / f"scan-{time.monotonic_ns()}"
-        with _lock(self.root, fcntl.LOCK_SH) as held:
-            self.objects.mkdir(parents=True, exist_ok=True)
+        with lock(self.root, fcntl.LOCK_SH) as held:
             # It holds the lock as long as it lives, so nobody empties the store under a compile.
             with children.run(self.daemon_command(socket), daemon=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                               stderr=subprocess.DEVNULL, pass_fds=[held.fileno()]) as process:

@@ -13,8 +13,6 @@ dev_sources = import_module("check-native-dev-sources")
 include_guard = dev_sources.include_guard
 
 MARKS = ("LOADED", "ENDED", "REACHED")
-# scripts/native_gate/object_store.cmake writes it.
-LAUNCHER_RECORD = "khaoz-object-launcher.txt"
 MARK_SOURCE = """#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -43,12 +41,6 @@ def header_of(entry):
     if "-include-pch" not in arguments:
         return None
     return (Path(entry["directory"]) / arguments[arguments.index("-include-pch") + 2]).resolve()
-
-
-def launcher(folder):
-    """What starts each compile of a build folder that takes objects from a store, or nothing."""
-    record = folder / LAUNCHER_RECORD
-    return record.read_text(encoding="utf-8").splitlines() if record.is_file() else []
 
 
 def own_command(entry, *, header=True):

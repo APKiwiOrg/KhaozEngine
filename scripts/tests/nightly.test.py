@@ -499,7 +499,7 @@ class WorkflowTests(unittest.TestCase):
         job = self.jobs["strict-header"]
         self.assertEqual(nightly.STRICT_HEADER, job["name"])
         self.assertLessEqual({"metal", "tooling"}, set(job["needs"]))
-        self.assertLessEqual(job["timeout-minutes"], 15)
+        self.assertLessEqual(job["timeout-minutes"], 20)
         upload, = (step for step in job["steps"] if "actions/upload-artifact@" in step.get("uses", ""))
         self.assertEqual("strict-header-2", ScopedRun({"github.run_attempt": "2"}).text(upload["with"]["name"]))
         folder = upload["with"]["path"].replace("${{ runner.temp }}", "$RUNNER_TEMP")

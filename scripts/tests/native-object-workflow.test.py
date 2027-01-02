@@ -65,14 +65,14 @@ class ReuseTests(unittest.TestCase):
                         run = ScopedRun({"matrix.rid": rid, "needs.scope.outputs.reuse-objects": json.dumps(allowed)})
                         self.assertEqual(rid in allowed, run.holds(run.condition(restore["if"])))
 
-    def test_a_library_run_fills_a_restore_reuses_and_a_failed_restore_compiles_without_the_cache(self):
+    def test_every_linux_build_runs_the_same_compiler_command_and_only_a_restore_reuses(self):
         for job, _ in self.ROWS:
             build = step(job, "run", "khaoz-native-manylinux bash")
             for library, outcome, mode, options in (
                 (True, "skipped", "fill", ["--objects", "/objects", "--ccache", "/tools/ccache", "--compile-all"]),
                 (False, "success", "reuse", ["--objects", "/objects", "--ccache", "/tools/ccache"]),
-                (False, "failure", "", []),
-                (False, "skipped", "", []),
+                (False, "failure", "compile", ["--objects", "/objects", "--ccache", "/tools/ccache", "--compile-all"]),
+                (False, "skipped", "compile", ["--objects", "/objects", "--ccache", "/tools/ccache", "--compile-all"]),
             ):
                 with self.subTest(job=job, library=library, outcome=outcome):
                     run = ScopedRun({"inputs.native-library": library, "steps.objects.outcome": outcome})
@@ -168,6 +168,24 @@ class ReuseTests(unittest.TestCase):
                                         and status in ("equal", "no-partner"))
                             self.assertEqual(expected, saved, (name, event, library, ref, status))
 
+    def test_every_platform_but_windows_keeps_a_copy_of_its_build_tools(self):
+        systems = {"linux-x64": "Linux", "linux-arm64": "Linux", "osx-arm64": "macOS", "win-x64": "Windows"}
+        for rid, system in systems.items():
+            for job, kinds in ((f"native-build-{rid}", {"restore", "save"}), ("native-worlddata", {"restore"})):
+                with self.subTest(job=job, rid=rid):
+                    run = dispatched(False, **{"github.event_name": "push", "matrix.rid": rid, "runner.os": system})
+                    used = {item["uses"].partition("@")[0].rpartition("/")[2] for item in steps_that_run(job, run)
+                            if "actions/cache/" in item.get("uses", "") and "build-tool-archives" in item["with"]["path"]}
+                    self.assertEqual(kinds if system != "Windows" else set(), used)
+
+    def test_maintenance_trims_the_downloads_under_the_names_that_main_saves(self):
+        gpu = Document("cross-platform-gpu.yml", (ROOT / ".github/workflows/cross-platform-gpu.yml").read_text(encoding="utf-8")).read()
+        nuget, = (item for job in gpu["jobs"].values() for item in job.get("steps", []) if item.get("id") == "nuget-cache")
+        names = [nuget["with"]["key"].replace("${{ runner.os }}", "Windows")]
+        names += [step(f"native-build-{rid}", "id", "build-tool-archives")["with"]["key"].replace("${{ matrix.rid }}", rid)
+                  for rid in policy.COMPARED_RIDS]
+        self.assertEqual(policy.DOWNLOAD_CACHE_PREFIXES, tuple(name.partition("${{")[0] for name in names))
+
     def test_the_cache_keys_of_the_save_match_those_of_the_restores(self):
         for job, rid in zip(COMPARES, policy.LINUX_RIDS):
             keys = [item["with"]["key"].replace("${{ env.RID }}", rid) for item in JOBS[job]["steps"]
@@ -182,7 +200,7 @@ class ReuseTests(unittest.TestCase):
 
 def object_options(script, mode, *, mac_seed="false", restored="false", intact=True):
     """Run the option lines of a build script and return what it passes to the builder."""
-    start = script.index("objects=()")
+    start = script.index("objects=(")
     end = script.index("\n", script.index('"${objects[@]}"', start))
     with tempfile.TemporaryDirectory() as directory:
         checkout = Path(directory) / "checkout"

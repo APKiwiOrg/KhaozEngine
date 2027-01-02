@@ -91,6 +91,7 @@ struct comparison {
     terrain_cut_count cut{};
     compared_content compared{};
     std::string unread_wall{};
+    bool unread_wall_at_other_floor{};
     bool narrow_reference_corrupt{};
 };
 

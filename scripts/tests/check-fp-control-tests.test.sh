@@ -65,6 +65,30 @@ stage() { git add -A; }
 fresh; run --tree; check tree_clean 0
 run; check staged_clean 0
 
+# --tree reads what the work tree changed, the default reads the index, and neither stages anything.
+fresh; put KhaozEngine.Game.Tests/Physics/Reader.cs "$(import "$set_round")"
+run --tree; said 'Reader.cs: declares a native floating point control setter'; check unstaged_setter_tree 1
+run; check unstaged_setter_staged 0
+rc=$(git diff --cached --name-only); check index_untouched ''
+stage; git checkout -q HEAD -- KhaozEngine.Game.Tests/Physics/Reader.cs; rm "$POKE"
+run --tree; said "$POKE: allow-list entry declares no control setter"; check unstaged_removal_tree 1
+run; check unstaged_removal_staged 0
+# Nor does it miss an edit that Git overlooks: marked as unchanged, outside the sparse checkout, unknown to the monitor.
+fresh; for file in Marked Sparse/Outside Monitored; do put KhaozEngine.Game.Tests/$file.cs '// WaterFloatingPointEnvironment'; done; stage; commit
+git update-index --assume-unchanged KhaozEngine.Game.Tests/Marked.cs
+git sparse-checkout set --no-cone '/*' '!Sparse/'
+put .git/monitor "#!/bin/sh
+printf 'token\\0'"
+chmod +x .git/monitor; git config core.fsmonitor .git/monitor; git status >/dev/null
+for file in Marked Sparse/Outside Monitored; do put KhaozEngine.Game.Tests/$file.cs "$(import "$set_round")"; done
+run --tree; for file in Marked Sparse/Outside Monitored; do said "$file.cs: declares a native floating point control setter"; done
+check overlooked_edits 1
+# An edit of equal size in the second of git add, with an index as old as the file.
+fresh; file=KhaozEngine.Game.Tests/Physics/Reader.cs; old=202001010000
+put "$file" "$(import "$set_round" | tr s g)"; touch -t $old "$file"; stage; touch -t $old .git/index
+put "$file" "$(import "$set_round" | tr s g | sed "s/fegetround/$set_round/")"; touch -t $old "$file"
+run --tree; said 'Reader.cs: declares a native floating point control setter'; check edit_in_the_second_of_the_add 1
+
 # Rule 1: a setter outside the allow-list, by entry point, by method name, by LibraryImport and by export lookup.
 fresh; put KhaozEngine.Game.Tests/Poke.cs "$(import "$set_round")"; stage
 run --tree; said 'KhaozEngine.Game.Tests/Poke.cs: declares a native floating point control setter'; check entry_point 1
@@ -149,6 +173,23 @@ fresh; printf 'internal sealed partial\nclass WaterFloatingPointEnvironment { }\
 run --tree; said 'KhaozEngine.Game.Tests/Split.cs: a WaterFloatingPointEnvironment half outside'; check split_half 1
 fresh; put KhaozEngine.Game.Tests/Bsd.cs "[DllImport(\"libc\")] static extern int fp$(printf setround)(int mode);"; stage
 run --tree; said 'KhaozEngine.Game.Tests/Bsd.cs'; check bsd_setter_name 1
+# C# also splits a declaration at a space outside ASCII, here U+2003.
+wide=$(printf '\342\200\203')
+LC_ALL=$(locale -a | grep -iE '^(C|en_US)\.utf-?8$' | head -1); export LC_ALL
+fresh; put KhaozEngine.Game.Tests/Wide.cs "internal sealed partial${wide}class WaterFloatingPointEnvironment { }"
+put KhaozEngine.Game.Tests/Call.cs "[DllImport(\"libm.so.6\")] static extern int $set_round${wide}(int mode);"; stage
+run --tree; said 'Wide.cs: a WaterFloatingPointEnvironment half outside'
+said 'Call.cs: declares a native floating point control setter'; check wide_space 1
+# A byte that is no character in the locale hides nothing behind it.
+fresh; printf '// \351\n%s\n' "$(import "$set_round")" > KhaozEngine.Game.Tests/Latin.cs
+mkdir KhaozEngine.Render.Tests; printf '<Project><!-- \351 --><AssemblyName>A.FloatingPoint.Tests</AssemblyName></Project>\n' \
+  > KhaozEngine.Render.Tests/Latin.csproj; stage
+run --tree; said 'Latin.cs: declares a native floating point control setter'
+said "Latin.csproj: a floating point test project that does not compile $GUARD_TEST"; check byte_outside_the_locale 1
+unset LC_ALL
+# A file that Git cannot read is an error, never a pass.
+fresh; blob=$(git rev-parse HEAD:KhaozEngine.Game.Tests/Physics/Reader.cs)
+rm -f ".git/objects/$(printf %.2s "$blob")/${blob#??}"; run; check unreadable_file 2
 # A floating point test project must carry the default-environment guard and its registration test.
 fresh; project KhaozEngine.Render.FloatingPoint.Tests/KhaozEngine.Render.FloatingPoint.Tests.csproj "$(link "../$MODES")"; stage
 run --tree; said "KhaozEngine.Render.FloatingPoint.Tests/KhaozEngine.Render.FloatingPoint.Tests.csproj: a floating point test project that does not compile $GUARD_ATTRIBUTE"

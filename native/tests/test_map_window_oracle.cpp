@@ -5,8 +5,10 @@
 #include "map_window_oracle_hosted.hpp"
 #include "map_window_oracle_maps.hpp"
 #include "map_window_oracle_mix.hpp"
+#include "map_window_oracle_raw.hpp"
 #include "map_window_oracle_records.hpp"
 #include "map_window_oracle_sweep.hpp"
+#include "map_window_oracle_unread_wall.hpp"
 #include "map_window_oracle_windows.hpp"
 #include "worlddata/map/root_surfaces.hpp"
 
@@ -35,6 +37,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -137,6 +140,9 @@ auto accepted_documents() {
     }
     return accepted;
 }
+
+// Together they compare every family, and one of them a window over a placed building and crossed floors without paint.
+constexpr std::array<std::uint32_t, 5> ordinary_mixes{58, 67, 94, 169, 233};
 
 auto all_ingredient_pairs() {
     constexpr auto kinds = static_cast<std::size_t>(map_kind::count);
@@ -255,8 +261,31 @@ TEST_CASE("a translated wall crosses a window whose patches hold neither chain" 
     compare_solid_cases("unread-chains");
 }
 
-// The third fixture holds a wall over no ground.
-TEST_CASE("a wall crosses a window that reads no patch of its strip" *
+TEST_CASE("ground of the floor of its lines brings a wall that is stored far away" *
+          doctest::test_suite("map_window_oracle_moved_walls")) {
+    compare_solid_cases("ground-of-lines");
+}
+
+TEST_CASE("a window may lack only what has no ground of the floor of its lines" *
+          doctest::test_suite("map_window_oracle_moved_walls")) {
+    constexpr std::array maps{std::tuple{"seed-unread-moved-wall.json", "wall-2-0", wall_ground::none},
+                              std::tuple{"wall-beside-ground.json", "wall-2-0", wall_ground::other_floor},
+                              std::tuple{"wall-over-other-floor.json", "wall-2-0", wall_ground::other_floor},
+                              std::tuple{"wall-over-storing-floor.json", "wall-2-0", wall_ground::other_floor},
+                              std::tuple{"wall-over-floor-of-lines.json", "wall-2-0", wall_ground::floor_of_its_lines},
+                              std::tuple{"stairs-over-other-floor.json", "stair-2-0", wall_ground::other_floor}};
+    for (const auto& [file, id, expected] : maps) {
+        CAPTURE(file);
+        const auto map = map_trace::opened(
+            open_map::from_file((std::filesystem::path("fixtures/map/window-oracle/solid") / file).string()));
+        const auto product = whole_product(capture_fixture(*map, "mixed"), whole_query(), false);
+        const authored_topology raw(product->context().source(), {});
+        CHECK(ground_at_record(raw.view(), id) == expected);
+    }
+}
+
+// One fixture holds a wall over no ground.
+TEST_CASE("a wall or stairs cross a window that reads no patch of their record" *
           doctest::test_suite("map_window_oracle_unread_walls")) {
     compare_solid_cases("unread-wall");
 }
@@ -290,14 +319,13 @@ TEST_CASE("the far storage patch supplies a room ring at its own location" * doc
 }
 
 TEST_CASE("ground with cells of five nanometres is drawn whole" * doctest::test_suite("map_window_oracle")) {
-    constexpr std::uint32_t seed = 74;
+    constexpr std::uint32_t row = 3;
     constexpr float place = 600;
-    const auto sample = make_map(seed);
-    REQUIRE(sample.kind == map_kind::far_ring);
+    const auto sample = make_long_fraction_map(row).map;
     save_sample("seed-fine-ground.json", sample.document);
     const auto map = map_trace::opened(open_map::from_memory(sample.document));
     check_map(*map, sample.assets,
-              {"fine-ground", seed, scope_for(place - 1, -1, place + 1, 1, scene_channels::terrain)});
+              {"fine-ground", row, scope_for(place - 1, -1, place + 1, 1, scene_channels::terrain)});
 }
 
 TEST_CASE("a limit that only the window meets is a fault up to 200 m in both directions" *
@@ -523,6 +551,10 @@ TEST_CASE("generated map windows equal the whole map at patch boundaries" *
                 << counts.paint_pieces.held_without_triangles << " paint-unpacked=" << counts.paint_pieces.unpacked
                 << " paint-disjoint=" << counts.paint_pieces.separated << " paint-rounded-plain-windows="
                 << counts.paint_pieces.rounded_plain << " known=" << counts.calibration_differences);
+        if (kind == map_kind::grid && !export_only() && !allow_rim_only()) {
+            CHECK(counts.compared_windows == counts.windows);
+            CHECK(counts.refused_windows == 0);
+        }
         if (kind == map_kind::crossed_floors)
             MESSAGE("crossed floor windows compared="
                     << counts.compared_windows << " with walls or stairs=" << counts.wall_or_stair_windows
@@ -590,6 +622,13 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
     const bool require_coverage = map_trace::environment("KE_MAP_WINDOW_ORACLE_REQUIRE_PAIR_COVERAGE") == "1";
     const bool paired = require_coverage || map_trace::environment("KE_MAP_WINDOW_ORACLE_PAIR_MATRIX") == "1";
     const bool has_receipt = map_trace::environment("KE_MAP_WINDOW_ORACLE_RECEIPT").has_value();
+    const bool ordinary = !paired && !map_trace::environment("KE_MAP_WINDOW_ORACLE_FIRST_SEED") &&
+                          !map_trace::environment("KE_MAP_WINDOW_ORACLE_MIX_SEEDS");
+    std::vector<std::uint32_t> seeds(ordinary_mixes.begin(), ordinary_mixes.end());
+    if (!ordinary) {
+        seeds.resize(count);
+        std::ranges::generate(seeds, [next = first]() mutable { return next++; });
+    }
     if ((hosted_sweep() || require_coverage) && !export_samples)
         REQUIRE_MESSAGE(has_receipt, "The comparison needs the C# open/save/reopen receipt");
     const auto accepted = accepted_documents();
@@ -597,17 +636,21 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
     std::size_t verified = 0;
     std::size_t rejected = 0;
     std::size_t separated = 0;
+    bool house_over_crossed_floors = false;
     std::array<sweep_counts, kinds> results;
     finding_groups groups;
     std::array<std::array<std::size_t, kinds>, kinds> pairs{};
     const auto start = std::chrono::steady_clock::now();
-    for (std::uint32_t i = 0; i < count; ++i) {
-        const auto seed = first + i;
+    for (const auto seed : seeds) {
         CAPTURE(seed);
         const auto pair = paired && seed < matrix.size() ? std::optional(matrix[seed]) : std::nullopt;
         const auto generated = make_mixed_map(seed, pair);
         save_sample("seed-mix-" + std::to_string(seed) + ".json", generated.document);
         separated += generated.separated_water;
+        std::string families;
+        for (const auto& ingredient : generated.ingredients)
+            families.append(" ").append(kind_name(ingredient.kind));
+        MESSAGE("mix " << seed << " families:" << families);
         if (export_samples)
             continue;
         const bool verified_here = has_receipt && accepted.contains(document_digest(generated.document));
@@ -620,8 +663,18 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
         const auto map = map_trace::opened(open_map::from_memory(generated.document));
         const auto generation = capture_fixture(*map, "mixed");
         hosted_seed_report hosted;
-        const auto crossed = std::ranges::any_of(
-            generated.ingredients, [](const auto& ingredient) { return ingredient.kind == map_kind::crossed_floors; });
+        const auto holds = [&](map_kind kind) {
+            return std::ranges::find(generated.ingredients, kind, &ingredient_borders::kind) !=
+                   generated.ingredients.end();
+        };
+        const auto crossed = holds(map_kind::crossed_floors);
+        const auto painted = holds(map_kind::paint);
+        const auto touch = [&](map_kind a, map_kind b) {
+            const auto [left, right] = std::minmax({a, b});
+            if (verified_here)
+                ++pairs[static_cast<std::size_t>(left)][static_cast<std::size_t>(right)];
+            house_over_crossed_floors |= !painted && left == map_kind::buildings && right == map_kind::crossed_floors;
+        };
         const auto compare = [&](map_kind kind, const scene_scope& scope) {
             auto& counts = results[static_cast<std::size_t>(kind)];
             const std::string name = std::string("mix-") + std::string(kind_name(kind));
@@ -647,10 +700,7 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
                 for (const auto& other : generated.ingredients) {
                     if (other.kind == ingredient.kind || !std::ranges::any_of(other.borders, near))
                         continue;
-                    const auto left = static_cast<std::size_t>(std::min(ingredient.kind, other.kind));
-                    const auto right = static_cast<std::size_t>(std::max(ingredient.kind, other.kind));
-                    if (verified_here)
-                        ++pairs[left][right];
+                    touch(ingredient.kind, other.kind);
                 }
             });
         }
@@ -675,12 +725,12 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
                 const auto window =
                     scope_for(std::min(previous.x, next.x) - margin, std::min(previous.z, next.z) - margin,
                               std::max(previous.x, next.x) + margin, std::max(previous.z, next.z) + margin);
-                if (compare(a.kind, window) && verified_here)
-                    ++pairs[left][right];
+                if (compare(a.kind, window))
+                    touch(a.kind, b.kind);
             }
         hosted.report(seed);
     }
-    MESSAGE("mixed maps=" << count << " C# accepted=" << verified << " without C# acceptance=" << rejected
+    MESSAGE("mixed maps=" << seeds.size() << " C# accepted=" << verified << " without C# acceptance=" << rejected
                           << " separated plant and water maps=" << separated);
     if (export_samples)
         return;
@@ -709,7 +759,7 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
             else
                 report_compared(a, counts.compared);
         }
-        if (counts.maps == 0)
+        if (counts.maps == 0 || (ordinary && counts.compared_windows == 0))
             missing_ingredients.append(" ").append(a);
         MESSAGE(a << " maps=" << counts.maps << " windows=" << counts.windows << " equal=" << counts.equal
                   << " compared=" << counts.compared_windows << " refused=" << counts.refused_windows
@@ -743,6 +793,10 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
                                                         << " height=" << maximum_roundoff.height);
     MESSAGE("unseen ingredients:" << (missing_ingredients.empty() ? " none" : missing_ingredients));
     MESSAGE("unseen ingredient pairs:" << (missing_pairs.empty() ? " none" : missing_pairs));
+    if (ordinary) {
+        CHECK_MESSAGE(missing_ingredients.empty(), "The ordinary mixes compare no" << missing_ingredients);
+        CHECK_MESSAGE(house_over_crossed_floors, "No ordinary mix has a window over a building and crossed floors");
+    }
     if (hosted_sweep() || require_coverage)
         CHECK_MESSAGE(rejected == 0, "Some generated maps have no C# acceptance");
     if (require_coverage) {

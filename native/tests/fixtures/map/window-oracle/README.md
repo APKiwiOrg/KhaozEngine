@@ -36,10 +36,23 @@ stair. A posed room ring can also carry one. The opt-in
 `--test-suite=map_window_oracle_map_ring_stair` requires and counts a standalone stair carried
 only by its ring. Its shared omission is tracked in #2605.
 
-The three opt-in format 9 windows require `far-wall` or `wall-2-0` in both answers when
-the window reads no patch of the strip (#2585). Format 10 stores the wall's real position and
-includes it in the first two windows. The third fixture, `seed-unread-moved-wall.json`, has
-a wall over no ground that format 10 still misses.
+A wall or stairs belong to every window that their lines touch, whatever floor stores them and whatever lies under them.
+The seven opt-in format 9 windows ask for that where the window reads no patch of the record (#2585), and all seven are
+red today. A window of format 9 finds such a wall only when it also reaches the ground of the patch that stores it. Format 10
+stores the real position and brings every one of them that any ground touches. It still misses the wall over no ground.
+
+| Map in `solid/` | What lies under the wall or the stairs |
+|---|---|
+| `seed-unseen-strip.json`, `seed-neither.json` | Ground of a still floor. The corners of its lines belong to two moved floors |
+| `seed-unread-moved-wall.json` | Nothing |
+| `wall-beside-ground.json` | Nothing. Ground of a still floor ends where the wall starts |
+| `wall-over-other-floor.json` | Ground of a still floor, along the whole wall |
+| `wall-over-storing-floor.json` | Ground of the floor that stores the wall, in another patch than the one that stores it |
+| `stairs-over-other-floor.json` | Ground of a still floor, along the whole line that carries the stairs |
+| `wall-over-floor-of-lines.json` | Ground of the floor of its lines. Every window finds this wall, so the ordinary run asks for it |
+
+Only the floor of the lines counts as the wall's own. Ground of the floor that stores the wall does not bring it, because
+the window then reads that floor's patch under the wall and not the one far away with the record.
 
 From the CTest build directory, run the C++ cases with
 `./src/worlddata/khaoz_native_map_seed_tests --test-suite=map_window_oracle_unread_walls`.
@@ -51,10 +64,23 @@ for the far-wall, far-strip and plants families, and at least five link comparis
 The crossed-floor family requires wall and stair comparisons. It includes a moved floor whose
 slot crosses the window while its ground sits beside it, and whose wall or stair uses a line
 from another moved floor. The stair and wall cases at that boundary also run in the directed suite.
-The crossed-floor sweep and mixes containing it can count one #2585 wall omission in a window
-when both answers lack that wall, the narrow view never read its storage patch, no record
-in a read patch names that floor, and no floor or ceiling cell touches the wall's real box.
-The other answer checks still apply to that window.
+The crossed-floor sweep and mixes containing it can count one #2585 omission in a window when both answers lack a wall or
+stairs that the map itself stores, the narrow view never read the patch of the record, and no record in a read patch names
+that floor. Two groups are accepted and counted apart. "Wall over no ground" has no floor or ceiling cell at its real box.
+"Wall or stairs of the map at ground of another floor only" has such a cell, and none of the floor of its lines. A wall with
+a cell of the floor of its lines stays red, and so do stairs over no ground. What a placed building loses is red in a group
+of its own, because a window finds a building by the box around its floors, rooms, objects and lights, and not by its
+lines (#2603). The other answer checks still apply to that window.
+
+`--test-suite=map_window_oracle_long_fractions` has the only far rings and grids on cells with a long fraction, such as
+0.33333333 m or five nanometres. The edge of such a patch can lie less than 0.1 mm beside a multiple of 128 m, and the
+quotient of that edge and the cell size then has more digits than an exact number holds. No map of the family sweep or
+of the mixes has such cells, so a fault there is never one of long fractions. Four windows at each such edge have
+borders 0.0000001 m beside the multiple.
+A refusal that both answers share is a fault there, with one exception. The windows of its three grids also ask for a
+border at the float next to zero. No exact number holds a border closer to zero than 2^-62 m, so both answers have to
+refuse exactly those windows. No other suite asks for such a border on a grid. The grids of the family sweep and of the
+mixes take borders 0.0625 m and 0.125 m beside zero, and the sweep requires that every window of a grid is compared.
 
 Run a crossed-floor-only range with `KE_MAP_WINDOW_ORACLE_KIND=crossed-floors` and
 `KE_MAP_WINDOW_ORACLE_FAMILY_INDEXED=1`. The first seed and count then index maps within
@@ -203,6 +229,11 @@ answers are counted separately from pair coverage. The sweep keeps going and giv
 window counts for each whole refusal and the number of mixes whose plant and water floors were
 separated. Only maps listed in the C# receipt contribute pair coverage. The hosted coverage switch
 makes gaps and rejected maps fail the run.
+
+The ordinary run compares the fixed seeds of `ordinary_mixes`. Together they hold every family, and one of them has a
+window over a placed building and crossed floors. A family that none of them compares makes the run red, so choose the
+seeds again after a new family, which changes what each seed holds. Every mix prints its families, also with
+`KE_MAP_WINDOW_ORACLE_EXPORT_ONLY=1`. `KE_MAP_WINDOW_ORACLE_MIX_SEEDS` takes a row of seeds instead of the list.
 
 Use `KE_MAP_WINDOW_ORACLE_KIND` to run only one family and `KE_MAP_WINDOW_ORACLE_SAVE` with an
 existing output directory to save the generated documents. The managed console command

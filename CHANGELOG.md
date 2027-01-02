@@ -48,6 +48,12 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   buildings that paint one floor with such a patch between them. Ground that starts less than a cell beside a window is
   now always in it, also when nothing else brings that floor. So is a moved floor whose own cell numbers are very large,
   which the rounding of these numbers could hide from a window beside it or over its edge.
+- A room whose floor and ceiling have cells of two sizes with many digits, such as 2147483647/2147483629 m, opens. Its
+  window was refused as `NotRepresentable`. So was a window with its border just beside a multiple of 128 metres, and a
+  question at a place there, where a floor has cells of such a size, 33333333/100000000 m for one. The cell of a place
+  needs only its whole number to fit now, and not the fraction that gives it. Water near rooms over more than 4,194,304
+  floor cells of such a size is refused with `MaxBoundCells` now. The last release compiled it, because its count never
+  ran there.
 - A window of a map that asks for some roles of ground alone, or cuts the height, gives each record together with what
   it names. A room over the ceiling of a cave could come without its parent when only the footprint of the cave had
   asked for that ceiling, and the answer still said that it was complete.
@@ -62,7 +68,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   such a room said that its geometry is missing.
 - A scene window over a part of a placed building that stands beyond its floors, such as the walls of a porch, stairs at
   an outside wall or the room of a shed, holds these records, so the walls are drawn and solid there. A window had them
-  only when it also lay over the ground that stores them.
+  only when it also lay over the ground that stores them. A wall or stairs that reach out of the box around the floors,
+  rooms, objects and lights of the building are still missed there, as in the last release (#2603).
 - A scene window of a map finds a water body at its transformed place, as it does with a light and a marker. A body
   that was moved with a building before unpacking was found at its old place, and a window at the new place missed it.
 - An object is a roof in every window of a map as soon as the map or any standing building names it. Before, a window
@@ -791,6 +798,12 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 - Reduce CPU cost when certifying triangle water beds while preserving the packed atlas, exact reconstruction
   bound and refusal order.
+- A ground path map keeps a slope that a body may walk down when a narrow strip of a neighbouring tile lies beside it.
+  A strip that is no wider than the recorded drift of its own triangle no longer refuses the slope. A map whose
+  terrain has such drift is stored with evidence encoding 6. A file with encoding 5 is refused and has to be baked
+  again with this engine. Navigation squares that were cut from an older bake can still be read, but they lack some
+  slopes, so cut them again after the new bake. Exact terrain keeps every byte of its bake.
+  [#2606](https://github.com/APKiwiOrg/KhaozEngine/issues/2606)
 - Prepare terrain descent certificates with shared exact fractions and reuse clipped columns and identical steep
   bands across links in one preparation call. Axis-aligned clipping and precomputed face height planes
   reduce the exact arithmetic in each column. Certificates, routes and refusals retain their previous results.
@@ -1640,6 +1653,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `LoadSkinnedMesh` or `CreateSkinnedMeshView`.
 - An external glTF image is named by the file its bytes come from. A name with a percent escape and a `..` could take
   the identity of another file, so a model could draw with the picture of a model loaded before it.
+- A `ChatBox` that stands at its last line stays there when its height changes. When it became lower, it showed older
+  lines.
 - Fixed `AutomationHost.Dispose` hanging on macOS 27.3 while its listener waited for a connection. The listener
   now accepts with a cancellable call that disposal cancels before it stops the listener. (Closes #2221)
 

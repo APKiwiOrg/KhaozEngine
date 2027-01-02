@@ -110,7 +110,7 @@ internal static class MapSceneAcquisition
                 var (box, finds) = windows.Open(window);
                 if (asked) Discover(box, finds);
             }
-            var built = new List<MapSpaceFootprint>();
+            var built = new MapSceneBuiltFootprints(data, preparation);
             bool main = foliageRequest is null || scope.Channels != 0;
             DiscoverGround(scope.Surfaces, main);
             foreach (var seat in foliageRequest?.Seats ?? []) DiscoverGround(seat);
@@ -137,8 +137,7 @@ internal static class MapSceneAcquisition
                         Discover(bounds, k => k.Kind == "Patch" && deps.Any(d => d.Id == data.NativePatches[k].Key.SurfaceId));
                     }
                 var enumeration = MapEffectiveResolutionKernel.Enumerate(owner.Input, data.Assets, metadataOnly: true);
-                built.AddRange(enumeration.Children.OfType<MapPrefabRecordChild>().Select(r => r.Value).OfType<MapSpaceFootprint>()
-                    .Where(f => new[] { f.Lower.SurfaceId, f.Upper.SurfaceId }.Any(id => id is not null && data.NativeRefs.ContainsKey(id))));
+                built.Add(enumeration);
                 foreach (var placed in enumeration.Children.OfType<MapPrefabPlacementChild>().Where(p => p.Value.Y is null))
                 {
                     var pose = enumeration.Transforms["Placement:" + placed.Value.Id];
@@ -169,8 +168,10 @@ internal static class MapSceneAcquisition
             using var inputPreparation = admission.BeginPreparation();
             admission.ReserveBytes(checked(4096L + 128L * owners.Count + 128L * nativeNeeded.Count));
             var input = Merge(data, owners.Select(id => data.Owners[id]).ToArray());
+            var footprints = built.Placed();
             var (acquiredNative, nativeOwnership, nativeDigests, nativeHeld) = AcquireNativeOwned(data, nativeNeeded, admission, scope.Surfaces.Limits, waterDependencies,
-                windows, data.PosedFloors || built.Count != 0 ? new(data, windows, nativeDeclared, built) : null);
+                windows, data.PosedFloors || footprints.Count != 0 ? new(data, windows, nativeDeclared, footprints) : null);
+            built.Release();
             int acquiredPatchCount = acquiredNative.Patches.Count;
             foreach (var patch in acquiredNative.Patches) input.Surfaces.Patches.Add(patch.Key, patch.Value);
             foreach (var surface in acquiredNative.Refs.Where(s => s.Role == MapSurfaceRole.PaintOverride))

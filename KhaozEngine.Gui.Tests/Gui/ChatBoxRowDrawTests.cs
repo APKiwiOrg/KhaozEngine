@@ -248,6 +248,33 @@ public sealed class ChatBoxRowDrawTests
         Assert.Equal(Names(0, rows), Texts(sink));
     }
 
+    [Theory]
+    [InlineData(-60f)]
+    [InlineData(60f)]
+    public void A_new_height_keeps_the_end_in_view_and_a_place_that_was_scrolled_to(float change)
+    {
+        ChatBox atEnd = Box(Numbered(100)), scrolled = Box(Numbered(100));
+        atEnd.ShowTimestamps = scrolled.ShowTimestamps = false;
+        atEnd.RefreshLayout(Narrow, Sydney);
+        scrolled.RefreshLayout(Narrow, Sydney);
+        ScrollUp(scrolled, 10f);
+        string first = Shown(scrolled)[0];
+
+        atEnd.Bounds = scrolled.Bounds = BoxBounds with { Height = BoxBounds.Height + change };
+        atEnd.RefreshLayout(Narrow, Sydney);
+        scrolled.RefreshLayout(Narrow, Sydney);
+
+        Assert.Equal("message 99", Shown(atEnd)[^1]);
+        Assert.Equal(first, Shown(scrolled)[0]);
+
+        static List<string> Shown(ChatBox box)
+        {
+            var sink = new RecordingSink();
+            box.DrawHistoryRows(ref sink);
+            return Texts(sink);
+        }
+    }
+
     [Fact]
     public void A_nearly_full_bottom_aligned_history_draws_every_row()
     {

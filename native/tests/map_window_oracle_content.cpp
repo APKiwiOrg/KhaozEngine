@@ -122,40 +122,37 @@ class window_geometry {
         return false;
     }
 
-    bool strip_over_no_ground(const map_effective_view& view, const wall_strip& strip) {
-        auto points = chain_points(view, strip.lower_chain);
-        const auto upper = chain_points(view, strip.upper_chain);
-        if (points.size() < 2 || points.size() != upper.size())
-            return false;
-        points.insert(points.end(), upper.begin(), upper.end());
-        window_geometry wall_box(polygon_extent(points));
-        for (const auto& read : view.reads) {
-            const auto* surface = view.surface(read.key.surface_id);
-            if (!surface || !read.payload)
-                return false;
-            if (static_cast<surface_role>(surface->ground.role) == surface_role::paint_override)
-                continue;
-            const auto patch = read.payload->data();
-            const auto pose = pose_for(surface->pose);
-            const auto corners = grid_rectangle(surface->ground.frame, pose_ptr(pose), patch_rectangle_at(patch));
-            if (!corners)
-                return false;
-            if (!wall_box.hits(*corners))
-                continue;
-            const auto width = static_cast<std::size_t>(patch.rectangle.width);
-            for (std::size_t at = 0; at < patch.cells.size(); ++at) {
-                if ((patch.presence[at / 64] & (std::uint64_t{1} << (at % 64))) == 0)
-                    continue;
-                const auto x = patch.rectangle.min_x + static_cast<std::int32_t>(at % width);
-                const auto z = patch.rectangle.min_z + static_cast<std::int32_t>(at / width);
-                const auto polygon =
-                    authored_cell(fp_, *surface, patch.key, z * static_cast<std::int32_t>(slot_cells_per_side) + x);
-                const auto* cell = std::get_if<cell_polygon>(&polygon);
-                if (!cell || wall_box.hits(*cell))
-                    return false;
-            }
+    std::optional<wall_ground> ground_at(const map_effective_view& view, const topology_record& record) {
+        real_line line;
+        if (const auto* link = std::get_if<vertical_link>(&record.value)) {
+            auto found = wall_ground::none;
+            for (const auto list : carriers_of(*link))
+                for (const auto ref : list) {
+                    const auto carrier = view.record(ref);
+                    const auto at = carrier.record && !std::holds_alternative<vertical_link>(carrier.record->value)
+                                        ? ground_at(view, *carrier.record)
+                                        : std::nullopt;
+                    if (!at)
+                        return std::nullopt;
+                    found = std::max(found, *at);
+                }
+            return found;
         }
-        return true;
+        if (const auto* strip = std::get_if<wall_strip>(&record.value)) {
+            if (!add(view, strip->lower_chain, line) || !add(view, strip->upper_chain, line))
+                return std::nullopt;
+        } else if (const auto* portal = std::get_if<cave_portal>(&record.value)) {
+            for (const auto& corner : portal->interval)
+                if (!add(view, corner, line))
+                    return std::nullopt;
+        } else if (const auto* chain = std::get_if<boundary_chain>(&record.value)) {
+            for (const auto& corner : chain->vertices)
+                if (!add(view, corner.vertex, line))
+                    return std::nullopt;
+        } else {
+            return std::nullopt;
+        }
+        return ground_at(view, line);
     }
 
     bool hits_patch(const effective_surface& surface, const surface_patch_view& patch) {
@@ -232,6 +229,67 @@ class window_geometry {
         const auto value = surface_vertex(fp_, floor->ground.frame, pose_ptr(pose), vertex.address);
         const auto* point = std::get_if<exact_xz>(&value);
         return point ? std::optional(*point) : std::nullopt;
+    }
+
+    struct real_line {
+        std::vector<exact_xz> points;
+        std::set<std::string_view> floors;
+    };
+
+    bool add(const map_effective_view& view, const lattice_vertex& corner, real_line& line) {
+        const auto point = placed_vertex(view, corner);
+        if (!point)
+            return false;
+        line.points.push_back(*point);
+        line.floors.insert(corner.surface_id);
+        return true;
+    }
+
+    bool add(const map_effective_view& view, record_ref reference, real_line& line) {
+        const auto found = view.record(reference);
+        const auto* chain = found.record ? std::get_if<boundary_chain>(&found.record->value) : nullptr;
+        return chain && std::ranges::all_of(chain->vertices,
+                                            [&](const chain_vertex& corner) { return add(view, corner.vertex, line); });
+    }
+
+    std::optional<wall_ground> ground_at(const map_effective_view& view, const real_line& line) {
+        if (line.points.size() < 2)
+            return std::nullopt;
+        window_geometry box(polygon_extent(line.points));
+        auto found = wall_ground::none;
+        for (const auto& read : view.reads) {
+            const auto* surface = view.surface(read.key.surface_id);
+            if (!surface || !read.payload)
+                return std::nullopt;
+            if (static_cast<surface_role>(surface->ground.role) == surface_role::paint_override)
+                continue;
+            const auto patch = read.payload->data();
+            const auto pose = pose_for(surface->pose);
+            const auto corners = grid_rectangle(surface->ground.frame, pose_ptr(pose), patch_rectangle_at(patch));
+            if (!corners)
+                return std::nullopt;
+            if (!box.hits(*corners))
+                continue;
+            const auto width = static_cast<std::size_t>(patch.rectangle.width);
+            for (std::size_t at = 0; at < patch.cells.size(); ++at) {
+                if ((patch.presence[at / 64] & (std::uint64_t{1} << (at % 64))) == 0)
+                    continue;
+                const auto x = patch.rectangle.min_x + static_cast<std::int32_t>(at % width);
+                const auto z = patch.rectangle.min_z + static_cast<std::int32_t>(at / width);
+                const auto polygon =
+                    authored_cell(fp_, *surface, patch.key, z * static_cast<std::int32_t>(slot_cells_per_side) + x);
+                const auto* cell = std::get_if<cell_polygon>(&polygon);
+                if (!cell)
+                    return std::nullopt;
+                if (!box.hits(*cell))
+                    continue;
+                if (line.floors.contains(read.key.surface_id))
+                    return wall_ground::floor_of_its_lines;
+                found = wall_ground::other_floor;
+                break;
+            }
+        }
+        return found;
     }
 
     std::vector<exact_xz> chain_points(const map_effective_view& view, record_ref reference) {
@@ -535,6 +593,7 @@ solid_topology_check compare_authored_topology(const scoped_scene& narrow, const
     const auto whole_view = whole.surface_view();
     const auto& inventory = raw.view();
     window_geometry window(scope.surfaces);
+    const auto& own_floors = whole.generation().lease().picture().surfaces;
     std::ostringstream ground_errors;
     if (draws_terrain)
         require_authored_ground(ground_errors, window, raw, narrow_view, whole_view, result.ground);
@@ -566,18 +625,34 @@ solid_topology_check compare_authored_topology(const scoped_scene& narrow, const
             result.walls.push_back(row.reference);
             continue;
         }
-        if (request.allow_unread_wall && wall && !in_narrow && !in_whole && !result.unread_wall &&
-            unread_wall_is_unreferenced(narrow_view, row.reference.anchor) &&
-            window.strip_over_no_ground(inventory, std::get<wall_strip>(record.value))) {
-            result.unread_wall = row.reference;
-            continue;
+        const bool solid = wall || std::holds_alternative<vertical_link>(record.value);
+        const bool of_the_map = std::ranges::any_of(
+            own_floors, [&](const map_surface& floor) { return floor.row->id == row.reference.anchor.surface_id; });
+        if (request.allow_unread_wall && solid && of_the_map && !in_narrow && !in_whole && !result.unread_wall &&
+            unread_wall_is_unreferenced(narrow_view, row.reference.anchor)) {
+            const auto stands = window.ground_at(inventory, record);
+            if (stands == wall_ground::other_floor || (wall && stands == wall_ground::none)) {
+                result.unread_wall = row.reference;
+                result.unread_wall_ground = *stands;
+                continue;
+            }
         }
         result.missing +=
             " missing authored " + std::string(record_type_name(record.value)) + ' ' + std::string(record.id);
         result.missing += in_narrow ? " whole" : in_whole ? " narrow" : " narrow and whole";
+        if (solid && !of_the_map)
+            result.missing += of_a_placed_building;
         result.missing += ';';
     }
     return result;
+}
+
+std::optional<wall_ground> ground_at_record(const map_effective_view& whole_map, std::string_view id) {
+    const auto row = std::ranges::find(whole_map.records, id, [](const auto& held) { return held.reference.id; });
+    if (row == whole_map.records.end())
+        return std::nullopt;
+    const auto found = whole_map.record(row->reference);
+    return found.record ? window_geometry(whole_map.scope).ground_at(whole_map, *found.record) : std::nullopt;
 }
 
 void add_compared(compared_content& total, const compared_content& next) {

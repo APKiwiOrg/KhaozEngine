@@ -1,4 +1,5 @@
 #include "map_window_oracle_findings.hpp"
+#include "map_window_oracle_unread_wall.hpp"
 
 #include <doctest/doctest.h>
 
@@ -15,12 +16,16 @@ std::string_view name_of(finding kind) noexcept {
         return "limit in a window over 200 m";
     case finding::unread_wall:
         return "wall over no ground";
+    case finding::unread_wall_at_other_floor:
+        return "wall or stairs of the map at ground of another floor only";
     case finding::unavailable_plants:
         return "plants unavailable in both";
     case finding::short_limit:
         return "limit in a window up to 200 m";
     case finding::corrupt_reference:
         return "undeclared reference";
+    case finding::building_wall:
+        return "wall or stairs of a placed building";
     case finding::roof:
         return "roof";
     case finding::seat:
@@ -36,7 +41,8 @@ std::string_view name_of(finding kind) noexcept {
 } // namespace
 
 bool accepted(finding kind) noexcept {
-    return kind == finding::long_limit || kind == finding::unread_wall || kind == finding::unavailable_plants;
+    return kind == finding::long_limit || kind == finding::unread_wall || kind == finding::unread_wall_at_other_floor ||
+           kind == finding::unavailable_plants;
 }
 
 std::optional<finding> finding_of(const comparison& answer, const scene_scope& scope) {
@@ -52,6 +58,8 @@ std::optional<finding> finding_of(const comparison& answer, const scene_scope& s
     if (answer.narrow_reference_corrupt)
         return finding::corrupt_reference;
     const std::string_view text = answer.description;
+    if (text.find(of_a_placed_building) != std::string_view::npos)
+        return finding::building_wall;
     if (text.find("authored roof") != std::string_view::npos)
         return finding::roof;
     if (text.find("authored seat") != std::string_view::npos)
@@ -69,7 +77,7 @@ void finding_groups::observe(std::uint32_t seed, const comparison& answer, const
     if (const auto kind = finding_of(answer, scope))
         add(*kind, seed);
     if (!answer.unread_wall.empty())
-        add(finding::unread_wall, seed);
+        add(answer.unread_wall_at_other_floor ? finding::unread_wall_at_other_floor : finding::unread_wall, seed);
     if (answer.whole_problem.find("plants Unavailable") != std::string::npos && answer.result != outcome::difference)
         add(finding::unavailable_plants, seed);
 }

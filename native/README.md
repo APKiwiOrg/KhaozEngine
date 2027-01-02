@@ -13,7 +13,7 @@ matches the RID. The Windows build uses an x64 MSVC developer shell. Qualified b
 native inputs from the current commit. In the example, `native_build` is an absolute path
 to a new directory. The shipping build matrix and toolchains come from
 [`ci/build-recipe.json`](ci/build-recipe.json). Product CI installs the recipe's exact build tools from
-SHA-256-pinned release archives on every shipping RID. CI caches the archives by RID and recipe hash, verifies restored archives before extraction and downloads replacements for any
+SHA-256-pinned release archives on every shipping RID. CI caches the Linux and macOS archives by RID and recipe hash, verifies restored archives before extraction and downloads replacements for any
 that fail verification. Failed downloads retry with increasing delays. Qualified staging compares
 the recorded tool versions, compiler and build image with the recipe. The macOS and Windows image
 rules allow the hosted image to roll, and so does the AppleClang rule. Windows builds select MSVC
@@ -4961,8 +4961,9 @@ ceiling of each footprint under it (`effective_bound_slots`). Their ground may l
 [`scene_slots`](src/worlddata/map/scene_slots.hpp) asks for the same slots, also for the footprints of placed buildings
 that end at ground of the map (`scene_built_footprint`), and the scene reads the patches in them that it does not have
 yet. The opened map keeps the cells of these footprints. `footprint_bytes` counts them, and no limit refuses them,
-because C# keeps none and opens the same map. A patch with a list is read again, as a whole, when any of its records
-lies over the scene (`scene_reach`). A view that meets a patch which its scene did not read whole is incomplete with
+because the opened map of C# keeps none and opens as well. So from about 227 cells on C++ holds more for such a room
+than C# counts for it. A patch with a list is read again, as a whole, when any of its records lies over the scene
+(`scene_reach`). A view that meets a patch which its scene did not read whole is incomplete with
 `unloaded` (`acquisition_window::holds_whole`) and takes nothing from it. `window_expansion::whole` is the only way by
 which a patch becomes one that the window meets. The window over painted buildings asks for cells and heights alone
 (`acquisition_request::ground_alone`). A list of names is charged before it is made and stays charged in the inventory
@@ -5847,7 +5848,8 @@ lowest cell first, which gives the first face in key order. Each batch computes 
 use the coordinate directly, including a shift and mask for a power-of-two denominator. The first-face, cell, and
 parent queries share one evaluator. It uses the same integer areas for containment and height when dyadic coordinates and a common height scale pass
 the 126-bit bound before multiplication. Otherwise it uses the interval predicate and wide height arithmetic.
-A height is exact and only its reduced value has to fit 64-bit parts. Affine sides and exact values also use
+A height is exact and only its reduced value has to fit 64-bit parts. The cell under a place and the cells of a window need
+only their whole numbers to fit, and not the fraction that gives them. Affine sides and exact values also use
 bounded arithmetic for inline coefficients when their operand lengths prove the sums fit.
 Split-parent faces whose centres have non-dyadic horizontal coordinates use the wide evaluator. `map/ground_legacy.hpp` keeps the float recipes of the old tile ground and
 of the foliage support grid. Turned and scaled surfaces are not covered.
@@ -8773,8 +8775,10 @@ The Linux jobs `Build: native-linux-<arch>` and `Test: native-worlddata-linux-<a
 or merge group restore the objects that the last build on `main` saved and compile with `--objects`.
 The key is `native-objects-v1-<build or worlddata>-<rid>-<hash>-<run id>`, restored by prefix. The hash
 covers the build recipe, the manylinux Dockerfile, its package lists and their install script. A failed
-restore compiles everything without the cache. Every other event compiles everything, and no pull request
-or merge group saves.
+restore compiles everything. Every other event compiles everything, and no pull request or merge group saves.
+A build that compiles everything still runs GCC through ccache, with `--compile-all`. ccache adds
+`-fdiagnostics-urls=always` to each GCC command, and GCC writes its options into the debug file, so a build without
+ccache has another build ID.
 
 An explicit qualified Mac build can use the recipe ccache with `--objects`. It runs the launcher for
 C, C++, Objective-C and Objective-C++, with direct mode disabled. The compiler check hashes the
@@ -8782,7 +8786,9 @@ actual Apple Clang drivers and macOS SDK identity. A cached build verifies that 
 or their Xcode stubs. Mac builds remove `CCC_OVERRIDE_OPTIONS`. The preprocessor wrapper hashes flags and the
 raw bytes of dependency files, including SDK headers. Qualified Mac builds record the toolchain in their
 build receipt. A clean library run builds the Mac without ccache. Apple Clang builds of Jolt
-omit timestamps in its precompiled header, including builds without ccache. The engine's own
+omit timestamps in its precompiled header, including builds without ccache. GCC builds of Jolt use
+`-fno-var-tracking`, because GCC 14.2 can write other variable locations for the same source, which gives an equal
+library another build ID. A debugger shows fewer local variables inside Jolt there. The engine's own
 precompiled headers remain disabled in qualified builds. Before each Mac cache lookup, ccache runs the preprocessor
 for the translation unit, so `Build: native-osx-arm64` still catches missing includes with warm objects.
 A same-repository PR or merge group restores the newest main archive matching the Xcode and SDK digest
@@ -8862,6 +8868,11 @@ oldest one after the last mark. A rerun counts only while no newer one is done. 
 
 Maintenance keeps the newest archive on `main` for each Linux object job and platform, the Mac build,
 each shader runner OS and architecture, and the sanitizer objects. It trims even when no library is due.
+Of the downloads that `DOWNLOAD_CACHE_PREFIXES` names, the Windows NuGet packages and the build tool archives of Linux
+and macOS, an older copy goes only after a job has restored a newer one. A branch that still needs the older copy goes
+on without it. On Windows that took about 15 seconds more for NuGet, which starts from the newest copy. Windows keeps no
+copy of its build tools, because its jobs needed 12 to 16 seconds to restore and install them and 5 to 10 to install
+them straight from their releases.
 An incomplete or failed cache listing
 leaves the archives alone. If the pages disagree, maintenance logs the deferral and exits successfully unless a
 difference purge is due. A failed list request leaves the job red. An archive already removed counts as deleted.
@@ -8873,14 +8884,16 @@ those of the landing and a run of the landing reused objects, since any other sa
 reports a difference once, also after the issue was closed. A library run that failed for any other reason reports
 no difference. When GitHub lets the job down it leaves no mark, and the next one tries again.
 
-The repository budgets 8.5 GB for lasting caches and 10 GB during fills. The budget uses the measured Linux
-archives before higher compression, around 2.50 GB for one generation of the four jobs. Sanitizer objects use
-around 0.45 GB for their newest generation, shader stages use 0.12 GB, Windows NuGet uses 1.29 GB and the other
-caches use 0.84 GB. One Mac object archive is budgeted at 0.65 GB and brings the projected lasting total
-to 5.86 GB. With one replacement each for the native, sanitizer and shader archives, simultaneous fills
-are projected at 9.58 GB using the measured Linux sizes before level 9 compression. Trimming waits for the
-end of the next Product CI or Shader stage cache run. A second library run can save archives before then
-and take usage over 10 GB. [GitHub evicts archives in order of oldest access](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#usage-limits-and-eviction-policy)
+The repository budgets 8.5 GB for lasting caches and 10 GB during fills. One entry of each kind came to 5.9 GB on 2
+January 2027. The four Linux object jobs held 2.14 GB of it, the Mac objects 0.54 GB, the sanitizer objects 0.47 GB,
+Windows NuGet 1.55 GB, the build tool archives 0.21 GB, shader stages 0.12 GB and the other caches 0.85 GB. NuGet grows
+with every save, because a new copy starts from the one before. One replacement each for the native, sanitizer and
+shader archives brings the total to 9.2 GB. A landing that also changes the build recipe and a project file reaches 10.9
+GB, which is over GitHub's limit of 10 GB. The next trimming, at the end of the next Product CI or Shader stage cache
+run, removes the older objects. The older downloads go at the first trimming after a job has restored the new ones, and
+until then up to 7.6 GB stay.
+A second library run can save more archives before then.
+[GitHub evicts archives in order of oldest access](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#usage-limits-and-eviction-policy)
 when the cache exceeds its quota. An evicted archive can cost a rebuild. The same object checks still apply to any
 cache hit.
 Make room before adding a cache family and check both budgets. Windows caching waits until its budget is settled.
@@ -8903,10 +8916,17 @@ Three things turn reuse off, and `Scope` reads them in each pull request and mer
 A run that cannot read one of them compiles everything. The way back is a green library run and, for an open issue,
 its closing. After a real difference, every library run for the same native inputs stays red while the artifact of
 the landing exists, whatever other pull requests build. Reuse then stays off until a later native landing has a
-green comparison. The pull request run of that landing compiled everything, since reuse was off, so it is an
-honest partner. Once the artifact of the landing has expired, after seven days, the wrong library can no longer be
-compared. A Linux comparison can then take another run or find no partner and allow Linux reuse again.
-The Mac requires a successful clean comparison with a partner. The issue also holds reuse off until someone closes it.
+green comparison. The pull request run of that landing compiled everything, since reuse was off, and ran the same
+compiler commands, so it is an honest partner. Once the artifact of the landing has expired, after seven days, the
+wrong library can no longer be compared. A Linux comparison can then take another run or find no partner and allow
+Linux reuse again. The Mac requires a successful clean comparison with a partner. The issue also holds reuse off until
+someone closes it.
+
+Let the pull request that repairs the cause close the switch issue (`Closes #<number>`). Reuse then comes back by itself
+with the first green library run after the landing, and every day that the issue stays open longer costs each pull
+request the full build. If the difference needs no repair, close it by hand with the reason. No job closes it, because a
+green comparison does not show that the cause is gone. With reuse off both sides were compiled from nothing, so they are
+equal even while the cache would still serve a wrong object.
 
 The first and the last need no write right and do not wait for the job of `native-library.yml`. The switch issue is a
 record and a message. Only the trimming and that message depend on that job, so they come with the next Product CI
@@ -9024,7 +9044,8 @@ The required GPU roster is independent of CTest registration. Both ABI and drive
 must contain cases, and their filters are case-sensitive. Driver-free jobs require the `gpu.Abi.` cases,
 and the staged Vulkan job requires the `gpu.Device.` and `gpu.Wait.` cases. The macOS native suite also
 requires every case in `gpu-metal.txt`, and with a window server the Cocoa cases named in
-`check-required-tests.py`. A tooling test fails when CMake registers a GPU case that these lists lack.
+`check-required-tests.py`. That script also names the physics cases of Linux and macOS alone. A tooling test fails when
+CMake registers a case of any domain that no list names, or a list names one that CMake does not register.
 When `render` is selected, driver-free jobs require every `render.Abi.` and `render.Cpu.` case in
 `render.txt`, and the staged and sanitized Vulkan driver jobs require every `render.Device.` case. A
 tooling test fails when CMake registers a render case that the list lacks. The managed GPU candidate job

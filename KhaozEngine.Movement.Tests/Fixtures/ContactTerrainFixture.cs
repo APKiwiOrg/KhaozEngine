@@ -28,7 +28,8 @@ internal sealed class ContactTerrainFixture : IDisposable, IMovementAnalyticSupp
 
     internal ContactTerrainFixture(float height, bool terrainEvidence = false, NavAreaClassifier? classify = null,
         IMovementWaterField? water = null, Action<IPhysicsWorld, OrdinaryMovementRegistration.Builder>? extra = null,
-        bool otherDiagonal = false, float minX = -1f, float width = 1f)
+        bool otherDiagonal = false, float minX = -1f, float width = 1f,
+        MoveTuning? tuning = null, int maxEdgeProbeSteps = 64)
     {
         _otherDiagonal = otherDiagonal;
         _width = width;
@@ -41,7 +42,7 @@ internal sealed class ContactTerrainFixture : IDisposable, IMovementAnalyticSupp
             new(-8, height, 8), new(0, height, 8), new(width, 0, 8), new(8, 0, 8)];
         // Mirror certified tile ground. Capture reads the genuine mesh, while the registered movement selection
         // uses its exact height field and normal, as the installed terrain producer does.
-        Scene = new(Tuning, _height, _normal, extent: new(new(-20, -10, -20), new(20, 12, 20), -10, 10), water: water,
+        Scene = new(tuning ?? Tuning, _height, _normal, extent: new(new(-20, -10, -20), new(20, 12, 20), -10, 10), water: water,
             install: (world, builder) =>
             {
                 var handle = world.AddStatic(new TriangleMeshShape(_vertices, _indices), Pose.Identity);
@@ -51,7 +52,10 @@ internal sealed class ContactTerrainFixture : IDisposable, IMovementAnalyticSupp
                 extra?.Invoke(world, builder);
             });
         Context = ContactNavigationFixture.Context(Scene, water);
-        Capture = PhysicsNavBake.Capture(Context, Options with { MinX = minX, CaptureTerrainDescentEvidence = terrainEvidence }, classify ?? (_ => 0));
+        Capture = PhysicsNavBake.Capture(Context, Options with
+        {
+            MinX = minX, CaptureTerrainDescentEvidence = terrainEvidence, MaxEdgeProbeSteps = maxEdgeProbeSteps,
+        }, classify ?? (_ => 0));
     }
 
     public bool Matches(Func<float, float, float> height, Func<float, float, Vector3>? normal, OrdinaryGroundSpace space)

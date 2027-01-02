@@ -256,4 +256,112 @@ TEST_SUITE("nav_way_back") {
         const edge_world world(map);
         CHECK(world.place(world.at(1.45F, 1.22F, 0.6F)) == node{1, 7, 4});
     }
+
+    TEST_CASE(
+        "beside a crease of the edge a body turns to another place only where that lies nearer, and comes to an end") {
+        // The higher part of a ledge carries the body, and its step back can end on the other part. Outside the ground
+        // lies a step below the higher part and deeper below the other one, or an edge below both.
+        struct ledges {
+            float cell, high, low, below; // below: the ground outside of the higher part, zero outside of the other one
+        };
+        constexpr int side = 14;
+        int turned = 0, refused = 0;
+        for (const unsigned turn : {0U, 1U, 2U, 3U, 4U, 5U, 6U, 7U})
+            for (const auto& [cell, high, low, below] :
+                 {ledges{0.25F, 0.46F, 0.44F, 0.08F}, ledges{0.25F, 0.73F, 0.37F, 0.0F},
+                  ledges{0.5F, 0.52F, 0.42F, 0.14F}}) {
+                CAPTURE(turn);
+                CAPTURE(high);
+                const auto lies = [&](auto x, auto z, auto last) {
+                    if ((turn & 1U) != 0)
+                        x = last - x;
+                    if ((turn & 2U) != 0)
+                        z = last - z;
+                    return (turn & 4U) != 0 ? std::pair{z, x} : std::pair{x, z};
+                };
+                const auto height = [&](int x, int z) { return x >= 6 ? (z < 6 ? high : low) : z < 6 ? below : 0.0F; };
+                level_map map(side, side, 2);
+                map.cell = cell;
+                map.radius = 0.3;
+                map.reach = 0.9;
+                for (int z = 0; z < side; ++z)
+                    for (int x = 0; x < side; ++x) {
+                        const auto [to_x, to_z] = lies(x, z, side - 1);
+                        map.at({x >= 6 ? std::size_t{1} : std::size_t{0}, to_x, to_z}) = height(x, z);
+                    }
+                const edge_world world(nav_test::baked_beside_faces(map));
+                // The live body rests on the highest ground that it touches and can step onto.
+                const auto rests = [&](khaoz_nav_vector feet) {
+                    const auto origin = world.at(0.0F, 0.0F, 0.0F);
+                    float top = 0.0F;
+                    for (int z = 0; z < side; ++z)
+                        for (int x = 0; x < side; ++x) {
+                            const auto [to_x, to_z] = lies(x, z, side - 1);
+                            const auto beyond = [&](float from, int column) {
+                                return std::max(
+                                    std::abs(from - (static_cast<float>(column) + 0.5F) * cell) - cell / 2.0F, 0.0F);
+                            };
+                            if (std::hypot(beyond(feet.x - origin.x, to_x), beyond(feet.z - origin.z, to_z)) < 0.3F &&
+                                height(x, z) <= feet.y - origin.y + 0.4F)
+                                top = std::max(top, height(x, z));
+                        }
+                    return origin.y + top;
+                };
+                for (const float beyond : {0.03F, 0.05F, 0.19F})
+                    for (const float beside : {0.03F, 0.09F, 0.3F}) {
+                        CAPTURE(beyond);
+                        CAPTURE(beside);
+                        const auto [x, z] =
+                            lies(6.0F * cell - beyond, 6.0F * cell + beside, static_cast<float>(side) * cell);
+                        auto feet = world.at(x, z, high);
+                        auto place = world.ask(feet);
+                        for (int steps = 0; place.verdict == back; ++steps) {
+                            REQUIRE(steps < 40);
+                            const float dx = place.feet.x - feet.x, dz = place.feet.z - feet.z;
+                            const float away = std::hypot(dx, dz), part = std::min(1.0F, 0.067F / away);
+                            khaoz_nav_vector next{feet.x + dx * part, feet.y, feet.z + dz * part};
+                            next.y = rests(next);
+                            const auto then = world.ask(next);
+                            const bool allowed = world.allows(nav_test::back_rule, feet, next);
+                            if (then.verdict == back && !(then.cell == place.cell)) {
+                                const float left = std::hypot(then.feet.x - next.x, then.feet.z - next.z);
+                                CHECK(allowed == (left < away - 0.01F));
+                                ++(allowed ? turned : refused);
+                            }
+                            if (!allowed)
+                                break;
+                            feet = next;
+                            place = then;
+                        }
+                    }
+            }
+        CHECK(turned > 0);
+        CHECK(refused > 0);
+    }
+
+    TEST_CASE("a step back goes down no more than a step, though steps around the corner join the floor to the ledge") {
+        // The front ledge lies a step below the one that carries the body, and the floor a step below that.
+        level_map map(14, 14, 2);
+        map.radius = 0.3;
+        for (int z = 0; z < map.height; ++z)
+            for (int x = 0; x < map.width; ++x)
+                map.at({x < 6 ? std::size_t{0} : std::size_t{1}, x, z}) = x < 6 ? 0.0F : z < 6 ? 0.5F : 0.25F;
+        const edge_world world(baked(map));
+        for (const float beyond : {0.05F, 0.15F, 0.25F})
+            for (const float beside : {0.03F, 0.08F, 0.13F}) {
+                CAPTURE(beyond);
+                CAPTURE(beside);
+                const auto feet = world.at(1.5F - beyond, 1.5F + beside, 0.5F);
+                const auto place = world.ask(feet);
+                REQUIRE(place.verdict == back);
+                REQUIRE(feet.y - place.feet.y > 0.45F);
+                for (const float part : {0.5F, 1.0F}) {
+                    CAPTURE(part);
+                    const float x = feet.x + (place.feet.x - feet.x) * part,
+                                z = feet.z + (place.feet.z - feet.z) * part;
+                    CHECK(world.allows(nav_test::back_rule, feet, {x, feet.y, z}));
+                    CHECK_FALSE(world.allows(nav_test::back_rule, feet, {x, place.feet.y, z}));
+                }
+            }
+    }
 }

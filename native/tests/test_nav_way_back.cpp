@@ -351,6 +351,18 @@ TEST_SUITE("nav_way_back") {
         // The ground below is a stand too, and no way leads from there to the one on the kerb.
         CHECK(kerb.ask(kerb.at(1.42F, 1.11F, 0.0F)).verdict == yes);
         CHECK_FALSE(kerb.allows(back_rule, kerb.at(1.4F, 1.11F, 0.45F), kerb.at(1.42F, 1.11F, 0.0F)));
+        // A sunken body comes down by less than a step on a lower part from which no step leads up again.
+        auto parts = straight_ledge();
+        for (int z = 4; z < parts.height; ++z)
+            for (int x = 0; x < 6; ++x)
+                parts.at({0, x, z}) = ledge_height - 0.45F;
+        const edge_world sunken(baked(parts));
+        const auto feet = sunken.at(1.4F, 1.15F, ledge_height - 0.09F);
+        CHECK(sunken.place(feet) == node{1, 6, 5});
+        CHECK(sunken.allows(back_rule, feet, sunken.at(1.47F, 1.22F, ledge_height - 0.09F)));
+        const auto below = sunken.at(1.47F, 1.27F, ledge_height - 0.45F);
+        CHECK(sunken.ask(below).verdict == yes);
+        CHECK_FALSE(sunken.allows(back_rule, feet, below));
 
         // Two steps up from the ledge nobody goes back.
         auto raised = straight_ledge();

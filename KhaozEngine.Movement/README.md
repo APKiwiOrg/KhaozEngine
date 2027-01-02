@@ -1349,8 +1349,10 @@ anew on the first step that is refused.
 
 - The ground that carries the body is the nearest floor within its radius that is not below its feet, or else the
   nearest one in height. The stand is the centre of an accepted cell on that ground, so never one on a floor below the
-  edge, also where that lies little more than a step below. Along each axis it is at most two radii and one and a half
-  columns away. At an inner corner it is on the nearer side, and at an outer corner diagonally inside.
+  edge, also where that lies little more than a step below. Only where steps lead around a corner down to that floor are
+  the two one ground, and the nearest stand can lie on the floor. No step back leads down over the edge there either, so
+  a body whose straight way ends in such a drop ends `Blocked`. Along each axis the stand is at most two radii and one
+  and a half columns away. At an inner corner it is on the nearer side, and at an outer corner diagonally inside.
 - Stands less than a step higher or lower come first, by distance, so a body beside a ramp goes back along it. Only
   without one a step of the same ledge counts, up or down, and none that lies more than one step above the feet.
 - The captured columns check the way. Each column that the footprint touches holds ground for the body or is a hole. An
@@ -1373,9 +1375,15 @@ anew on the first step that is refused.
   obstacle, and `RouteApproachOptions.Stall` ends it with `Blocked`.
 - Over pieces such a route also relies on the blocks around its start, within three radii and four columns along each
   axis. When one of them goes, the mover plans anew or waits.
-- No step ends farther from the stand than it began, and none more than a quarter of the radius beside the straight line
-  there. One that ends where the body may stand counts only when it can walk on from there to the stand, so none leads
-  to a floor below. A missing block on the way is waited for like any other.
+- No step ends farther from the stand than it began, none more than a step of height below its start, and none more than
+  a quarter of the radius beside the straight line there. One that ends where the body may stand counts only when it can
+  walk on from there to the stand. A missing block on the way is waited for like any other.
+- A step can end a little lower, where another stand is the nearest. The body then goes on to that one, but only when it
+  lies at least a centimetre nearer than the first one did before the step. So the distance falls with every change, and
+  no body goes to and fro between two stands. Otherwise the step is refused, and the stall window ends the walk.
+- The mover steers only to where the body keeps its feet on the ground. One step at a run can reach past an edge where
+  one at a walk does not, so beside a crease of the edge a body that runs can end `Blocked` where a walking one comes
+  back.
 - Without such a stand the answer stays `Unreachable`, as on a ledge that is narrower than the body, also when the floor
   below has one. It also stays when no route leads from the stand to the goal. The body then keeps its place.
 - Some places beside a wall have no way back, because the wall takes the stands in reach, and from a few the way ends

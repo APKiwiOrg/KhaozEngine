@@ -3311,8 +3311,10 @@ costs nothing more.
   a step of height. A gap between floors of the same level joins them too. Where a slope rises more than a step for each
   column its heights look like an edge. It is none when the bake walks nearly as high a step between two stands beside
   it or farther along.
-- A step ends no farther from the stand and at most a quarter of the radius beside the straight line there. From its end
-  the stand has to be the answer still, or an ordinary walk away where the body may stand. So none leads to another level.
+- A step ends no farther from the stand, no more than a step of height below its start and at most a quarter of the
+  radius beside the straight line there. From its end the stand has to be the answer still, or an ordinary walk away
+  where the body may stand. Another stand can be the answer there too, when it lies at least a centimetre nearer than the
+  first one did from the start of the step. So the distance falls with each change, and two stands never take turns.
 
 ### Squares and blocks of a path map
 

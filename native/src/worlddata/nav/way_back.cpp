@@ -41,6 +41,10 @@ template <class Request, class Ground> void run_all(Request& request, const Grou
 /// What counts as no difference in height, as for a body that stands.
 constexpr double level = 0.001;
 
+/// How much nearer another place has to lie at the end of a step. It is far more than the coordinates of a large map
+/// round off, and it bounds how often a body can turn to another place.
+constexpr double nearer = 0.01;
+
 double squared(khaoz_nav_vector a, khaoz_nav_vector b) noexcept {
     const double dx = static_cast<double>(a.x) - b.x;
     const double dz = static_cast<double>(a.z) - b.z;
@@ -566,7 +570,10 @@ template <class Ground> bool steps_back(const Ground& ground, khaoz_nav_segment 
     if (!place)
         return false;
     const auto middle = ground.feet(*place);
-    if (!(squared(to, middle) <= squared(from, middle)) || !keeps_to_line(step, middle, ground.body().radius / 4.0))
+    // Steps can join the floor below an edge to the ledge around a corner, and the straight line leads over the edge.
+    const bool falls = static_cast<double>(from.y) - to.y > ground.body().step + level;
+    if (falls || !(squared(to, middle) <= squared(from, middle)) ||
+        !keeps_to_line(step, middle, ground.body().radius / 4.0))
         return false;
     footprint_request<typename Ground::column_source> sweep(ground.columns(), {from, from}, ground.areas(),
                                                             footprint_rule::near_edge);
@@ -578,8 +585,11 @@ template <class Ground> bool steps_back(const Ground& ground, khaoz_nav_segment 
         return false;
     endpoint_request standing(ground, to);
     run_all(standing, ground);
-    if (!standing.result())
-        return !ground.waits() && way_back(ground, to) == place;
+    if (!standing.result()) {
+        const auto next = way_back(ground, to);
+        return next && (next == place ||
+                        std::sqrt(squared(to, ground.feet(*next))) <= std::sqrt(squared(from, middle)) - nearer);
+    }
     // A body can also stand on another level there, or where no way leads on to the place.
     segment_request walk(ground, {to, middle}, true);
     run_all(walk, ground);

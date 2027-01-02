@@ -542,6 +542,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   drop are not the ones of the bake, on whole maps too. Such a drop said only `Blocked` before.
 - An exception or a missing answer in the first hold of a slope drop no longer breaks the next tick, on whole maps too.
 - The message of `NavBakeLoadStatus.EngineChanged` says that the map has to be baked again with this engine.
+- Native ABI 73 tells where a body near an edge can go back to.
+  - The verdict `KHAOZ_NAV_VERDICT_BACK` names a start that only has a way back, with the stand that it leads to. The
+    rule `KHAOZ_NAV_SEGMENT_BACK` checks the steps of that way.
 - A body that is nearer to an edge than its radius, or a little beyond it, finds its way back. `MoveToRange` answered
   `Unreachable` there on every tick, and the body stayed for good after a push, a `Reset`, a root or a goal that moved
   during its run for the edge. Its route now begins with the nearest stand that a straight way leads to.
@@ -551,7 +554,6 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     leads over the edge, also where the floor lies little more than a step below.
   - It also leads back from over an overhang that ends below the edge.
   - A ledge that is narrower than the body still answers `Unreachable`.
-  - `KHAOZ_NAV_VERDICT_BACK` names such a start and `KHAOZ_NAV_SEGMENT_BACK` is the rule for its steps.
 - A body that runs for an edge goes on with its run when its goal moves and the new route leads over the same edge
   first. A goal that moved on every tick called it back from each run, so it never left the ledge.
 - Before a body leaves the ground over an edge, or goes onto a slope that it only comes down, `MoveToRange` checks that its
@@ -1094,7 +1096,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 72 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 73 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)

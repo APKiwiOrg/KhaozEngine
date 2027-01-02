@@ -62,7 +62,7 @@ namespace KhaozEngine.Gui
 
     /// <summary>
     /// A modal dialog: dimmed scrim, centered panel auto-sized to its rows (clamped between <see cref="MinHeight"/>
-    /// and <see cref="MaxHeightFraction"/> of the viewport), a title bar, label/value content rows, and a footer
+    /// and <see cref="MaxHeightFraction"/> of the viewport, which wins in a low one), a title bar, label/value content rows, and a footer
     /// with a dismiss button (plus an optional primary action), or an N-button <see cref="FooterButtons"/> footer
     /// laid out right-to-left when set (index 0 rightmost, the default action). <see cref="Update(Pointer)"/>
     /// blocks the pointer over the whole <see cref="ScrimRect"/>, the same region the scrim dims, so the screen
@@ -246,7 +246,7 @@ namespace KhaozEngine.Gui
             float panelW = MathF.Max(Viewport.X * WidthFraction, footerMinWidth);
             float maxH = Viewport.Y * MaxHeightFraction;
             float contentW = MathF.Max(1f, panelW - LayoutHorizontal);
-            float totalH = Math.Clamp(LayoutTitleHeight + ContentHeight(contentW) + LayoutFooterHeight + LayoutVertical, MinHeight, maxH);
+            float totalH = MathF.Min(maxH, MathF.Max(MinHeight, LayoutTitleHeight + ContentHeight(contentW) + LayoutFooterHeight + LayoutVertical));
             float x = (Viewport.X - panelW) * 0.5f;
             float y = (Viewport.Y - totalH) * 0.4f;   // slightly above center
             return new Rect(x, y, panelW, totalH);

@@ -74,10 +74,11 @@ internal readonly partial struct WidgetPaint
         var box = Begin(bounds, style, state, ref part, opacity: opacity);
         Rect content = box.Content;
         var font = Font(null, style, state: state);
+        Vector2 units = FontUnits;
         bool hasIcon = icon is { Length: > 0 };
-        float side = hasIcon ? MathF.Min(MathF.Min(content.Width, content.Height), font.Ascent * scale) : 0;
+        float side = hasIcon ? MathF.Min(MathF.Min(content.Width, content.Height), font.Ascent * scale * units.Y) : 0;
         float gap = side > 0 && text.Length != 0 ? MathF.Min(Gap(style), MathF.Max(0, content.Width - side)) : 0;
-        float labelWidth = font.Measure(text).X * scale;
+        float labelWidth = font.Measure(text).X * scale * units.X;
         float desired = side + gap + labelWidth;
         if (desired > content.Width)
             content = WidgetMetrics.FitSides(bounds, content, desired, 4 * PassUnits.X);

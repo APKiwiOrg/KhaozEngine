@@ -82,6 +82,10 @@ internal readonly partial struct WidgetPaint
 
     private Vector2 PassUnits => new Vector2(_frame.Assets.DrawingFactor) / _frame.Space.Scale;
 
+    /// <summary>The units of this pass in one unit of a font that no caller has given.</summary>
+    private Vector2 FontUnits =>
+        new Vector2(((WindowTheme)_batch.FrameTheme!).PassScales.PixelsPerUnit(ThemePass.Default)) / _frame.Space.Scale;
+
     private static Rect Content(Rect bounds, WidgetMetrics metrics, float fallbackX, float fallbackY, bool multiline = false)
     {
         Vector4 pad = metrics.HasPad ? metrics.Pad : new(fallbackX, fallbackY, fallbackX, fallbackY);

@@ -15,6 +15,8 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <ostream>
+#include <span>
 #include <string>
 
 using namespace map_window_oracle;
@@ -61,9 +63,12 @@ TEST_CASE("a window over cells with a long fraction equals the whole map" *
     MESSAGE("long fractions maps=" << counts.maps << " windows=" << counts.windows
                                    << " compared=" << counts.compared_windows << " beyond exact numbers=" << beyond);
     CHECK_MESSAGE(counts.first_difference.empty(), counts.first_difference);
-    CHECK(counts.compared_windows == counts.windows - beyond);
     CHECK(beyond > 0);
-    CHECK(counts.refused_windows == beyond);
+    // No room is prepared over cells of five nanometres, and these windows ask for nothing else.
+    constexpr std::size_t only_rooms = 6;
+    CHECK(shared_refusals(std::span(&counts, 1)) == "rooms NotRepresentable in " + std::to_string(only_rooms) +
+                                                        ", scene NotRepresentable in " + std::to_string(beyond));
+    CHECK(counts.compared_windows == counts.windows - beyond - only_rooms);
     CHECK(counts.compared[compared_kind::rooms] > 0);
     CHECK(counts.compared[compared_kind::triangles] > 0);
 }

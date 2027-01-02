@@ -1,5 +1,7 @@
 #pragma once
 
+#include "map_window_oracle_maps.hpp"
+
 #include "worlddata/map/ground_lattice.hpp"
 #include "worlddata/map/ground_surface.hpp"
 #include "worlddata/map/patch_storage.hpp"
@@ -42,7 +44,11 @@ struct floor_spec {
     std::int32_t height;
     surface_role role = surface_role::support_floor;
     row_direction rows = row_direction::positive_z;
+    std::string_view painted_floor{};
 };
+
+inline constexpr std::uint16_t ground_material = 1;
+inline constexpr std::uint16_t paint_material = 3;
 
 class floor_rows {
   public:
@@ -53,7 +59,8 @@ class floor_rows {
         const auto length = static_cast<std::size_t>(side);
         const auto total = length * length;
         const std::vector<std::int32_t> heights((length + 1) * (length + 1), floor_.height);
-        const std::vector<surface_cell> cells(total, {1, 0, 0, 0, 0, 0});
+        const auto material = floor_.role == surface_role::paint_override ? paint_material : ground_material;
+        const std::vector<surface_cell> cells(total, {material, 0, 0, 0, 0, 0});
         std::vector<std::uint64_t> presence((total + 63) / 64, ~std::uint64_t{0});
         if (total % 64 != 0)
             presence.back() = (std::uint64_t{1} << (total % 64)) - 1;
@@ -81,6 +88,8 @@ class floor_rows {
         surface.role = static_cast<std::int64_t>(floor_.role);
         surface.frame =
             root_frame{{floor_.numerator, floor_.denominator}, {1, 100}, static_cast<std::int64_t>(floor_.rows), 0};
+        if (!floor_.painted_floor.empty())
+            surface.paint_target_surface_id = floor_.painted_floor;
         const auto digest = surface_digest(surface, patch_list_text(std::move(digests_), fp), fp);
         REQUIRE(digest);
         if (!std::exchange(map_.first_surface, false))
@@ -90,11 +99,19 @@ class floor_rows {
                       << R"(},"heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":")"
                       << (floor_.rows == row_direction::negative_z ? "NegativeZ" : "PositiveZ")
                       << R"(","datum":"WorldY0"},)"
-                      << R"("role":")" << (floor_.role == surface_role::ceiling ? "Ceiling" : "SupportFloor")
-                      << R"(","presencePolicy":"Native","semanticSha256":")" << digest.value_or("") << "\"}";
+                      << R"("role":")" << role_name() << R"(","presencePolicy":"Native",)";
+        if (!floor_.painted_floor.empty())
+            map_.surfaces << R"("paintTargetSurfaceId":")" << floor_.painted_floor << R"(",)";
+        map_.surfaces << R"("semanticSha256":")" << digest.value_or("") << "\"}";
     }
 
   private:
+    std::string_view role_name() const {
+        return floor_.role == surface_role::ceiling          ? "Ceiling"
+               : floor_.role == surface_role::paint_override ? "PaintOverride"
+                                                             : "SupportFloor";
+    }
+
     void append_patch(patch_key_view key, patch_rectangle rectangle, std::span<const std::int32_t> heights,
                       std::span<const surface_cell> cells, std::span<const std::uint64_t> presence,
                       std::span<const topology_record> records) {

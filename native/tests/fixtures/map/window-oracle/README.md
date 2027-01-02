@@ -16,6 +16,7 @@ windows and uses complete geometry to prepare the foliage chunks selected for th
 | Rooms and roofs | Point queries at the bounds, one float inward, and the midpoint on both axes, at five heights. Roof rows belong to placements in the draw rectangle |
 | Placements, lights and markers | Ordered answers whose resolved positions lie in the draw rectangle. Seats include the selected support and resolved pose |
 | Water | Visible cells, their regions and exact triangles |
+| Paint floors of the map | The material of every ground face that lies under a raw paint cell |
 | Foliage | Prepared chunks and their ordered plants, including their position, support, rank and transform |
 
 Each complete answer must resolve the patches, surfaces and records named by its returned records.
@@ -77,22 +78,35 @@ lines (#2603). The other answer checks still apply to that window.
 quotient of that edge and the cell size then has more digits than an exact number holds. No map of the family sweep or
 of the mixes has such cells, so a fault there is never one of long fractions. Four windows at each such edge have
 borders 0.0000001 m beside the multiple.
-A refusal that both answers share is a fault there, with one exception. The windows of its three grids also ask for a
+A refusal that both answers share is a fault there, with two exceptions. The windows of its three grids also ask for a
 border at the float next to zero. No exact number holds a border closer to zero than 2^-62 m, so both answers have to
-refuse exactly those windows. No other suite asks for such a border on a grid. The grids of the family sweep and of the
+refuse exactly those windows. Six windows ask only for the rooms over cells of five nanometres, which neither side can prepare.
+No other suite asks for a border next to zero on a grid. The grids of the family sweep and of the
 mixes take borders 0.0625 m and 0.125 m beside zero, and the sweep requires that every window of a grid is compared.
 
 Run a crossed-floor-only range with `KE_MAP_WINDOW_ORACLE_KIND=crossed-floors` and
 `KE_MAP_WINDOW_ORACLE_FAMILY_INDEXED=1`. The first seed and count then index maps within
 that family. `KE_MAP_WINDOW_ORACLE_MIN_COMPARED_WINDOWS` sets a floor on successful comparisons.
 Each family reports matching refusals by reason and their share of the windows. Matching
-missing or corrupt answers fail the comparison.
-Plants that are `Unavailable` in both answers count as such a matching refusal, and the other chunks of
-the window are still compared.
+missing, invalid or corrupt answers fail the comparison.
+
+What both answers refuse isn't compared, so it never counts as equal. It is counted with its reason, and the other answers of
+the window are still compared. A named case accepts no such refusal, unless it asks for exactly that one. The ordinary sweeps
+ask for the exact number of windows of each refusal, which is none for the single families.
+
+| Refused by both | Why a valid map gives it |
+|---|---|
+| Plants `Ambiguous` | Two floors of the same height lie over each other, so no one floor carries the plant. A mix lays its maps over each other |
+| Plants `Unavailable` | A room lies outside of its parent room (#2620) |
+| Rooms `NotRepresentable` | The window reads ground with cells of five nanometres. C# refuses the same windows, and so did the release before |
+| Scene `NotRepresentable` | A border of the window lies closer to zero than an exact number can |
+| Anything else, such as terrain | No made map gives it, so it is red in every sweep |
+
 A limit that only the narrow window meets is counted and listed when a side of the window is longer than 200 m.
 Up to 200 m in both directions it fails the comparison.
-Both sweeps end with one line for each group of findings, with its windows, its seeds and whether it is accepted.
-When matching terrain or mesh refusals leave both acquired views intact, the sweep
+Both sweeps end with one line for each group of findings, with its windows, its seeds and whether it is accepted. What both
+answers refuse has groups by its reason there. The last lines give the amount of each kind of content that was compared.
+When matching refusals leave both acquired views intact, the sweep
 continues comparing the other requested answers and marks that window as partly compared.
 Roof presence is required for placement requests. For a seat bound to a named floor,
 the raw check compares the selected face and height from that floor's authored corners.
@@ -110,9 +124,10 @@ answer comparison.
 | Seats | The full layout supplies the authored support binding and placed position. The support selector queries a raw view before comparing the two scoped answers. |
 | Lights | The whole product resolves all authored lights before its surface query. Compare the lights at their posed positions. |
 | Markers | The whole product resolves all authored marker placements and bindings before its surface query. Compare the markers at their posed positions. |
+| Paint floors of the map | The cells of every paint floor without a transform are laid on its floor, also when that floor is moved. Each ground face in the window under such a cell needs its material in both answers. Paint that buildings bring is compared in the drawn mesh only. |
 | Other placements | The complete layout supplies their posed locations independently of the scoped product. |
 | Roofs | The whole intent supplies the IDs of roofs whose placements are visible. Require those IDs in both evaluated answers. |
-| Water | A body absent from either answer is checked against water geometry compiled from the raw view. A wet region in the window requires its body ID. |
+| Water | The geometry of every body is compiled from the raw view. For each room, the area that it wets inside the window has to be exactly the area of the returned cells, in both answers and both ways. |
 | Plants | The whole generator receives the complete authored floor, terrain and room view directly at each chunk's support scope. Compare emitted instances, including chunks the narrow plan omitted. |
 | Drawn ground | Raw present cells with positive area require their patch and canonical faces. The mesh must cover the drawable material area of each of those faces. |
 
@@ -122,8 +137,6 @@ rim-only ground, paint mesh parts and its own footprints when checking the rest 
 Walls in the exact window or its rim, seating, room, roof, visible paint, water and vegetation differences still fail. A mismatch
 limited to these rim-only patches fails by default. Set `KE_MAP_WINDOW_ORACLE_ALLOW_RIM_ONLY=1` when
 measuring an older implementation and the suite reports these mismatches separately.
-`KE_MAP_WINDOW_ORACLE_CALIBRATE=78025f287b` also reports that head's known directed record and
-refusal signatures separately. Other differences still fail the run.
 
 A terrain comparison checks the area that each mesh draws inside the physical window against
 the ground partitions that carry a drawable material. A cut with no triangles fails when a
@@ -134,8 +147,8 @@ wall records, and a terrain-only query still needs its footprints. Partitions wi
 covering overlay account for material-hidden ground. The suites report cut checks and nonempty cuts. A partial cut also fails when a drawable face loses
 area beyond the rounding bound from its local vertex coordinates.
 
-The full family sweep and strict mixed sweep require a positive count of matched rooms, walls,
-links, plants, seats, lights, water bodies and drawn triangles. These counts come from actual
+The full family sweep and strict mixed sweep require a positive count of matched rooms, roofs, walls,
+links, plants, seats, lights, markers, water bodies, still and moved paint floors, and drawn triangles. These counts come from actual
 comparison inside the window. Retained records, refusals and limited windows give no coverage.
 The family report names kinds a family does not exercise. The fixed list applies to the complete
 sweep independently of those declarations.
@@ -180,10 +193,12 @@ omitted paint from the whole answer and require an exact mesh match. The report 
 disjoint. It reports the number of omitted unpacked paint surfaces and the number of windows
 whose plain ground changed tessellation separately.
 
-The moved-target paint diagnostic runs with `--test-suite=map_window_oracle_moved_paint`.
-It counts scoped mismatches separately for six windows. The three moved windows must show the
-paint for translated, turned and scaled, and finer paint grids. The old coordinates have no
-ground. Use the complete raw terrain view as the reference.
+A window looks for the paint of a moved floor at the place where the paint was drawn and not where its floor lies now
+(#2601), so it can miss it. The `scaled` family has such a paint floor close enough to be found. The maps that show the loss
+are red until that is repaired and run on request with `--test-suite=map_window_oracle_moved_paint`:
+`seed-turned-paint.json`, which the suite makes, and `paint-on-moved-floor.json` with the three moved windows of
+`moved-paint-windows.tsv`. They cover translated, turned and scaled floors and finer paint grids. A second case reads the
+material at one point of six windows, with the complete raw terrain view as the reference.
 
 Product CI runs `worlddata.MapWindowOracle`, `worlddata.MapWindowOracleSeeds`,
 the mixed sweep and focused plant and paint cases. For a longer run on a

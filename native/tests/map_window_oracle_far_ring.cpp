@@ -20,14 +20,20 @@ struct ring_store {
     std::int64_t slot;
 };
 
+struct ring_place {
+    std::int64_t x;
+    std::int64_t outer_slot;
+};
+
 /// A ring over the cells from x on, whose records lie on a patch of the floor far.
-void store_ring(map_rows& map, const ring_store& store, std::int64_t x, std::int64_t outer_slot) {
+void store_ring(map_rows& map, const ring_store& store, const ring_place& place) {
+    const auto x = place.x;
     const patch_key_view far_key{"far", store.slot, 0};
     const patch_key_view near_key{"floor", 0, 0};
     floor_rows floor(map, {"floor", 1, 1, 15});
     floor_rows far(map, {"far", store.numerator, store.denominator, 50});
     floor_rows other(map, {"ring-floor", 1, 1, 100, surface_role::support_floor, row_direction::negative_z});
-    const patch_key_view other_key{"ring-floor", outer_slot, 0};
+    const patch_key_view other_key{"ring-floor", place.outer_slot, 0};
     const record_ref parent{"ring-yard", far_key};
     const record_ref outer{"ring-outer", other_key};
     const std::array<water_rect, 1> area{{{x, 0, x + 3, 2}}};
@@ -75,7 +81,7 @@ void five_nanometre_ring(map_rows& map, std::uint32_t seed) {
     constexpr std::int32_t cells_per_metre = 200000000;
     const std::int64_t place = 40 + seed % 39;
     const ring_store store{1, cells_per_metre, cells_per_metre / 8 * place};
-    store_ring(map, store, 4 + seed % 8, place + 1);
+    store_ring(map, store, {.x = 4 + seed % 8, .outer_slot = place + 1});
     add_patch_borders(map, store);
 }
 
@@ -93,7 +99,7 @@ void real_size_ring(map_rows& map, std::uint32_t sample) {
     const std::int64_t ends_there = sample / count % 2;
     const std::int64_t frame = 1 + sample / (2 * count);
     const ring_store store{size.numerator, size.denominator, size.slots_in_128_metres * frame - ends_there};
-    store_ring(map, store, 4 + sample % 8, 41 + sample % 39);
+    store_ring(map, store, {.x = 4 + sample % 8, .outer_slot = 41 + sample % 39});
     add_patch_borders(map, store);
 }
 
@@ -106,7 +112,7 @@ void far_ring(map_rows& map, std::uint32_t seed) {
     store_ring(map,
                seed % 16 == 6 ? ring_store{1, 1, place}
                               : ring_store{1, static_cast<std::int32_t>(fine), fine * place / 8},
-               4 + seed % 8, place + 1);
+               {.x = 4 + seed % 8, .outer_slot = place + 1});
 }
 
 long_fraction_map make_long_fraction_map(std::uint32_t row) {

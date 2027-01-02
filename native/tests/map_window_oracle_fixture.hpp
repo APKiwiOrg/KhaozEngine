@@ -10,4 +10,7 @@ namespace map_window_oracle {
 void save_sample(std::string_view name, std::string_view document);
 [[nodiscard]] bool export_only();
 
+/// Equal in every answer that the window asks for, with none of them refused by both sides.
+void check_fully_equal(const comparison& answer);
+
 } // namespace map_window_oracle

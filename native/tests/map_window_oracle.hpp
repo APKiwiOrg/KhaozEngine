@@ -74,7 +74,21 @@ struct terrain_cut_count {
     double area_roundoff{};
 };
 
-enum class compared_kind : std::uint8_t { rooms, walls, links, plants, seats, lights, water_bodies, triangles, count };
+enum class compared_kind : std::uint8_t {
+    rooms,
+    roofs,
+    walls,
+    links,
+    plants,
+    seats,
+    lights,
+    markers,
+    water_bodies,
+    still_paint,
+    moved_paint,
+    triangles,
+    count
+};
 
 struct compared_content {
     std::array<std::size_t, static_cast<std::size_t>(compared_kind::count)> rows{};

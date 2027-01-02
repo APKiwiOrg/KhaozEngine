@@ -2023,6 +2023,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_far_ring.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_findings.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_fixture.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_floor_paint.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_footprints.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_maps.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_plants.cpp"
@@ -2034,6 +2035,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_sweep.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_unread_wall.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_water.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_wet_area.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_whole.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_window_oracle.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_window_oracle_long_fractions.cpp"
@@ -2082,7 +2084,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_clip.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_content.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_crossed_floors.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_far_ring.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_floor_paint.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_footprints.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_maps.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_mix.cpp"
@@ -2092,6 +2094,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_plants.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_seats.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_water.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_window_oracle_wet_area.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_window_oracle_presence.cpp" APPEND
         PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
     set_tests_properties(worlddata.MapWindowOracle worlddata.MapWindowOracleSeeds worlddata.MapWindowOracleMixed

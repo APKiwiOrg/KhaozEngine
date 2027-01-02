@@ -82,4 +82,10 @@ bool export_only() {
     return enabled;
 }
 
+void check_fully_equal(const comparison& answer) {
+    CHECK_MESSAGE(answer.result == outcome::equal, answer.description);
+    CHECK_MESSAGE(answer.whole_problem.empty(),
+                  "refused by both answers: " << answer.whole_problem << answer.description);
+}
+
 } // namespace map_window_oracle

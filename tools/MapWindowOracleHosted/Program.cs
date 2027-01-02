@@ -10,7 +10,8 @@ using KhaozEngine.Tests.WorldData.MapReading;
 internal static class Program
 {
     const string Prefix = "KE_MAP_WINDOW_ORACLE_";
-    const int CrossedWindows = 4000;
+    // A sweep of 272 maps of crossed floors has to compare 4000 windows, and a shorter one its share of them.
+    const int FullCrossedMaps = 272, FullCrossedWindows = 4000;
     static readonly Regex GroupLine = new(@"finding group (?<name>.+) windows=(?<windows>\d+) seeds=(?<seeds>\d+) (?<verdict>accepted|red)");
     static readonly List<(string Phase, string Name, string Verdict, int Windows, int Seeds)> Groups = [];
 
@@ -87,7 +88,8 @@ internal static class Program
         int Divide(int total, int part) => (int)((long)total * part / jobs);
         int first = Divide(maps, repeat - 1);
         int count = Divide(maps, repeat) - first;
-        int minimum = Divide(CrossedWindows, repeat) - Divide(CrossedWindows, repeat - 1);
+        int windows = (int)((long)FullCrossedWindows * maps / FullCrossedMaps);
+        int minimum = Divide(windows, repeat) - Divide(windows, repeat - 1);
         Console.WriteLine($"Crossed-floor samples {first} through {first + count - 1}, minimum {minimum} compared windows");
         return Run(program, "map_window_oracle_seeds", first, count, kind: "crossed-floors", minimumCompared: minimum);
     }

@@ -1,7 +1,9 @@
 #include "map_open_folder.hpp"
 #include "map_prefab_inventory_trace.hpp"
 #include "map_window_oracle_fixture.hpp"
+#include "map_window_oracle_maps.hpp"
 #include "map_window_oracle_raw.hpp"
+#include "map_window_oracle_windows.hpp"
 #include "worlddata/map/terrain_window.hpp"
 
 #include <doctest/doctest.h>
@@ -63,6 +65,27 @@ std::string narrow_sample(const scene_acquisition_result& result, float x, float
 }
 
 } // namespace
+
+TEST_CASE("a window holds the paint of a moved floor where it lies" *
+          doctest::test_suite("map_window_oracle_moved_paint")) {
+    const auto check = [&](std::string_view name, std::string_view document, const scene_scope& scope) {
+        CAPTURE(name);
+        save_sample(name, document);
+        const auto map = map_trace::opened(open_map::from_memory(document));
+        check_fully_equal(compare_window(*map, capture_fixture(*map, {}), {name, 0, scope},
+                                         {.narrow = narrow_scene, .whole = whole_scene}));
+    };
+    const auto turned = make_turned_paint_map();
+    check("seed-turned-paint.json", turned.document, scope_for(-46, -1, -44, 1, scene_channels::terrain));
+    const auto moved = map_prefab_inventory_trace::file("fixtures/map/window-oracle/paint-on-moved-floor.json");
+    std::ifstream inputs("fixtures/map/window-oracle/moved-paint-windows.tsv");
+    REQUIRE(inputs.good());
+    std::string label;
+    float x, z;
+    while (inputs >> label >> x >> z)
+        if (label.ends_with("-moved"))
+            check(label, moved, scope_for(x - .125F, z - .125F, x + .125F, z + .125F, scene_channels::terrain));
+}
 
 TEST_CASE("unposed paint should show on its moved target" * doctest::test_suite("map_window_oracle_moved_paint")) {
     const std::filesystem::path root("fixtures/map/window-oracle");

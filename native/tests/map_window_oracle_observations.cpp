@@ -153,8 +153,16 @@ std::optional<std::string> compare_annotations(const scoped_scene& narrow, const
         const auto face = row.height ? row.height->face : std::optional<support_face_key>{};
         return std::tuple{row.value->id, row.point, std::bit_cast<std::uint32_t>(row.yaw), row.instance, face};
     };
-    return annotation_delta("marker", visible_annotations(narrow.product().markers().markers, draw, marker),
-                            visible_annotations(whole.product().markers().markers, draw, marker));
+    const auto markers = visible_annotations(narrow.product().markers().markers, draw, marker);
+    if (auto delta =
+            annotation_delta("marker", markers, visible_annotations(whole.product().markers().markers, draw, marker)))
+        return delta;
+    for (const auto& row : markers) {
+        const auto& point = std::get<1>(row);
+        if (physical.contains({point.x, point.z}))
+            ++compared[compared_kind::markers];
+    }
+    return std::nullopt;
 }
 
 std::array<float, 5> axis(float lower, float upper) {
@@ -172,6 +180,38 @@ auto roof_rows(const roof_observation& answer, const std::vector<const effective
     return result;
 }
 
+std::string_view prepare_status_name(roof_prepare_status status) {
+    switch (status) {
+    case roof_prepare_status::complete_for_scope:
+    case roof_prepare_status::whole_world_complete:
+        return "Complete";
+    case roof_prepare_status::invalid:
+        return "Invalid";
+    case roof_prepare_status::capacity_exceeded:
+        return "CapacityExceeded";
+    case roof_prepare_status::not_representable:
+        return "NotRepresentable";
+    }
+    return "Unknown";
+}
+
+comparison rooms_not_prepared(const roof_prepare_result& narrow, const roof_prepare_result& whole) {
+    std::ostringstream text;
+    text << "room preparation";
+    const auto add = [&](std::string_view side, const roof_prepare_result& answer) {
+        text << side << prepare_status_name(answer.status());
+        if (const auto& why = answer.reason())
+            text << ':' << static_cast<unsigned>(why->detail.reason);
+    };
+    add(" narrow=", narrow);
+    add(" whole=", whole);
+    if (narrow.status() == roof_prepare_status::capacity_exceeded)
+        return {outcome::narrow_limit, text.str()};
+    if (narrow.status() != whole.status() || whole.status() != roof_prepare_status::not_representable)
+        return {outcome::difference, text.str()};
+    return {outcome::whole_refusal, text.str(), {}, "rooms NotRepresentable"};
+}
+
 std::optional<comparison> compare_rooms_and_roofs(const scoped_scene& narrow, const scoped_scene& whole,
                                                   const scene_scope& scope, bool includes_placements,
                                                   compared_content& compared) {
@@ -183,14 +223,8 @@ std::optional<comparison> compare_rooms_and_roofs(const scoped_scene& narrow, co
                                       std::numeric_limits<std::uint64_t>::max()};
     const auto expected =
         roof_evaluation_buffer::prepare({whole_view, whole.product().roofs().intent, unlimited, true, false});
-    if (!actual.buffer || !expected.buffer) {
-        if (actual.status() == expected.status() && actual.status() != roof_prepare_status::capacity_exceeded)
-            return std::nullopt;
-        const auto state =
-            actual.status() == roof_prepare_status::capacity_exceeded ? outcome::narrow_limit : outcome::difference;
-        return comparison{state, "room preparation narrow=" + std::to_string(static_cast<unsigned>(actual.status())) +
-                                     " whole=" + std::to_string(static_cast<unsigned>(expected.status()))};
-    }
+    if (!actual.buffer || !expected.buffer)
+        return rooms_not_prepared(actual, expected);
     roof_evaluation_scratch narrow_scratch(*actual.buffer);
     roof_evaluation_scratch whole_scratch(*expected.buffer);
     const auto narrow_placements = includes_placements ? visible_placements(narrow, scope.draw)
@@ -237,6 +271,7 @@ std::optional<comparison> compare_rooms_and_roofs(const scoped_scene& narrow, co
                      << " whole=" << static_cast<unsigned>(right.status) << ':' << right.space.value_or("<none>");
                 return comparison{state, text.str()};
             }
+    compared[compared_kind::roofs] += required_roofs.size();
     return std::nullopt;
 }
 

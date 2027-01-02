@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <ranges>
 #include <sstream>
 #include <string_view>
 
@@ -20,6 +21,12 @@ std::string_view name_of(finding kind) noexcept {
         return "wall or stairs of the map at ground of another floor only";
     case finding::unavailable_plants:
         return "plants unavailable in both";
+    case finding::ambiguous_plants:
+        return "plants ambiguous in both";
+    case finding::unprepared_rooms:
+        return "rooms that neither side can prepare";
+    case finding::refused_scene:
+        return "scene refused by both";
     case finding::short_limit:
         return "limit in a window up to 200 m";
     case finding::corrupt_reference:
@@ -30,6 +37,8 @@ std::string_view name_of(finding kind) noexcept {
         return "roof";
     case finding::seat:
         return "seat";
+    case finding::refused_answer:
+        return "another answer refused by both";
     case finding::other:
         return "other difference";
     case finding::count:
@@ -38,11 +47,24 @@ std::string_view name_of(finding kind) noexcept {
     return {};
 }
 
+finding shared_refusal(std::string_view reason) {
+    if (reason == "plants Unavailable")
+        return finding::unavailable_plants;
+    if (reason == "plants Ambiguous")
+        return finding::ambiguous_plants;
+    if (reason == "rooms NotRepresentable")
+        return finding::unprepared_rooms;
+    if (reason == "scene NotRepresentable")
+        return finding::refused_scene;
+    return finding::refused_answer;
+}
+
 } // namespace
 
 bool accepted(finding kind) noexcept {
     return kind == finding::long_limit || kind == finding::unread_wall || kind == finding::unread_wall_at_other_floor ||
-           kind == finding::unavailable_plants;
+           kind == finding::unavailable_plants || kind == finding::ambiguous_plants ||
+           kind == finding::unprepared_rooms || kind == finding::refused_scene;
 }
 
 std::optional<finding> finding_of(const comparison& answer, const scene_scope& scope) {
@@ -78,8 +100,13 @@ void finding_groups::observe(std::uint32_t seed, const comparison& answer, const
         add(*kind, seed);
     if (!answer.unread_wall.empty())
         add(answer.unread_wall_at_other_floor ? finding::unread_wall_at_other_floor : finding::unread_wall, seed);
-    if (answer.whole_problem.find("plants Unavailable") != std::string::npos && answer.result != outcome::difference)
-        add(finding::unavailable_plants, seed);
+    if (answer.result == outcome::difference)
+        return;
+    for (const auto part : std::views::split(std::string_view(answer.whole_problem), '\n')) {
+        const std::string_view reason(part.begin(), part.end());
+        if (!reason.empty())
+            add(shared_refusal(reason), seed);
+    }
 }
 
 void finding_groups::report() const {
@@ -92,6 +119,13 @@ void finding_groups::report() const {
         for (const auto seed : group.seeds)
             text << ' ' << seed;
         MESSAGE(text.str());
+    }
+}
+
+void finding_groups::require_none(std::initializer_list<finding> kinds) const {
+    for (const auto kind : kinds) {
+        const auto found = groups_[static_cast<std::size_t>(kind)].windows;
+        CHECK_MESSAGE(found == 0, name_of(kind) << " in " << found << " windows");
     }
 }
 

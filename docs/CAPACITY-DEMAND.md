@@ -235,11 +235,18 @@ Native strict roof and occupied water return typed clip-budget refusals.
 
 `MaxMembershipRooms` allows 256 prisms and `MaxWindowRecords` allows 1,536 topology records on served
 effective patches per window. These fixed limits have no profile origin and are absent from the scope digest.
-`MaxRecordReads` still bounds additional record-anchor patch reads.
+`MaxRecordReads` defaults to 64 additional record-anchor patch reads, and a window in a full map with two floors can
+use 50 of them.
 
-`MaxPageReads` is 128 by default. A window holds the ground just beside its border whole, so over ground with a patch in
-every square it needs up to 94 page reads: two floors, 4 by 3 squares, moved by half a square. A quarter of the default
-stays free for such windows, and `MapFilledGroundSceneTests` keeps it so.
+A request against a moved floor counts toward `MaxSelectedResources` even when the slot is empty. The bound lookup skips
+a request when an existing range already proves the slot empty.
+
+`MaxPageReads` defaults to 128. A window holds the ground just beside its border whole. Two floors with a patch in
+each of four by three squares can take up to 94 reads when moved by half a square. `MapFilledGroundSceneTests`
+keeps a quarter of the default free for those windows. A dense street can open with 122 reads, and a 200 m window over
+ground with a footprint in each patch can open with 120. Both are about 95 percent of the default. A caller can raise
+`MapQueryLimits.MaxPageReads` for its window. If the allowance runs out, the refusal names `MaxPageReads` and the window
+does not report empty ground.
 
 `MaxPageMetadataChecks` and `MaxPageRangeOperations` are representation ceilings scaled from
 `MaxPageReads` as `1 + 4 * 256 * MaxPageReads`, not profile fields. A page budget taken from a query profile, and the

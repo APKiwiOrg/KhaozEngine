@@ -90,6 +90,8 @@ class folder_scene_rows {
     [[nodiscard]] row_answer<std::vector<const folder_patch*>> touching(const scene_box& box, scene_channels channels);
     /// The patches of every square in which the last search of a window can find one.
     [[nodiscard]] row_answer<std::vector<const folder_patch*>> searched(const scene_ground_search& window);
+    /// The squares of all paint that can lie on a painted cell near a window.
+    [[nodiscard]] row_answer<std::vector<square_place>> paint_beside(const scene_box& box);
     /// The patches whose records can touch one of these, with those that hold the lines of such a wall.
     [[nodiscard]] row_answer<std::vector<const folder_patch*>> around(std::span<const folder_patch* const> asked);
 

@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using System.Text;
 using System.Text.Json.Nodes;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Assets;
 using KhaozEngine.MapDoc.Prefabs;
+using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.MapDoc.Water;
 
@@ -84,6 +86,30 @@ internal static partial class PrefabFixtures
         f.Document.Surfaces.Patches.Add(west.Key, west);
         f.Document.Prefabs = new(1, 1, [f.Document.Prefabs!.Instances.Single() with { Transform = new(new(x, 9, -2), yaw, 1) }], []);
         return f;
+    }
+
+    internal static PrefabFixture WithOutsidePaint()
+    {
+        var f = Create();
+        var instance = f.Document.Prefabs!.Instances.Single() with { Transform = new(new(8, 0, -1), 0, 1) };
+        f.Document.Prefabs = new(1, 1, [instance], []);
+        var asset = f.Assets.GetPrefab("hut");
+        var painter = Patch("paint", 4, 4, 0);
+        Array.Fill(painter.Cells, new(7, 0, MapOverlayCut.Full, 0, MapCellFlags.None, MapCellTopology.Auto));
+        var child = SurfaceChild("paint", MapSurfaceRole.PaintOverride, painter);
+        child = child with
+        {
+            LocalTransform = new(new Vector3(-6.25f, 0, 0), 0, 1),
+            Surface = child.Surface with { PaintTargetSurfaceId = "exterior", Frame = child.Surface.Frame with { CellUnitMetres = new(1, 4) } },
+            References = Slots(Surf("/patches/0/key/surfaceId", "paint"), Surf("/surface/paintTargetSurfaceId", "exterior", MapPrefabReferenceScope.World)),
+        };
+        MapPatchKey at = new("floor", 0, 0);
+        var wall = new MapPrefabRecordChild(new(MapPrefabChildKind.Record, "wall"),
+            new MapWallStrip("wall", new("door-bottom", at), new("door-top", at), MapStripFacing.TwoSided, 1), at)
+        {
+            References = Slots(Anchor("floor"), Ref("/value/lowerChain", "door-bottom", "floor"), Ref("/value/upperChain", "door-top", "floor")),
+        };
+        return Reasset(f, asset with { Children = [.. asset.Children, child, wall] }, new Dictionary<string, string> { ["paint"] = "a/paint", ["wall"] = "a/wall" });
     }
 
     static bool TryPaintVariant(string variant, out PrefabFixture? fixture)

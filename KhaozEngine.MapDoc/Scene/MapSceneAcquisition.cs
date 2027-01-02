@@ -110,10 +110,10 @@ internal static class MapSceneAcquisition
                 var (box, finds) = windows.Open(window);
                 if (asked) Discover(box, finds);
             }
-            var built = new List<MapSpaceFootprint>();
+            var built = new MapSceneBuiltFootprints(data, preparation);
             bool main = foliageRequest is null || scope.Channels != 0;
             DiscoverGround(scope.Surfaces, main);
-            foreach (var seat in foliageRequest?.Seats ?? []) DiscoverGround(seat);
+            foreach (var seat in foliageRequest?.Seats ?? []) DiscoverSeatWindow(seat, automatic: false);
             while (pending.Count != 0)
             {
                 string id = pending.Dequeue();
@@ -137,8 +137,7 @@ internal static class MapSceneAcquisition
                         Discover(bounds, k => k.Kind == "Patch" && deps.Any(d => d.Id == data.NativePatches[k].Key.SurfaceId));
                     }
                 var enumeration = MapEffectiveResolutionKernel.Enumerate(owner.Input, data.Assets, metadataOnly: true);
-                built.AddRange(enumeration.Children.OfType<MapPrefabRecordChild>().Select(r => r.Value).OfType<MapSpaceFootprint>()
-                    .Where(f => new[] { f.Lower.SurfaceId, f.Upper.SurfaceId }.Any(id => id is not null && data.NativeRefs.ContainsKey(id))));
+                built.Add(enumeration);
                 foreach (var placed in enumeration.Children.OfType<MapPrefabPlacementChild>().Where(p => p.Value.Y is null))
                 {
                     var pose = enumeration.Transforms["Placement:" + placed.Value.Id];
@@ -155,22 +154,37 @@ internal static class MapSceneAcquisition
             }
             // What stands outside of the world is refused with its name, when the scene is resolved.
             static bool InWorld(double x, double z) => Math.Max(Math.Abs(x), Math.Abs(z)) <= MapResourceTransform.MaxCoordinateMetres;
-            void DiscoverSeat(MapExactPoint point)
+            void DiscoverSeat(MapExactPoint point) =>
+                DiscoverSeatWindow(MapResolverV2.SeatScope(point, scope.Surfaces.Limits), automatic: true);
+            void DiscoverSeatWindow(MapSurfaceScope seat, bool automatic)
             {
-                var seat = MapResolverV2.SeatScope(point, scope.Surfaces.Limits);
-                if (main && windows.InMain(seat)) return;
-                preparation.Reserve(128);
+                bool covered = main && windows.InMain(seat);
+                if (covered && !windows.MainIncludesPaint && seat.Roles.Contains(MapSurfaceRole.PaintOverride))
+                {
+                    preparation.Reserve(128);
+                    windows.OpenForPaint(seat);
+                    return;
+                }
+                if (automatic)
+                {
+                    if (covered) return;
+                    preparation.Reserve(128);
+                }
                 DiscoverGround(seat);
             }
             var selectedFoliage = required.Where(k => k.Kind == "Foliage").ToArray();
             var foliage = AcquireFoliage(data, selectedFoliage, admission, required, present, empty, unavailable, foliageRequest);
             if (unavailable.Count != 0) throw new MapSceneSourceException(MapSceneStatus.Incomplete, "Required foliage density is unavailable.");
+            if (admission.AcquisitionDiagnostics is { } observedAcquisition)
+                observedAcquisition.GroundWindows = windows.Places.Count;
             using var inputDiagnostics = admission.AcquisitionDiagnostics?.Enter(MapAcquisitionStage.NativeInput);
             using var inputPreparation = admission.BeginPreparation();
             admission.ReserveBytes(checked(4096L + 128L * owners.Count + 128L * nativeNeeded.Count));
             var input = Merge(data, owners.Select(id => data.Owners[id]).ToArray());
+            var footprints = built.Placed();
             var (acquiredNative, nativeOwnership, nativeDigests, nativeHeld) = AcquireNativeOwned(data, nativeNeeded, admission, scope.Surfaces.Limits, waterDependencies,
-                windows, data.PosedFloors || built.Count != 0 ? new(data, windows, nativeDeclared, built) : null);
+                windows, data.PosedFloors || footprints.Count != 0 ? new(data, windows, nativeDeclared, footprints) : null);
+            built.Release();
             int acquiredPatchCount = acquiredNative.Patches.Count;
             foreach (var patch in acquiredNative.Patches) input.Surfaces.Patches.Add(patch.Key, patch.Value);
             foreach (var surface in acquiredNative.Refs.Where(s => s.Role == MapSurfaceRole.PaintOverride))
@@ -187,12 +201,13 @@ internal static class MapSceneAcquisition
                 PatchDigests = nativeDigests,
                 Held = nativeHeld,
             };
+            input = data.Paint.Bring(data, input, windows, scope.Surfaces, owners, nativeIds, admission);
             // The input keeps selected patch payloads. The copied native-set metadata has no further consumer.
             nativeOwnership.Release(MapSceneInventory.SurfaceMetadata(acquiredNative));
             acquiredNative.Patches.Clear(); acquiredNative.Refs.Clear();
             // Foliage has already acquired its complete native read closure. Resolve those admitted payloads directly,
             // so preparation never re-enters storage or spends one point query's page allowance over the whole closure.
-            var resolutionStore = selectedFoliage.Length == 0 ? waterDependencies : null;
+            var resolutionStore = selectedFoliage.Length == 0 && input.ScenePaint is null ? waterDependencies : null;
             var product = resolutionStore?.BorrowResolution(owners, nativeDeclared, scope.Surfaces.Limits, preparation);
             if (product is null)
             {

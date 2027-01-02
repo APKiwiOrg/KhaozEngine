@@ -41,8 +41,15 @@ std::optional<refusal> scene_scan::scan(std::uint64_t bytes) noexcept {
 }
 
 std::optional<refusal> scene_scan::scratch(std::uint64_t bytes) const noexcept {
-    return capacity("MaxMetadataBytes", capped_add(static_cast<std::uint64_t>(work_.retained_bytes), bytes),
-                    limits_.metadata_bytes);
+    const auto current = capped_add(static_cast<std::uint64_t>(work_.retained_bytes), working_bytes_);
+    return capacity("MaxMetadataBytes", capped_add(current, bytes), limits_.metadata_bytes);
+}
+
+std::optional<refusal> scene_scan::reserve_working_bytes(std::uint64_t bytes) noexcept {
+    if (auto error = scratch(bytes))
+        return error;
+    working_bytes_ += bytes;
+    return {};
 }
 
 std::optional<refusal> scene_scan::retain_bytes(std::uint64_t bytes) noexcept { return keep(bytes, false); }
@@ -80,7 +87,7 @@ void scene_scan::count_roof_name(std::string_view name) noexcept {
 scene_scan_work scene_scan::work(bool accepted) const noexcept {
     auto result = work_;
     if (!accepted)
-        result.retained_bytes = result.roof_name_bytes = 0;
+        result.retained_bytes = result.roof_name_bytes = result.footprint_bytes = 0;
     return result;
 }
 

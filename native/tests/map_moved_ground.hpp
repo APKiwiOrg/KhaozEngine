@@ -337,6 +337,9 @@ class scene_on_ground : public scene_source {
                                                std::uint64_t& visits) const override {
         return scene_->found_by(window, maximum, visits);
     }
+    std::vector<scene_painter> painters_near(const membership_rect& window) const override {
+        return scene_->painters_near(window);
+    }
     std::span<const prefab_reference* const> roofs_of(scene_dependency_key key) const override {
         return scene_->roofs_of(key);
     }

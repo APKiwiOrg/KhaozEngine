@@ -108,8 +108,8 @@ def parts(module, kinds):
                 name = name_of(part)
                 found[name] = found.get(name, "") + text + "\n"
                 # Code can read a section by position, so the order counts there.
-                if PLACED.search(part) or not placing.isdisjoint(re.findall(r"#\d+", part)):
-                    found[ORDER] = found.get(ORDER, "") + name + "\n"
+                if PLACED.search(part) or placing and not placing.isdisjoint(map(str.strip, LEXEME.findall(part))):
+                    found[ORDER] = found.get(ORDER, "") + f'"{name}"\n'
     return found
 
 

@@ -2,6 +2,7 @@
 
 #include "answer_errors.hpp"
 #include "filled.hpp"
+#include "paint_window_search.hpp"
 #include "refusal_error.hpp"
 #include "resident_pages.hpp"
 #include "scene_acquisition_admission.hpp"
@@ -72,8 +73,8 @@ class folder_session final : public acquisition_source {
           floors_(options.floors.begin(), options.floors.end()),
           budget_(options.shared_budget ? options.shared_budget
                                         : std::make_shared<surface_page_budget>(scope.limits.page_reads)),
-          admission_(options.scene_admission), around_patch_(options.around_patch), scope_digest_(std::move(digest)),
-          kept_(loads_->budget()) {
+          admission_(options.scene_admission), around_patch_(options.around_patch), paint_(options.paint),
+          scope_digest_(std::move(digest)), kept_(loads_->budget()) {
         scope_.roles = roles_;
     }
 
@@ -129,6 +130,7 @@ class folder_session final : public acquisition_source {
     std::shared_ptr<surface_page_budget> budget_;
     scene_acquisition_admission* admission_;
     bool around_patch_;
+    const paint_window_search* paint_;
     std::string scope_digest_;
     acquisition_reservations reserved_;
     /// The patches that were given, and what touches each of them once somebody has asked.
@@ -176,7 +178,12 @@ void folder_session::find_on(const map_surface& floor, const membership_rect& wo
                              found_patches& result) {
     const auto id = floor.ground.id;
     surface_slot_rect cells{};
-    require(window_cells(world, floor.ground.frame, cells));
+    const auto painted = painted_floor(floor.row);
+    if (const auto* target =
+            painted ? loads_->settled([&](folder_scene_rows& rows) { return rows.surface(*painted); }) : nullptr)
+        cells = session_paint_cells(floor.ground, target->ground, world, paint_);
+    else
+        require(window_cells(world, floor.ground.frame, cells));
     const auto slots = slots_of(cells);
     const auto window = loads_->rows().homes_of(floor, slots);
     const auto squares = loads_->settled([&](folder_scene_rows& rows) { return rows.present(window, patch_parts); });

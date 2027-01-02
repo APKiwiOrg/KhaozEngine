@@ -16,6 +16,9 @@ namespace KhaozEngine.MapDoc.Surfaces;
 /// <summary>Clips and partitions paint in wide precision, then narrows only the published material polygons.</summary>
 public static partial class MapPartialPaintCompiler
 {
+    // The fade of soft paint and one step of its edge.
+    internal const double OutlineSearchReachMetres = 0.3125;
+
     public static MapPaintRegionSet Compile(MapScopedSurfaces view, string targetSurfaceId, MapRefinementLimits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(view);

@@ -38,6 +38,21 @@ internal static class AcquisitionBoundFixtures
     internal static MapDocument MicroBound() => Pair("unit", new(1, 1), "micro", new(1, 1_000_000), "slab", "slab-cells", 0, 1, 4);
     internal static MapDocument AcquiredBounds() => Pair("top", new(1, 1), "low", new(1, 1), "porch", "porch-cells", 0, 1, 1);
     internal static MapDocument AdversarialUnits() => Pair("odd", new(int.MaxValue, int.MaxValue - 1), "fine", new(1, int.MaxValue), "strange", "strange-cells", 5, 8, 1);
+    /// <summary>A room 2^33 metres to the east over a floor of the smallest cells. No 64 bit number holds the cells under it.</summary>
+    internal static MapDocument RangePastExactValues() => Pair("far", new(1, 1), "fine", new(1, int.MaxValue), "strange", "strange-cells", 5, 8, 1, slot: 1L << 27);
+
+    /// <summary>A room whose one cell lies so far away that no exact value holds its corner.</summary>
+    internal static R2AcquisitionProbeSource PastExactValues()
+    {
+        MapDocument doc = Document();
+        Surface(doc, "top", MapSurfaceRole.Ceiling);
+        Surface(doc, "huge", MapSurfaceRole.Ceiling, new(int.MaxValue, 1));
+        MapSurfacePatch top = Patch(new("top", 0, 0), 300);
+        Room(top, "porch", "porch-cells", 2, "top", "top");
+        top.Records[^1] = (MapSpaceFootprint)top.Records[^1] with { Lattice = new("huge", 1L << 26, 0) };
+        Add(doc, top);
+        return new(doc, [top.Key]);
+    }
 
     /// <summary>A ceiling with one cell of ten metres over two patches of its floor. The second one names a space far away.</summary>
     internal static MapDocument LongCell()
@@ -54,12 +69,12 @@ internal static class AcquisitionBoundFixtures
     }
 
     static MapDocument Pair(string topId, MapRational topUnit, string lowId, MapRational lowUnit,
-        string roomId, string footprintId, int cell, int width, int lowWidth)
+        string roomId, string footprintId, int cell, int width, int lowWidth, long slot = 0)
     {
         MapDocument doc = Document();
         Surface(doc, topId, MapSurfaceRole.Ceiling, topUnit);
         Surface(doc, lowId, MapSurfaceRole.SupportFloor, lowUnit);
-        MapSurfacePatch top = Patch(new(topId, 0, 0), 300, 0, 0, width, 1);
+        MapSurfacePatch top = Patch(new(topId, slot, 0), 300, 0, 0, width, 1);
         Room(top, roomId, footprintId, cell, lowId, topId);
         Add(doc, top);
         Add(doc, Patch(new(lowId, 0, 0), 0, 0, 0, lowWidth, lowWidth));

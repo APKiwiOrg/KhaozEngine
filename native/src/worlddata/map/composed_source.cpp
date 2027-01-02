@@ -1,5 +1,7 @@
 #include "composed_source.hpp"
+
 #include "lattice_answer.hpp"
+#include "paint_window_search.hpp"
 
 #include "answer_errors.hpp"
 #include "normal_form.hpp"
@@ -90,7 +92,14 @@ class composed_session final : public acquisition_source {
         : data_(std::move(data)), limits_(scope.limits),
           budget_(options.shared_budget ? options.shared_budget
                                         : std::make_shared<surface_page_budget>(limits_.page_reads)),
-          scope_digest_(std::move(digest)) {
+          scope_digest_(std::move(digest)),
+          paint_{paint_world_, data_.get(),
+                 [](const void* context, std::string_view id) noexcept -> std::optional<space_pose> {
+                     const auto& owners = static_cast<const composed_source_data*>(context)->owners;
+                     const auto at = owners.find(id);
+                     return at == owners.end() ? std::nullopt : at->second.pose;
+                 }} {
+        require(scope_rectangle(scope, paint_world_));
         const std::set<std::string_view, ordinal_less> selected =
             options.discovery_surfaces ? std::set<std::string_view, ordinal_less>(options.discovery_surfaces->begin(),
                                                                                   options.discovery_surfaces->end())
@@ -103,8 +112,12 @@ class composed_session final : public acquisition_source {
                 if (!options.discovery_surfaces || selected.contains(floor->ground.id))
                     floors.push_back(floor);
             const auto& ground = *data_->ground;
-            auto result =
-                ground.open(local, {floors, data_->whole, budget_, options.scene_admission, options.payloads});
+            auto result = ground.open(local, {.floors = floors,
+                                              .charge_skipped = data_->whole,
+                                              .shared_budget = budget_,
+                                              .scene_admission = options.scene_admission,
+                                              .payloads = options.payloads,
+                                              .paint = &paint_});
             if (const auto* error = std::get_if<refusal>(&result))
                 reject(*error);
             auto part = std::move(*std::get_if<std::unique_ptr<acquisition_source>>(&result));
@@ -149,6 +162,9 @@ class composed_session final : public acquisition_source {
     space_query_limits limits_;
     std::shared_ptr<surface_page_budget> budget_;
     std::string scope_digest_;
+    membership_rect paint_world_{};
+    /// Where the floors of the window stand in the world, for a search that looks for paint by the painted floor.
+    paint_window_search paint_;
     std::vector<std::unique_ptr<acquisition_source>> native_;
     std::unique_ptr<acquisition_source> generated_;
     acquisition_reservations reserved_;

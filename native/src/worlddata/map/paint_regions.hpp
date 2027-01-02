@@ -12,6 +12,9 @@
 
 namespace khaoz::worlddata::map {
 
+// The fade of soft paint and one step of its edge.
+inline constexpr double paint_outline_search_reach_metres = 0.3125;
+
 struct paint_region {
     std::int64_t slot_x;
     std::int64_t slot_z;

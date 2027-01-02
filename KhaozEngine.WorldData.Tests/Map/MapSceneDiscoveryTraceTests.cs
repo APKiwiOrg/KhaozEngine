@@ -170,6 +170,8 @@ public sealed partial class MapSceneDiscoveryTraceTests
             (1, 1, 1, 9, 2, "b,1,0;q,2,0;s,10,0"),
             (1, 1, 1, 9, 2, "s,10,0;b,1,0;q,2,0"),
             (1, 1, 1, 0, 1, "b,2,0"),
+            (1, 1, 1, 0, 200, "b,20,0;w,96,0;w,96,0"),
+            (1, 1, 1, 0, 212, "b,20,0;w,96,0;w,96,0;f,192,0;b,96,0"),
         };
         foreach (var row in rows)
         {
@@ -187,6 +189,8 @@ public sealed partial class MapSceneDiscoveryTraceTests
                         case "r": scan.Retain(amount, int.Parse(cells[2], CultureInfo.InvariantCulture)); break;
                         case "s": scan.Scan(amount); break;
                         case "b": scan.RetainBytes(amount); break;
+                        case "w": scan.ReserveWorkingBytes(amount); break;
+                        case "f": scan.ReleaseWorkingBytes(amount); break;
                         default: scan.Scratch(amount); break;
                     }
                 }

@@ -303,7 +303,9 @@ internal static class MapSurfaceTiledStore
                 MapExactValue size = MapExactValue.FromSingle(tiles.TileSize);
                 MapExactRect world = new(new MapExactValue(rect.Min.X, 1).Multiply(size), new MapExactValue(rect.Min.Z, 1).Multiply(size),
                     new MapExactValue((long)rect.Max.X + 1, 1).Multiply(size), new MapExactValue((long)rect.Max.Z + 1, 1).Multiply(size));
-                cells = MapSurfaceRanges.Cells(world, surface.Frame); slots = MapSurfaceRanges.Slots(cells.Value);
+                cells = MapPaintSearch.TargetId(surface) is { } targetId && source.SceneSurface(targetId) is { } target
+                    ? MapPaintSearch.Cells(world, surface, target) : MapSurfaceRanges.Cells(world, surface.Frame);
+                slots = MapSurfaceRanges.Slots(cells.Value);
             }
             IEnumerable<MapDirectoryPageRef> dirs = slots is { } range ? source.Index.Covering(surface.Id, range) : source.Index.Directory.Where(d => d.SurfaceId == surface.Id);
             foreach (MapDirectoryPageRef dir in dirs)

@@ -143,7 +143,7 @@ class scene_discovery {
         if (foliage)
             for (const auto& window : foliage->seats) {
                 const scene_ground_search seat(capture_, window, placed_);
-                discover_ground(seat);
+                discover_seat(seat, false);
             }
         while (!pending_.empty()) {
             const auto id = pending_.front();
@@ -300,6 +300,13 @@ class scene_discovery {
     }
 
     void discover_ground(const scene_ground_search& window, bool asked = true) {
+        if (result_.windows.empty())
+            result_.main_paint = window.includes_paint();
+        else if (!window.includes_paint()) {
+            if (workspace_)
+                workspace_->reserve(2 * sizeof(std::size_t));
+            result_.windows_without_paint.push_back(result_.windows.size());
+        }
         result_.windows.push_back(window.extent());
         if (!asked)
             return;
@@ -313,14 +320,22 @@ class scene_discovery {
         if (auto error = check_scope(scope))
             reject(*error);
         const scene_ground_search seat(capture_, scope, placed_);
-        // The main window finds all that a seat inside of it finds.
-        if (main_searched_ && result_.windows.front().covers(seat.extent()))
+        discover_seat(seat, true);
+    }
+
+    void discover_seat(const scene_ground_search& seat, bool automatic) {
+        const auto covered = main_searched_ && result_.windows.front().covers(seat.extent());
+        const auto paint_only = covered && !result_.main_paint && seat.includes_paint();
+        if (automatic && covered && !paint_only)
             return;
         constexpr std::uint64_t seat_row = 128;
         static_assert(2 * sizeof(membership_rect) <= seat_row);
-        if (workspace_)
+        if (workspace_ && (automatic || paint_only))
             workspace_->reserve(seat_row);
-        discover_ground(seat);
+        if (paint_only)
+            result_.paint_only_windows.push_back(seat.extent());
+        else
+            discover_ground(seat);
     }
 
     void visit(const fp::FpScope& scope, const scene_owner& owner) {

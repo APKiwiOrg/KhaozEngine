@@ -8,6 +8,7 @@ using System.Text.Json.Nodes;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Assets;
+using KhaozEngine.MapDoc.Foliage;
 using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Surfaces;
@@ -102,6 +103,11 @@ public sealed partial class MapSceneAcquisitionTraceTests
             Assert.All(Beside(trace, "shore", MapScenesThroughLine.Row(houses).Document,
                 [.. new[] { ("First", 0), ("Middle", houses / 2), ("Last", houses - 1) }.Select(w => (FormattableString.Invariant($"Houses{houses}{w.Item1}"), MapScenesThroughLine.House(w.Item2, 0, pages: 96)))]),
                 status => Assert.Equal(MapSceneStatus.CompleteForScope, status));
+        Assert.All(Beside(trace, "shore", MapScenesThroughLine.Row(10, posed: false).Document,
+            [("StillHousesFirst", MapScenesThroughLine.House(0, 0, new MapQueryLimits().MaxPageReads)),
+             ("StillHousesMiddle", MapScenesThroughLine.House(5, 0, new MapQueryLimits().MaxPageReads)),
+             ("StillHousesLast", MapScenesThroughLine.House(9, 0, new MapQueryLimits().MaxPageReads))]),
+            status => Assert.Equal(MapSceneStatus.CompleteForScope, status));
         foreach (int side in new[] { 8, 12 })
             Assert.Equal(side == 8 ? MapSceneStatus.CompleteForScope : MapSceneStatus.CapacityExceeded,
                 Beside(trace, "shore", FormattableString.Invariant($"Block{side}"), MapScenesThroughLine.Block(side).Document, MapScenesThroughLine.House(side / 2, side / 2, pages: 128)));
@@ -160,6 +166,28 @@ public sealed partial class MapSceneAcquisitionTraceTests
             Row(trace, "S", MapSceneTraceRow.Json(seats.Select(seat => seat.LocalMin)));
             Assert.Equal(MapSceneStatus.CompleteForScope, Beside(trace, "shore", label, MapScenesFarPatch.Build("shore", record).Document, window with { Channels = 0 }, seats: seats));
         }
+        var movedPaint = MapDocumentFile.Load(MapPageTrace.Fixture("paint-search/paint-on-moved-floor.json"));
+        var (_, assets, _) = MapScenesBuilder.Build("yard");
+        movedPaint.NativeAssets = assets.Roots.ToList();
+        var floorOnly = Scope(138.125f, 10.375f, 138.625f, 10.875f);
+        floorOnly = floorOnly with { Surfaces = floorOnly.Surfaces with { Roles = [MapSurfaceRole.SupportFloor] } };
+        var plantSeat = Scope(138.375f, 10.625f, 138.375f, 10.625f).Surfaces;
+        Row(trace, "S", MapSceneTraceRow.Json(new[] { plantSeat.LocalMin }));
+        Assert.Equal(MapSceneStatus.CompleteForScope, Beside(trace, "yard", "PaintedFoliageSeat", movedPaint,
+            floorOnly with { Channels = 0 }, seats: [plantSeat]));
+        movedPaint.Placements.Add(new MapPlacement
+        {
+            Id = "paint-seat", Kind = "item", AssetId = "item", X = 138.375f, Z = 10.625f,
+            Y = null, Scale = 1, NumericId = ++movedPaint.NumericIdHighWaterMark,
+            SupportBinding = new(MapSupportBindingKind.Surface, "translated-floor", null, null, null, null),
+        });
+        var placementWindow = Scope(136.375f, 8.625f, 140.375f, 12.625f);
+        Assert.Equal(MapSceneStatus.CompleteForScope, Beside(trace, "yard", "PaintedPlacementSeat", movedPaint,
+            placementWindow with
+            {
+                Surfaces = placementWindow.Surfaces with { Roles = [MapSurfaceRole.SupportFloor] },
+                Channels = MapSceneChannels.Placements,
+            }));
         Compare("scene-windows-seats.tsv", trace);
     }
 
@@ -177,14 +205,90 @@ public sealed partial class MapSceneAcquisitionTraceTests
             try
             {
                 MapDocumentFile.SaveTiled(document, folder.FullName);
-                Row(trace, ["F", MapScenesMovedSlots.Assets(slot), .. folder.GetFiles("*.json", SearchOption.AllDirectories).OrderBy(f => f.FullName, StringComparer.Ordinal).SelectMany(f => new[]
-                    { Path.GetRelativePath(folder.FullName, f.FullName).Replace('\\', '/'), File.ReadAllText(f.FullName).Replace("\\", "\\\\").Replace("\n", "\\n") })]);
+                TiledRow(trace, MapScenesMovedSlots.Assets(slot), folder);
                 using var source = MapDocumentSource.OpenTiled(folder.FullName);
                 Assert.Equal(MapSceneStatus.CompleteForScope, Window(trace, "tiled", slot + "AsTiles", MapScenesWindow.Open(source, assets), MapScenesMovedSlots.Window, full: true).Status);
             }
             finally { folder.Delete(recursive: true); }
         }
         Compare("scene-windows-slots.tsv", trace);
+    }
+
+    [Fact]
+    public void Scene_slot_search_refuses_the_next_tiled_patch_by_bytes()
+    {
+        var (document, assets, scope) = MapScenesMovedSlots.ByteCeiling();
+        const long limit = 4488;
+        const long requested = 4740;
+        DirectoryInfo folder = Directory.CreateTempSubdirectory("khaoz-slot-byte-ceiling-");
+        try
+        {
+            MapDocumentFile.SaveTiled(document, folder.FullName);
+            using var source = MapDocumentSource.OpenTiled(folder.FullName);
+            var scene = MapScenesWindow.Open(source, assets);
+            var native = Assert.IsType<MapStoredSurfaceSource>(source.SceneSurfaces);
+            Assert.Equal(2, native.Index.Directory.Where(d => d.SurfaceId == "probe-vault").Sum(d => native.Index.DirectoryPages[d.Sha256].Count));
+            var admission = new MapSceneAdmission(new(), foliageLimits: new MapFoliageContextLimits(MaxSourceUtf8Bytes: limit));
+            var result = MapSceneAcquisition.Run(scene, scope, admission);
+            Assert.Equal(MapSceneStatus.CapacityExceeded, result.Status);
+            Assert.Equal(new MapSceneCapacity(nameof(MapFoliageContextLimits.MaxSourceUtf8Bytes), requested, limit), result.Capacity);
+            var trace = new StringBuilder();
+            TiledRow(trace, "yard", folder);
+            Row(trace, limit, requested, (int)(scope.Surfaces.LocalMin.X + .25f), (int)(scope.Surfaces.LocalMin.Y + .25f));
+            Compare("scene-windows-slot-bytes.tsv", trace);
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public void Scene_opens_at_its_exact_selected_resource_limit()
+    {
+        var (document, assets, scope) = MapScenesMovedSlots.SelectedResourceCeiling();
+        const int count = 555;
+        DirectoryInfo folder = Directory.CreateTempSubdirectory("khaoz-scene-resource-ceiling-");
+        try
+        {
+            MapDocumentFile.SaveTiled(document, folder.FullName);
+            using var source = MapDocumentSource.OpenTiled(folder.FullName);
+            foreach (int limit in new[] { count, count - 1 })
+            {
+                var limits = new MapSceneLimits(MaxSelectedResources: limit);
+                var scene = Assert.IsType<MapSceneSource>(MapSceneSource.Capture(source, assets, limits).Source);
+                var result = MapSceneAcquisition.Run(scene, scope, new MapSceneAdmission(limits));
+                using var owned = result.Scene?.PreparationOwnership;
+                if (limit == count)
+                {
+                    Assert.Equal(MapSceneStatus.CompleteForScope, result.Status);
+                    Assert.NotNull(result.Scene);
+                }
+                else
+                {
+                    Assert.Equal(MapSceneStatus.CapacityExceeded, result.Status);
+                    Assert.Equal(new MapSceneCapacity(nameof(MapSceneLimits.MaxSelectedResources), count, limit), result.Capacity);
+                }
+            }
+            var trace = new StringBuilder();
+            TiledRow(trace, "yard", folder);
+            Row(trace, count, scope.Surfaces.LocalMin.X, scope.Surfaces.LocalMin.Y, scope.Surfaces.LocalMax.X, scope.Surfaces.LocalMax.Y);
+            Compare("scene-windows-slot-selected-resources.tsv", trace);
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    static void TiledRow(StringBuilder trace, string assetSet, DirectoryInfo folder) =>
+        Row(trace, ["F", assetSet, .. folder.GetFiles("*.json", SearchOption.AllDirectories).OrderBy(f => f.FullName, StringComparer.Ordinal).SelectMany(f => new[]
+            { Path.GetRelativePath(folder.FullName, f.FullName).Replace('\\', '/'), File.ReadAllText(f.FullName).Replace("\\", "\\\\").Replace("\n", "\\n") })]);
+
+    /// <summary>Windows that need the cells of floors whose cells have a size with many digits.</summary>
+    [Fact]
+    public void Scene_windows_over_cells_of_many_digits()
+    {
+        var trace = new StringBuilder();
+        foreach (var (cell, slot) in MapScenesUnevenCells.FarFloors)
+            Assert.Equal(MapSceneStatus.CompleteForScope, Beside(trace, "shore", $"Far{cell.Numerator}By{cell.Denominator}At{slot}", MapScenesUnevenCells.Far(cell, slot).Document, MapScenesUnevenCells.UnderTheLoft));
+        Assert.Equal(MapSceneStatus.CompleteForScope, Beside(trace, "shore", "UpToJustBesideAMetre", MapScenesUnevenCells.Far(new(33333333, 100000000), 5).Document, MapScenesUnevenCells.UpToJustBesideAMetre));
+        Assert.Equal(MapSceneStatus.CompleteForScope, Beside(trace, "shore", "Cave", MapScenesUnevenCells.Cave().Document, MapScenesUnevenCells.InTheCave));
+        Compare("scene-windows-uneven-cells.tsv", trace);
     }
 
     static MapSceneStatus Beside(StringBuilder trace, string map, string label, MapDocument document, MapSceneScope scope, bool full = false, IReadOnlyList<MapSurfaceScope>? seats = null) =>

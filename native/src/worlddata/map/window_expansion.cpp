@@ -160,6 +160,17 @@ void window_expansion::finish() {
     }
 }
 
+void window_expansion::found(patch_key_view key) {
+    const auto* surface = facts_.surface(key.surface_id);
+    const auto* read = facts_.read_at(key);
+    if (surface && surface->ground.role == static_cast<std::uint8_t>(surface_role::paint_override) && read &&
+        read->patch && !reader_.meets(*read->patch)) {
+        facts_.set_aside(key, true);
+        return;
+    }
+    whole(key, 0);
+}
+
 void window_expansion::take_over(record_ref named) {
     if (facts_.has_record(named) || scheduled_.contains(named))
         return;
@@ -192,7 +203,7 @@ void window_expansion::next_record() {
     }
     if (read->patch && (fresh || read->aside)) {
         if (reader_.meets(*read->patch))
-            whole(reference.anchor, depth);
+            whole(reference.anchor, 0);
         else if (fresh)
             beside(reference.anchor, depth);
     }

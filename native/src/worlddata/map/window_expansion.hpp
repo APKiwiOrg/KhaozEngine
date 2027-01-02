@@ -50,7 +50,7 @@ class window_expansion {
                      window_reader& reader);
 
     /// Takes in a patch that the search has found, or an empty slot that it has covered.
-    void found(patch_key_view key) { whole(key, 0); }
+    void found(patch_key_view key);
     void run();
 
   private:

@@ -132,11 +132,23 @@ internal sealed class MapEffectiveSurfaceSource : IMapSurfaceAcquisitionSource, 
             try
             {
                 var rectangle = _scope.WorldRectangle();
+                var paintSearch = new MapPaintSearch(_scope, _source.EffectiveContext);
+                string? lastPaint = null;
+                MapCellRect? paintCells = null;
                 foreach (var entry in _source._bounds)
                 {
                     _budget.BeforeMetadata();
                     var surface = _source.Surfaces.Single(s => s.Id == entry.Key.SurfaceId);
-                    if ((_scope.DiscoverySurfaces is { } ids && !ids.Contains(surface.Id)) || !_scope.Roles.Contains(surface.Role) || !rectangle.Touches(entry.Value)) continue;
+                    if ((_scope.DiscoverySurfaces is { } ids && !ids.Contains(surface.Id)) || !_scope.Roles.Contains(surface.Role)) continue;
+                    if (surface.Id != lastPaint)
+                    {
+                        lastPaint = surface.Id;
+                        paintCells = paintSearch.Cells(surface);
+                    }
+                    bool meets = paintCells is { } cells
+                        ? cells.Overlaps(MapSurfaceRanges.Rectangle(_source.EffectiveContext.Surfaces.Patches[entry.Key]))
+                        : rectangle.Touches(entry.Value);
+                    if (!meets) continue;
                     Reserve(entry.Key);
                     selected.Add(entry.Key);
                 }

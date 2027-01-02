@@ -7,6 +7,7 @@
 #include "scene_dependencies.hpp"
 #include "scene_roofs.hpp"
 
+#include <array>
 #include <map>
 #include <optional>
 #include <set>
@@ -43,9 +44,9 @@ struct scene_built_footprint {
     std::string_view id;
     patch_key_view lattice;
     std::vector<std::int32_t> cells;
-    /// The floor and the ceiling, as far as they are ground of the map. From a part of a map also those that no object
-    /// of the part has.
-    std::vector<std::string_view> bounds;
+    /// The floor and the ceiling. One that is no ground of the map is empty. From a part of a map also those that no
+    /// object of the part has.
+    std::array<std::string_view, 2> bounds{};
     /// The place of a lattice that the map does not have.
     ground_frame frame = imported_metre_centimetre;
     std::optional<effective_transform> pose{};

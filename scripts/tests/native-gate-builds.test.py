@@ -2,14 +2,16 @@
 
 from contextlib import contextmanager
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest import mock
 
-from native_gate_fixture import DEV_BUILD, RENDER_CPP, GateCase
+from native_gate_fixture import DEV_BUILD, RENDER_CPP, GateCase, Inside
 from native_gate.configure_probes import CAPTURE, ProbeAnswers
+from native_gate.jobs import job
 from native_gate.native_steps import NativeCompile
-from native_gate.steps import StepFailed
+from native_gate.steps import StepFailed, Unfinished
 
 
 class Builds(GateCase):
@@ -45,6 +47,55 @@ class Builds(GateCase):
         self.assertEqual([file.name for file in left if "BY_HAND" in file.read_text()], [])
         self.build(CXXFLAGS="-O0")
         self.assertTrue(self.configured())
+
+    def test_only_a_build_with_much_left_or_many_slices_takes_a_heavy_place(self):
+        call, start, goes = NativeCompile.call, Inside.start, []
+
+        def start_in_place(runner, part, plan):
+            (name, entry), = job([part], plan)["parts"].items()
+            goes.append([name, entry.get("heavy", False)])
+            with mock.patch.object(NativeCompile, "SLICE", 0.001 if len(goes) <= configures else 150):
+                return start(runner, part, plan)
+
+        def compile_for_long(step, log, *command, budget=None, **options):
+            if command[:2] == ("cmake", "--build"):
+                goes[-1].append(budget is None)
+                if budget is not None and len(goes) <= slices:
+                    counts = f"[7/900] Building\n[{600 - left}/600] Building\n" if left else ""
+                    log.write_text(log.read_text(encoding="utf-8") + counts, encoding="utf-8")
+                    raise Unfinished("the fixture compiles for long")
+            return call(step, log, *command, **options)
+
+        quick, heavy = ["native-build", False, False], ["native-build cold", True, True]
+        for name, slices, left, configures, expected in (
+                ("warm", 0, 0, 0, [quick]), ("little left", 1, 399, 0, [quick, quick]), ("much left", 1, 400, 0, [quick, heavy]),
+                ("nothing finished", 1, 0, 0, [quick, heavy]), ("a slow configure", 0, 0, 1, [quick[:2], quick]),
+                ("many slices", 9, 1, 0, [*[quick] * 4, heavy])):
+            with (self.subTest(name), mock.patch.object(Inside, "start", start_in_place),
+                  mock.patch.object(NativeCompile, "call", compile_for_long)):
+                goes.clear()
+                self.fixture.append(RENDER_CPP, f"int compiled_{name.replace(' ', '_')} = 1;\n")
+                self.build(BUILD_SLOT_HELD="1")
+                self.assertEqual(goes, expected)
+
+    def test_a_build_ends_at_once_when_it_is_outdated_and_the_next_one_goes_on(self):
+        call, done = NativeCompile.call, self.fixture.folder / "compiled-to-the-end"
+        endless = f"import pathlib, time; time.sleep(60); pathlib.Path({str(done)!r}).touch()"
+
+        def outdate(step, log, *command, **options):
+            if command[:2] == ("cmake", "--build"):
+                change()
+                command = (sys.executable, "-c", endless)
+            return call(step, log, *command, **options)
+
+        for name, slot, change in (("an edit", {"BUILD_SLOT_HELD": "1"}, lambda: self.fixture.append(RENDER_CPP, "int edited = 1;\n")),
+                                   ("a commit", {}, lambda: self.fixture.git("commit", "--allow-empty", "-q", "-m", "newer"))):
+            with self.subTest(name):
+                self.fixture.append(RENDER_CPP, f"int before_{name[-4:]} = 1;\n")
+                with mock.patch.object(NativeCompile, "call", outdate), mock.patch("native_gate.steps.LOOK_EVERY", 0.05):
+                    self.assertFalse(self.fixture.build(False, **slot))
+                self.assertFalse(done.exists())
+                self.build()
 
     def test_final_configure_is_fresh_when_a_local_folder_enters_ci(self):
         self.fixture.rid = "linux-x64"

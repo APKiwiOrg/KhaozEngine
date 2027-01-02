@@ -100,6 +100,7 @@ internal sealed class MapEffectiveContext
         if (preparation is not null && Scene.MapSceneAdmission.Current is { } admission)
             preparation.WorkspaceOwner.DependOn(admission, this, InventoryBytes);
     }
+    internal MapSurfaceRef? SurfaceOrDefault(string id) => _surfaces.GetValueOrDefault(id);
     internal MapSurfaceRef Surface(string id) => _surfaces.TryGetValue(id, out var surface) ? surface
         : throw new MapDocumentException(MapDocumentRefusal.ReferenceMissing, $"Missing effective surface '{id}'.") { SurfaceId = id };
     internal MapExactXz Xz(string id, MapExactXz local) => Transform(MapPrefabChildKind.Surface, id)?.Xz(local) ?? local;

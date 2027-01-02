@@ -1,5 +1,7 @@
 #include "effective_source.hpp"
 
+#include "paint_window_search.hpp"
+
 #include "answer_errors.hpp"
 #include "effective_record_index.hpp"
 #include "refusal_error.hpp"
@@ -37,6 +39,7 @@ struct effective_bound_patch {
     const effective_patch_input* input;
     membership_rect bounds;
     const effective_surface* surface;
+    const effective_surface* paint_target;
 };
 static_assert(sizeof(effective_bound_patch) <= 96);
 
@@ -99,15 +102,32 @@ class effective_session final : public acquisition_source {
                         membership_rect window{};
                         require(scope_rectangle(scope_, window));
                         std::vector<patch_key_view> selected;
+                        const effective_surface* last = nullptr;
+                        std::optional<surface_slot_rect> paint;
                         for (const auto& row : data_->patches) {
                             require(budget_->before_metadata());
                             const auto id = row.surface->ground.id;
                             if ((discovery_ && !discovery_->contains(id)) ||
                                 std::ranges::find(roles_, static_cast<surface_role>(row.surface->ground.role)) ==
-                                    roles_.end() ||
-                                !window.touches(row.bounds))
+                                    roles_.end())
                                 continue;
-                            const auto key = row.input->patch->data().key;
+                            if (last != row.surface) {
+                                last = row.surface;
+                                paint.reset();
+                                if (const auto* target = row.paint_target)
+                                    paint = paint_search_cells(window, {last->ground.frame, last->pose},
+                                                               {target->ground.frame, target->pose});
+                            }
+                            const auto& patch = row.input->patch->data();
+                            if (paint) {
+                                surface_slot_rect cells{};
+                                require(patch_cells(patch, cells));
+                                if (!cells.overlaps(*paint))
+                                    continue;
+                            } else if (!window.touches(row.bounds)) {
+                                continue;
+                            }
+                            const auto key = patch.key;
                             reserve(key);
                             selected.push_back(key);
                         }
@@ -283,7 +303,12 @@ lattice_result<effective_source> effective_source::build(effective_source_input 
             if (auto error = validate_surface_digest(row.digest))
                 reject(*error);
             const auto& descriptor = lookup(patch.key.surface_id);
-            data->patches.push_back({&row, geometry.patch(patch), &descriptor});
+            const auto target = descriptor.ground.role == static_cast<std::uint8_t>(surface_role::paint_override) &&
+                                        descriptor.paint_target
+                                    ? all.find(*descriptor.paint_target)
+                                    : all.end();
+            data->patches.push_back(
+                {&row, geometry.patch(patch), &descriptor, target == all.end() ? nullptr : target->second});
         }
         std::vector<effective_record_extent> records;
         for (const auto& row : data->patches) {

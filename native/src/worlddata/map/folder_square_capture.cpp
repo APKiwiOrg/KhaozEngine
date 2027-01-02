@@ -278,6 +278,7 @@ std::unique_ptr<square_owners> folder_square_capture::capture(const loaded_squar
                                  max_foliage_rule_checks, rules());
     scene_owner_capture capture(root_, lists, assets_, digest_, std::nullopt, part->made, scan, plants, nobody,
                                 layouts_);
+    capture.capture_paint(part->paint);
     const auto& things = filled(square.things);
     std::size_t owners = 0;
     for (const auto list : owned_lists)
@@ -294,6 +295,7 @@ std::unique_ptr<square_owners> folder_square_capture::capture(const loaded_squar
             }
         const budget_room building(budget_, largest);
         part->loose = capture.add_part();
+        part->paint.finish_part(scan);
         add_grounds(square.place, *part, plants);
         plants.finish();
     } catch (...) {

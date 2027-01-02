@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.Json.Nodes;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Assets;
@@ -24,6 +25,7 @@ public sealed partial class MapSceneAcquisitionTraceTests
     {
         var trace = new StringBuilder();
         var village = PrefabFixtures.Village();
+        VillageMap(trace, village.Document);
         using var source = MapDocumentSource.FromDocument(village.Document);
         var scene = MapScenesWindow.Open(source, village.Assets);
         var full = Scope(-8, -36, 44, 8);
@@ -81,6 +83,7 @@ public sealed partial class MapSceneAcquisitionTraceTests
         };
         village.Document.Prefabs = new(set.PayloadVersion, set.ExpansionVersion,
             set.Instances.Select(instance => instance.Id == canopy.Id ? withSeat : instance).ToArray(), set.Transfers);
+        VillageMap(trace, village.Document);
         using (var withCrossSeat = MapDocumentSource.FromDocument(village.Document))
         {
             var cross = Window(trace, "village", "cross-building-seat", MapScenesWindow.Open(withCrossSeat, village.Assets), full);
@@ -104,6 +107,7 @@ public sealed partial class MapSceneAcquisitionTraceTests
             _ => instance,
         }).ToArray();
         village.Document.Prefabs = new(set.PayloadVersion, set.ExpansionVersion, instances, set.Transfers) { Attachments = set.Attachments };
+        VillageMap(trace, village.Document);
         using var changed = MapDocumentSource.FromDocument(village.Document);
         Window(trace, "village", "removed-and-renumbered", MapScenesWindow.Open(changed, village.Assets), full);
 
@@ -119,6 +123,9 @@ public sealed partial class MapSceneAcquisitionTraceTests
         Window(trace, "linked-buildings", "all", MapScenesWindow.Open(linkedInput, linked.Assets), full);
         Compare("scene-windows-village.tsv", trace);
     }
+
+    static void VillageMap(StringBuilder trace, MapDocument document) =>
+        Row(trace, "M", "yard", JsonNode.Parse(MapDocumentFile.SaveText(document))!.ToJsonString());
 
     [Fact]
     public void Damage_and_publication_refusals()

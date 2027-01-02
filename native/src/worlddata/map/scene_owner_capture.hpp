@@ -7,6 +7,7 @@
 namespace khaoz::worlddata::map {
 
 class scene_foliage_capture;
+class scene_paint_catalog;
 
 /// The rows beside the objects out of which owners are made, of a whole map or of a part of it. The rows outlive this.
 struct scene_owner_lists {
@@ -56,6 +57,7 @@ class scene_owner_capture {
                         std::optional<scene_box> world, scene_owners& output, scene_scan& scan,
                         scene_foliage_capture& foliage, const scene_observer& observer,
                         std::shared_ptr<effective_layout_cache> layouts = {});
+    void capture_paint(scene_paint_catalog& paint) noexcept { paint_ = &paint; }
     void add_placement(prefab_placement value, map_tile_coord storage);
     /// Checks the whole document and adds everything but the objects, for a whole map.
     void add_globals(const scene_owners::record_places& records);
@@ -93,13 +95,13 @@ class scene_owner_capture {
     std::map<std::string_view, std::vector<const standalone_transform*>, ordinal_less> poses_by_owner_;
     std::map<std::string_view, std::vector<const prefab_attachment_transfer*>, ordinal_less> attachments_;
     std::vector<owned_light> lights_;
-    std::vector<scene_owner*> with_footprints_;
     // Floors of buildings whose cells differ from the usual ones.
     std::map<std::string_view, ground_frame, ordinal_less> frames_;
     scene_roof_names roof_names_;
     std::set<std::string_view, ordinal_less> placements_;
     std::set<std::int64_t> numeric_;
     std::uint64_t media_bytes_ = 0;
+    scene_paint_catalog* paint_ = nullptr;
 };
 
 } // namespace khaoz::worlddata::map

@@ -34,7 +34,7 @@ public sealed partial class NativeSceneRendererTests
             """, fonts);
         var notices = new List<ThemeNotice>();
         using var theme = new ThemeAssets(device, folder.Prepare(), notices.Add);
-        var rows = new CanvasRows();
+        using var rows = new CanvasRows();
         var drawing = new ThemeDrawing(rows);
         var icons = new ThemeIconDrawing(rows);
         drawing.BeginFrame(theme, 0, steady: true);

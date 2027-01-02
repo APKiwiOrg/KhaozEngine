@@ -22,7 +22,7 @@ public sealed class ThemeLookupAllocationTests
         });
         var styles = new ThemeStyles(fixture.Read(), null);
         StyleNumber box = styles.Style("box");
-        var rows = new CanvasRows();
+        using var rows = new CanvasRows();
         var draw = new ThemeDrawing(rows);
         using var atlas = new ThemeAtlas([], []);
         void Frame()

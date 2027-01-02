@@ -68,20 +68,17 @@ gfx::pipeline_handle state::pipeline(const khaoz_gpu_framebuffer_info& shape, pa
     return pipelines_.emplace(key, gpu_.create_pipeline(desc)).first->second.borrow();
 }
 
-void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& result, quad_mode mode) {
+void state::record(const khaoz_canvas_record_desc& desc, display_list display, khaoz_canvas_result& result,
+                   quad_mode mode) {
     picture_extents_.clear();
     if (mode == quad_mode::normal) {
-        picture_extents_.reserve(desc.picture_count);
-        for (const auto& picture : std::span{desc.pictures, desc.picture_count})
+        picture_extents_.reserve(display.pictures.size());
+        for (const auto& picture : display.pictures)
             picture_extents_.push_back(pictures_.extent(picture.texture));
     }
-    const display_list display{{desc.rows, desc.row_count},
-                               {desc.fills, desc.fill_count},
-                               {desc.pictures, desc.picture_count},
-                               {desc.width, desc.height},
-                               pixel_limit_,
-                               {{desc.texts, desc.text_count}, {desc.units, desc.unit_count}},
-                               picture_extents_};
+    display.output = {desc.width, desc.height};
+    display.pixel_limit = pixel_limit_;
+    display.extents = picture_extents_;
     plan_.read(display, mode);
     const auto picture_rows = plan_.picture_rows();
     for (size_t i = 0; i < picture_rows.size(); ++i)

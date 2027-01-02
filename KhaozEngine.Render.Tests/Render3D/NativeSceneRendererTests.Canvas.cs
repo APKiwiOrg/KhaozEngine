@@ -50,7 +50,7 @@ public sealed partial class NativeSceneRendererTests
             GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
         using var framebuffer = factory.CreateFramebuffer(null, target);
         using var commands = factory.CreateCommandList();
-        var rows = new CanvasRows();
+        using var rows = new CanvasRows();
 
         using (GpuRecording.Open(device, commands, nameof(CanvasPreservesBoxCoverageAndOrder)))
         {

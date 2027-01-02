@@ -1,5 +1,6 @@
 render.Abi.Descriptors
 render.Cpu.CanvasAtRest
+render.Cpu.CanvasList
 render.Cpu.CanvasPlan
 render.Cpu.CanvasPieceRepairs
 render.Cpu.CanvasQuads

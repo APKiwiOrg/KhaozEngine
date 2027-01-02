@@ -2042,6 +2042,7 @@ REQUIRED = {
         ),
     },
     "managed-gpu-render-packet": {
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasDrawsAPictureAndAListThatAreGone",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasPaintsPremultipliedPictureMixes",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanThemeDrawsLightInsideAFadingWindow",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanThemeDrawsTheLayersInOrder",
@@ -2135,6 +2136,7 @@ REQUIRED = {
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasKeepsClipBoundariesAndRecoversFromRefusal",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasDisposalCanBeRetriedOnTheRecordingThread",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasDrawsZoomedThemeTextBesideSprites",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasDrawsAPictureAndAListThatAreGone",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasKeepsEverythingUnderAnUnevenZoom",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasRepeatsARefusedUpload",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasKeepsTextBlendUnderARoundedClip",

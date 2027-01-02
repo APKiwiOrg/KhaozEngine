@@ -33,7 +33,7 @@ public sealed partial class NativeSceneRendererTests
         using var target = new CanvasBatchSurface(device, 3840, down * pitch + strip * 5);
         using var canvas = new NativeCanvas(device);
         var random = new Random(7341);
-        var rows = new CanvasRows();
+        using var rows = new CanvasRows();
         uint point = rows.Tables.Picture(picture, false), linear = rows.Tables.Picture(picture, true);
         uint longTile = rows.Tables.Picture(repeat, false);
         uint bgraPoint = rows.Tables.Picture(bgra, false);

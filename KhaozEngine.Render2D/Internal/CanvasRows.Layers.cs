@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.khaoz_canvas_flags;
 using static KhaozEngine.Native.Interop.khaoz_canvas_kind;
 
@@ -24,7 +25,7 @@ internal sealed partial class CanvasRows
 
     internal void ReplaceTransformWithRestLayer(int index, Vector4 bounds, Matrix3x2 motion, Vector2 rasterScale)
     {
-        ref var row = ref _rows[index];
+        ref var row = ref Rows[index];
         row.kind = (uint)KHAOZ_CANVAS_LAYER_BEGIN;
         row.flags = (uint)KHAOZ_CANVAS_AT_REST;
         row.parameters[0] = 1;
@@ -32,12 +33,11 @@ internal sealed partial class CanvasRows
         WriteTransform(row.extra, motion);
         if (rasterScale == Vector2.One) return;
 
-        int first = index + 1;
-        int end = _count;
         BeginTransform(Matrix3x2.CreateScale(rasterScale));
-        var transform = _rows[end];
-        Array.Copy(_rows, first, _rows, first + 1, end - first);
-        _rows[first] = transform;
+        Span<khaoz_canvas_row> content = Rows[(index + 1)..];
+        var transform = content[^1];
+        content[..^1].CopyTo(content[1..]);
+        content[0] = transform;
         EndTransform();
     }
 

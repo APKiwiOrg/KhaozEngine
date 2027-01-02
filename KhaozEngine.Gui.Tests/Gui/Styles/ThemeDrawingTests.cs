@@ -84,7 +84,7 @@ public sealed class ThemeDrawingTests
             Set(json, "styles/box/rest/inner", """{"color":"#ffffff","spread":2}""");
         });
         var styles = new ThemeStyles(fixture.Read(), null);
-        var rows = new CanvasRows();
+        using var rows = new CanvasRows();
         var draw = new ThemeDrawing(rows);
         using var atlas = new ThemeAtlas([], []);
         draw.BeginFrame(styles, atlas, 1, time, steady);

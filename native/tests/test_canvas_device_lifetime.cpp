@@ -3,6 +3,7 @@
 #else
 #include "gpu_test_device.hpp"
 #endif
+#include "canvas_test_list.hpp"
 #include "gpu/handles.hpp"
 #include "render/canvas/canvas_images.hpp"
 #include "render/canvas/canvas_state.hpp"
@@ -15,7 +16,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cstddef>
 #include <utility>
 
 namespace {
@@ -34,6 +34,14 @@ constexpr auto canvas_payload = gfx::payload_kind::spirv;
 constexpr uint32_t canvas_backend = KHAOZ_GPU_BACKEND_VULKAN;
 khaoz_gpu_handle owner_of(const canvas_device& device) { return device.id; }
 #endif
+
+uint64_t live_texture_bytes(khaoz_gpu_handle owner) {
+    khaoz_gpu_device_memory memory{};
+    memory.size = sizeof(memory);
+    memory.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+    REQUIRE(khaoz_gpu_device_read_memory(owner, &memory, nullptr) == KHAOZ_OK);
+    return memory.texture_payload_bytes;
+}
 
 TEST_SUITE("CanvasLifetime") {
     TEST_CASE("Canvas recording gives its idle letter pages back") {
@@ -57,16 +65,10 @@ TEST_SUITE("CanvasLifetime") {
         desc.framebuffer = target.borrow().id();
         desc.width = 48;
         desc.height = 32;
-        desc.rows = &row;
-        desc.row_count = 1;
-        desc.text_count = 1;
-        desc.texts = &text;
-        desc.units = &letter;
-        desc.unit_count = 1;
         record.begin();
         khaoz_canvas_result result{};
         try {
-            canvas.record(desc, result);
+            canvas.record(desc, {.rows = {&row, 1}, .text = {{&text, 1}, {&letter, 1}}}, result);
             FAIL_CHECK("Recorded letters without a pipeline program");
         } catch (const input_failure& failure) {
             REQUIRE(failure.reason == KHAOZ_CANVAS_REASON_PROGRAM);
@@ -74,12 +76,9 @@ TEST_SUITE("CanvasLifetime") {
         REQUIRE(result.letter_pages > 0);
         record.end();
 
-        desc.row_count = 0;
-        desc.text_count = 0;
-        desc.unit_count = 0;
         for (unsigned number = 0; number < 241; ++number) {
             record.begin();
-            canvas.record(desc, result);
+            canvas.record(desc, {}, result);
             record.end();
         }
         CHECK(result.letter_pages == 0);
@@ -163,8 +162,8 @@ TEST_SUITE("CanvasLifetime") {
         khaoz_canvas_token token{};
         REQUIRE(khaoz_canvas_create(&creation, &token, nullptr) == KHAOZ_OK);
         khaoz_canvas_record_desc desc{};
-        desc.size = static_cast<uint32_t>(offsetof(khaoz_canvas_record_desc, texts));
-        desc.version = KHAOZ_CANVAS_DESCRIPTOR_VERSION;
+        desc.size = sizeof(desc);
+        desc.version = KHAOZ_CANVAS_RECORD_VERSION - 1;
         khaoz_canvas_result result{};
         result.draws = 23;
         result.letter_pages = 7;
@@ -181,13 +180,7 @@ TEST_SUITE("CanvasLifetime") {
         const canvas_device device;
         const auto owner = owner_of(device);
         const gfx::device gpu{gfx::device_handle{owner}};
-        const auto texture_bytes = [owner] {
-            khaoz_gpu_device_memory memory{};
-            memory.size = sizeof(memory);
-            memory.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
-            REQUIRE(khaoz_gpu_device_read_memory(owner, &memory, nullptr) == KHAOZ_OK);
-            return memory.texture_payload_bytes;
-        };
+        const auto texture_bytes = [owner] { return live_texture_bytes(owner); };
         images bindings(gpu);
         const auto baseline = texture_bytes();
         auto texture = gpu.create_texture({4, 4, gfx::pixel_format::rgba8_unorm, gfx::texture_usage::sampled});
@@ -198,6 +191,100 @@ TEST_SUITE("CanvasLifetime") {
         texture.reset();
 
         CHECK(texture_bytes() == baseline);
+    }
+
+    TEST_CASE("A row list holds a released texture until it is cleared, destroyed or its device closes") {
+        const canvas_device device;
+        const auto owner = owner_of(device);
+        const gfx::device gpu{gfx::device_handle{owner}};
+        const auto texture_bytes = [owner] { return live_texture_bytes(owner); };
+        khaoz::test::canvas::owned_list list;
+        const auto baseline = texture_bytes();
+        const auto draw_one = [&] {
+            auto texture = gpu.create_texture({4, 4, gfx::pixel_format::rgba8_unorm, gfx::texture_usage::sampled});
+            REQUIRE(list.picture(texture.borrow().id()) == 1);
+            REQUIRE(list.picture(texture.borrow().id()) == 1);
+            REQUIRE(gpu.drain());
+            REQUIRE(texture_bytes() > baseline);
+        };
+
+        draw_one();
+        CHECK(texture_bytes() > baseline);
+        list.clear();
+        CHECK(texture_bytes() == baseline);
+
+        draw_one();
+        CHECK(texture_bytes() > baseline);
+        list.destroy();
+        CHECK(texture_bytes() == baseline);
+
+        const khaoz::test::canvas::owned_list late;
+        auto texture = gpu.create_texture({4, 4, gfx::pixel_format::rgba8_unorm, gfx::texture_usage::sampled});
+        REQUIRE(late.picture(texture.borrow().id()) == 1);
+        late.clear();
+        CHECK(khaoz::gpu::registry().names_texture(texture.borrow().id()));
+        REQUIRE(late.picture(texture.borrow().id()) == 1);
+        {
+            canvas_device closing;
+            const gfx::device other{gfx::device_handle{owner_of(closing)}};
+            auto foreign = other.create_texture({4, 4, gfx::pixel_format::rgba8_unorm, gfx::texture_usage::sampled});
+            REQUIRE(late.picture(foreign.borrow().id()) == 2);
+            foreign.reset();
+        }
+        late.clear();
+        texture.reset();
+        REQUIRE(gpu.drain());
+        CHECK(texture_bytes() == baseline);
+    }
+
+    TEST_CASE("A texture that is released after its row is still drawn, and one released before it is refused") {
+        const canvas_device device;
+        const gfx::device gpu{gfx::device_handle{owner_of(device)}};
+        const khaoz_canvas_desc creation{sizeof(creation), KHAOZ_CANVAS_DESCRIPTOR_VERSION, owner_of(device),
+                                         canvas_backend};
+        khaoz_canvas_token token{};
+        REQUIRE(khaoz_canvas_create(&creation, &token, nullptr) == KHAOZ_OK);
+        {
+            const auto target =
+                gpu.create_texture({4, 4, gfx::pixel_format::rgba8_unorm, gfx::texture_usage::render_target});
+            const auto output = gpu.create_framebuffer(std::array{target.borrow()});
+            const auto commands = gpu.create_commands();
+            const gfx::recorder record{gpu.borrow(), commands.borrow()};
+            const khaoz::test::canvas::owned_list list;
+            const auto draw = [&](khaoz_gpu_handle texture) {
+                khaoz_canvas_row row{};
+                row.kind = KHAOZ_CANVAS_PICTURE;
+                row.bounds[2] = row.bounds[3] = row.parameters[2] = row.parameters[3] = 1;
+                row.data = list.picture(texture);
+                list.add(row);
+            };
+            const auto reason = [&] {
+                khaoz_canvas_record_desc desc{};
+                desc.size = sizeof(desc);
+                desc.version = KHAOZ_CANVAS_RECORD_VERSION;
+                desc.commands = commands.borrow().id();
+                desc.framebuffer = output.borrow().id();
+                desc.list = list.token;
+                desc.width = desc.height = 4;
+                khaoz_canvas_result result{};
+                khaoz_canvas_refusal refusal{};
+                CHECK(khaoz_canvas_record(token, &desc, &result, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+                return refusal.reason;
+            };
+            record.begin();
+            auto texture = gpu.create_texture({1, 1, gfx::pixel_format::rgba8_unorm, gfx::texture_usage::sampled});
+            const auto released = texture.borrow().id();
+            draw(released);
+            texture.reset();
+            // Without programs a texture that is there gets as far as the pipeline.
+            CHECK(reason() == KHAOZ_CANVAS_REASON_PROGRAM);
+            CHECK(reason() == KHAOZ_CANVAS_REASON_PROGRAM);
+            list.clear();
+            draw(released);
+            CHECK(reason() == KHAOZ_CANVAS_REASON_TEXTURE);
+            record.end();
+        }
+        CHECK(khaoz_canvas_destroy(token, nullptr) == KHAOZ_OK);
     }
 
     TEST_CASE("Two unfinished lists that can split do not share a layer") {

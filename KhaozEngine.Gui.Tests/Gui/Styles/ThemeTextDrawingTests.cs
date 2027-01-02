@@ -239,6 +239,7 @@ public sealed class ThemeTextDrawingTests
 
         public void Dispose()
         {
+            Rows.Dispose();
             Assets.Dispose();
             _device.Dispose();
             Fixture.Dispose();

@@ -37,7 +37,7 @@ public sealed partial class NativeSceneRendererTests
             }
             """);
         using var theme = new ThemeAssets(device, folder.Prepare());
-        var rows = new CanvasRows();
+        using var rows = new CanvasRows();
         var drawing = new ThemeDrawing(rows);
         var size = new Vector4(0, 0, 24, 24);
         var clip = new Vector4(1.5f, 0, 21.5f, 24);

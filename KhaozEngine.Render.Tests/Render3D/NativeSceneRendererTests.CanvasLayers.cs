@@ -147,7 +147,7 @@ public sealed partial class NativeSceneRendererTests
             GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
         using var framebuffer = factory.CreateFramebuffer(null, target);
         using var commands = factory.CreateCommandList();
-        var rows = new CanvasRows();
+        using var rows = new CanvasRows();
         build(rows);
 
         using (GpuRecording.Open(device, commands, nameof(RenderCanvasLayerContract)))
@@ -191,7 +191,7 @@ public sealed partial class NativeSceneRendererTests
         using var framebuffer = factory.CreateFramebuffer(null, target);
         using var commands = factory.CreateCommandList();
         using var canvas = new NativeCanvas(device);
-        var rows = new CanvasRows();
+        using var rows = new CanvasRows();
         ulong previous = 0;
         int changes = 0;
 
@@ -216,7 +216,7 @@ public sealed partial class NativeSceneRendererTests
             previous = Record();
         Assert.Equal(0UL, previous);
 
-        var layerRows = new CanvasRows();
+        using var layerRows = new CanvasRows();
         var panel = new Vector4(0, 0, 64, 64);
         layerRows.BeginLayer(panel, 0.5f);
         layerRows.Box(panel, Vector4.One);

@@ -266,7 +266,7 @@ public sealed partial class NativeSceneRendererTests
         using (var retry = NativeCanvasLease.Borrow(device, surface.Framebuffer.Outputs))
             Assert.Same(original, retry.Canvas);
         batch.Dispose();
-        var rows = new CanvasRows();
+        using var rows = new CanvasRows();
         Assert.Throws<ObjectDisposedException>(() => original.Record(surface.Commands, surface.Framebuffer, rows));
 
         static Exception? OnOtherThread(Action dispose)

@@ -50,7 +50,7 @@ internal static class CanvasParity
         });
         var actual = surface.Render(commands =>
         {
-            var rows = new CanvasRows();
+            using var rows = new CanvasRows();
             if (item == "clip")
                 rows.BeginClip(new Vector4(Clip.X, Clip.Y, Clip.Width, Clip.Height));
             if (item is "box" or "rounded" or "clip")

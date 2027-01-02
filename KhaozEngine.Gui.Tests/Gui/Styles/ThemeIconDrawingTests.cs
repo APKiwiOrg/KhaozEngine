@@ -26,7 +26,7 @@ public sealed class ThemeIconDrawingTests
         using var device = new TreeViewDrawRig.Device();
         var notices = new List<ThemeNotice>();
         using var assets = new ThemeAssets(device, fixture.Prepare(1), notices.Add);
-        var rows = new CanvasRows();
+        using var rows = new CanvasRows();
         var draw = new ThemeIconDrawing(rows);
         var box = new ThemeBox(default, default, default, assets.Styles.Style("box"), ThemeBlend.At(StyleState.Rest), false, false);
         var glyph = assets.Font(0).GlyphBounds('x');
@@ -62,7 +62,7 @@ public sealed class ThemeIconDrawingTests
         fixture.WriteRenderableFont();
         using var device = new TreeViewDrawRig.Device();
         using var assets = new ThemeAssets(device, fixture.Prepare(2));
-        var rows = new CanvasRows();
+        using var rows = new CanvasRows();
         var painter = new ThemeDrawing(rows);
         painter.BeginFrame(assets, 0, true);
         var icons = new ThemeIconDrawing(rows);

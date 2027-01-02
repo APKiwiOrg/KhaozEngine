@@ -5,17 +5,17 @@ using static KhaozEngine.Native.Interop.khaoz_canvas_kind;
 
 namespace KhaozEngine.Render2D.Internal;
 
-internal sealed partial class CanvasRows
+internal sealed unsafe partial class CanvasRows
 {
     internal void DropLayerStart(int start)
     {
-        _count--;
-        Array.Copy(_rows, start + 1, _rows, start, _count - start);
+        Rows[(start + 1)..].CopyTo(Rows[start..]);
+        Tables.List->row_count--;
     }
 
     internal void FitMotionLayer(int start, Vector2 target)
     {
-        ref khaoz_canvas_row layer = ref _rows[start];
+        ref khaoz_canvas_row layer = ref Rows[start];
         Vector2 low = new(layer.bounds[0], layer.bounds[1]), high = low + new Vector2(layer.bounds[2], layer.bounds[3]);
         foreach (ref readonly var row in Written[(start + 1)..])
         {

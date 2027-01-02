@@ -59,7 +59,7 @@ public sealed partial class NativeSceneRendererTests
     {
         const int maximum = 600;
         var factory = device.Factory;
-        var rows = new CanvasRows();
+        using var rows = new CanvasRows();
         using var target = factory.CreateTexture(GpuTextureDescription.Texture2D(40, 40,
             GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
         using var framebuffer = factory.CreateFramebuffer(null, target);

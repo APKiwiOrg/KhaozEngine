@@ -23,7 +23,7 @@ public sealed class ThemePaintTests
             Set(json, $"styles/box/rest/{layer}", """[{"color":"#ff0000","soft":14},{"color":"#0000ff","soft":8}]""");
             Set(json, $"styles/box/hover/{layer}", """{"color":"#ff0000","soft":14}""");
         });
-        var rows = new CanvasRows();
+        using var rows = new CanvasRows();
         Record(fixture, rows, time, 2);
 
         khaoz_canvas_row[] shadows = rows.Written.ToArray();
@@ -43,7 +43,7 @@ public sealed class ThemePaintTests
     {
         using var fixture = new ThemeFixture();
         fixture.WriteSmall(Main, json => Set(json, "styles/box/rest/fill", "\"#ffffff\""));
-        var rows = new CanvasRows();
+        using var rows = new CanvasRows();
         Record(fixture, rows, 0, 1.5f, y);
         khaoz_canvas_row row = Assert.Single(rows.Written.ToArray());
         Assert.Equal(45, row.bounds[3]);
@@ -63,7 +63,7 @@ public sealed class ThemePaintTests
             Set(json, "styles/box/rest/fill", """{"from":"left","stops":[[0,"#00000000"],[0.2,"#ffffff"],[0.4,"#ffffff"],[1,"#ffffff"]]}""");
             Set(json, "styles/box/hover/fill", $$"""{"from":"{{direction}}","stops":[[0,"#000000"],[0.3,"#000000"],[0.6,"#000000"],[0.8,"#000000"],[1,"#000000"]]}""");
         });
-        var rows = new CanvasRows();
+        using var rows = new CanvasRows();
         Record(fixture, rows, 50);
 
         khaoz_canvas_row row = Assert.Single(rows.Written.ToArray());
@@ -85,7 +85,7 @@ public sealed class ThemePaintTests
     [InlineData(4)]
     public void A_bottom_only_border_uses_the_full_strip_in_a_short_box(int height)
     {
-        var rows = new CanvasRows();
+        using var rows = new CanvasRows();
         var paint = new ThemeBoxPaint(rows);
         var border = new ThemeBorder(2, Hex("#ffffff"), BorderSides.Bottom, 0);
         paint.Borders(new(2, 3, 8, height), default, border, border, 1, 1);
@@ -107,7 +107,7 @@ public sealed class ThemePaintTests
             Set(json, "styles/box/rest/border", """{"width":2,"color":"#ffffff","outside":3}""");
             Set(json, "styles/box/hover/border", """{"width":2,"color":"#ff0000","sides":["bottom"]}""");
         });
-        var rows = new CanvasRows();
+        using var rows = new CanvasRows();
         Record(fixture, rows, time);
         khaoz_canvas_row[] borders = rows.Written.ToArray();
 

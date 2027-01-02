@@ -52,7 +52,7 @@ public sealed partial class NativeSceneRendererTests
         using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(2, 1,
             GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled));
         device.UpdateTexture(texture, [128, 0, 0, 128, 0, 0, 64, 64], 0, 0, 2, 1);
-        var rows = new CanvasRows();
+        using var rows = new CanvasRows();
         uint image = rows.Tables.Picture(texture, linear: false);
         Vector4 red = new(0, 0, 0.5f, 1), blue = new(0.5f, 0, 0.5f, 1);
         float[] shares = [0, 0.25f, 0.5f, 1];
@@ -103,7 +103,7 @@ public sealed partial class NativeSceneRendererTests
             """);
         using var theme = new ThemeAssets(device, folder.Prepare());
 
-        var rows = new CanvasRows();
+        using var rows = new CanvasRows();
         var draw = new ThemeDrawing(rows);
         draw.BeginFrame(theme, 0, steady: false);
         StyleNumber glow = theme.Styles.Style("glow");
@@ -143,7 +143,7 @@ public sealed partial class NativeSceneRendererTests
             },"focus":{"border":{"width":1,"color":"#ff000080","sides":["left"]}}}}
             """);
         using var theme = new ThemeAssets(device, folder.Prepare());
-        var rows = new CanvasRows();
+        using var rows = new CanvasRows();
         var draw = new ThemeDrawing(rows);
         draw.BeginFrame(theme, 0, steady: false);
         ThemeBox box = draw.BeginBox(new(5, 5, 8, 8), theme.Styles.Style("box"), ThemeBlend.At(StyleState.Rest),
@@ -177,7 +177,7 @@ public sealed partial class NativeSceneRendererTests
         folder.Write(red);
         using var theme = new ThemeAssets(device, folder.Prepare());
         StyleNumber style = theme.Styles.Style("box");
-        var rows = new CanvasRows();
+        using var rows = new CanvasRows();
         var draw = new ThemeDrawing(rows);
         ThemePixel(Frame(), 1, 1, new(255, 0, 0, 255));
 
@@ -225,7 +225,7 @@ public sealed partial class NativeSceneRendererTests
         foreach (float scale in scales)
         {
             using var theme = new ThemeAssets(device, folder.Prepare(scale));
-            var rows = new CanvasRows();
+            using var rows = new CanvasRows();
             var draw = new ThemeDrawing(rows);
             draw.BeginFrame(theme, 0, steady: false);
             StyleNumber style = theme.Styles.Style("box");
@@ -254,7 +254,7 @@ public sealed partial class NativeSceneRendererTests
             "styles":{"box":{"rest":{"picture":"rail"}}}
             """);
         using var stretched = new ThemeAssets(device, folder.Prepare());
-        var stretchedRows = new CanvasRows();
+        using var stretchedRows = new CanvasRows();
         var drawing = new ThemeDrawing(stretchedRows);
         drawing.BeginFrame(stretched, 0, steady: false);
         drawing.EndBox(drawing.BeginBox(new(0, 0, 16, 1), stretched.Styles.Style("box"), ThemeBlend.At(StyleState.Rest),

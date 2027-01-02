@@ -5,30 +5,25 @@ using static KhaozEngine.Native.Interop.khaoz_canvas_flags;
 
 namespace KhaozEngine.Render2D.Internal;
 
-internal sealed partial class CanvasRows
+/// <summary>The rows of one group. They lie in memory of C++, so no span of them outlives the next row.</summary>
+internal sealed unsafe partial class CanvasRows : IDisposable
 {
     internal const uint Snap = (uint)KHAOZ_CANVAS_SNAP;
     internal const uint Additive = (uint)KHAOZ_CANVAS_ADDITIVE;
     internal const uint RepeatFrame = (uint)(KHAOZ_CANVAS_REPEAT_EDGES | KHAOZ_CANVAS_REPEAT_CENTER);
-    khaoz_canvas_row[] _rows = [];
-    int _count;
-
-    internal ReadOnlySpan<khaoz_canvas_row> Written => _rows.AsSpan(0, _count);
+    internal ReadOnlySpan<khaoz_canvas_row> Written => Rows;
 
     internal CanvasTables Tables { get; private set; } = new();
 
-    internal void Exchange(CanvasRows other)
-    {
-        (_rows, other._rows) = (other._rows, _rows);
-        (_count, other._count) = (other._count, _count);
-        (Tables, other.Tables) = (other.Tables, Tables);
-    }
+    private Span<khaoz_canvas_row> Rows => new(Tables.List->rows, (int)Tables.List->row_count);
 
-    internal void Clear()
-    {
-        _count = 0;
-        Tables.Clear();
-    }
+    private ref khaoz_canvas_row Last => ref Tables.List->rows[Tables.List->row_count - 1];
+
+    internal void Exchange(CanvasRows other) => (Tables, other.Tables) = (other.Tables, Tables);
+
+    internal void Clear() => Tables.Clear();
+
+    public void Dispose() => Tables.Dispose();
 
     internal static void Write(Span<float> destination, Vector4 value)
     {
@@ -40,9 +35,10 @@ internal sealed partial class CanvasRows
 
     internal ref khaoz_canvas_row Append(khaoz_canvas_kind kind)
     {
-        if (_count == _rows.Length)
-            Array.Resize(ref _rows, Math.Max(32, checked(_rows.Length * 2)));
-        ref var row = ref _rows[_count++];
+        khaoz_canvas_list* list = Tables.List;
+        if (list->row_count == list->row_room)
+            Tables.Reserve(rows: 1);
+        ref var row = ref list->rows[list->row_count++];
         row = default;
         row.kind = (uint)kind;
         return ref row;

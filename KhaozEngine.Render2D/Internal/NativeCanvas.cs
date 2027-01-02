@@ -85,50 +85,27 @@ internal sealed unsafe class NativeCanvas : IDisposable
     }
 
     internal khaoz_canvas_result Record(IGpuCommandList commands, IGpuFramebuffer framebuffer, CanvasRows rows, bool exact = false)
-        => Record(commands, framebuffer, rows.Written, rows.Tables.Fills, rows.Tables.Pictures, rows.Tables.Texts,
-            rows.Tables.Units, exact);
-
-    internal khaoz_canvas_result Record(IGpuCommandList commands, IGpuFramebuffer framebuffer,
-        ReadOnlySpan<khaoz_canvas_row> rows, ReadOnlySpan<khaoz_canvas_fill> fills = default,
-        ReadOnlySpan<khaoz_canvas_picture> pictures = default, ReadOnlySpan<khaoz_canvas_text> texts = default,
-        ReadOnlySpan<char> units = default, bool exact = false)
     {
         ObjectDisposedException.ThrowIf(_token == 0, this);
-        fixed (khaoz_canvas_row* data = rows)
-        fixed (khaoz_canvas_fill* fillsData = fills)
-        fixed (khaoz_canvas_picture* picturesData = pictures)
-        fixed (khaoz_canvas_text* textsData = texts)
-        fixed (char* unitsData = units)
+        var desc = new khaoz_canvas_record_desc
         {
-            var desc = new khaoz_canvas_record_desc
-            {
-                size = (uint)sizeof(khaoz_canvas_record_desc),
-                version = KHAOZ_CANVAS_DESCRIPTOR_VERSION,
-                commands = Token(commands),
-                framebuffer = Token(framebuffer),
-                width = framebuffer.Width,
-                height = framebuffer.Height,
-                rows = data,
-                row_count = (uint)rows.Length,
-                fills = fillsData,
-                fill_count = (uint)fills.Length,
-                pictures = picturesData,
-                picture_count = (uint)pictures.Length,
-                texts = textsData,
-                text_count = (uint)texts.Length,
-                units = (ushort*)unitsData,
-                unit_count = (uint)units.Length,
-                exact = exact ? 1u : 0u,
-            };
-            khaoz_canvas_result result;
-            khaoz_canvas_refusal refusal;
-            int status = khaoz_canvas_record(_token, &desc, &result, &refusal);
-            GC.KeepAlive(commands);
-            GC.KeepAlive(framebuffer);
-            GC.KeepAlive(_device);
-            Check(status, refusal);
-            return result;
-        }
+            size = (uint)sizeof(khaoz_canvas_record_desc),
+            version = KHAOZ_CANVAS_RECORD_VERSION,
+            commands = Token(commands),
+            framebuffer = Token(framebuffer),
+            list = rows.Tables.Token,
+            width = framebuffer.Width,
+            height = framebuffer.Height,
+            exact = exact ? 1u : 0u,
+        };
+        khaoz_canvas_result result;
+        khaoz_canvas_refusal refusal;
+        int status = khaoz_canvas_record(_token, &desc, &result, &refusal);
+        GC.KeepAlive(commands);
+        GC.KeepAlive(framebuffer);
+        GC.KeepAlive(_device);
+        Check(status, refusal);
+        return result;
     }
 
     public void Dispose()
@@ -140,7 +117,7 @@ internal sealed unsafe class NativeCanvas : IDisposable
         GC.KeepAlive(_device);
     }
 
-    static void Check(int status, khaoz_canvas_refusal refusal)
+    internal static void Check(int status, khaoz_canvas_refusal refusal)
     {
         if (status != 0) throw new CanvasException(status, refusal);
     }

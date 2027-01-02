@@ -47,8 +47,8 @@ public sealed partial class NativeSceneRendererTests
         var white = Vector4.One;
         var tint = new Vector4(0.2f, 0.7f, 1, 0.8f);
         // The letters of the second call find room on a page that the first call already draws from.
-        var first = new CanvasRows();
-        var second = new CanvasRows();
+        using var first = new CanvasRows();
+        using var second = new CanvasRows();
         var rows = first;
         using var font = new NativeFont(DefaultFont.Bytes);
         var reference = new CanvasTextReference(new FontOutlines(DefaultFont.Bytes), width, height);

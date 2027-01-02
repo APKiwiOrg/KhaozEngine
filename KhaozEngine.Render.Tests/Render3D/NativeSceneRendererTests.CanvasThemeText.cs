@@ -32,11 +32,11 @@ public sealed partial class NativeSceneRendererTests
         foreach (float factor in new[] { 1f, 1.25f, 1.5f, 2f })
         {
             using var theme = new ThemeAssets(device, folder.Prepare(factor));
-            var actual = new CanvasRows();
+            using var actual = new CanvasRows();
             new ThemeTextDrawing(actual).Text(theme, theme.Styles.Text("text"), letters, bounds, new ThemeTextLayout());
 
             using var face = new NativeFont(KhaozEngine.Render2D.DefaultFont.Bytes);
-            var expected = new CanvasRows();
+            using var expected = new CanvasRows();
             var style = new khaoz_text_style { size = 16 * factor };
             expected.BeginClip(bounds * factor);
             float baseline = System.MathF.Round(18 * factor, System.MidpointRounding.AwayFromZero);

@@ -170,5 +170,7 @@ internal sealed class SpriteBatchCanvas(IGpuDevice device) : IDisposable
     {
         _canvas?.Dispose();
         _canvas = null;
+        foreach (Group group in _groups) group.Rows.Dispose();
+        _rows.Dispose();
     }
 }

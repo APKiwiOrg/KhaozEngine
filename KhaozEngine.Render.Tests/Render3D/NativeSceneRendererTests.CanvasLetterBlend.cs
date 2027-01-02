@@ -47,7 +47,7 @@ public sealed partial class NativeSceneRendererTests
 
         byte[] Draw(bool additive, float radius)
         {
-            var rows = new CanvasRows();
+            using var rows = new CanvasRows();
             rows.Box(new Vector4(0, 0, size, size), new Vector4(0, 64f / 255, 0, 1));
             rows.BeginClip(new Vector4(0, 0, 24, 24), new Vector4(radius));
             rows.Text(font, "H", new Vector2(-1, -3), new khaoz_text_style { size = 22 },

@@ -63,7 +63,7 @@ public sealed partial class NativeSceneRendererTests
 
         byte[] Render(Matrix3x2 motion, float opacity, bool atRest)
         {
-            var rows = new CanvasRows();
+            using var rows = new CanvasRows();
             rows.BeginTransform(parent);
             rows.BeginLayer(bounds, opacity, motion, atRest: atRest);
             rows.Box(new Vector4(14, 12, 92, 64), new Vector4(0.1f, 0.3f, 0.5f, 1), new Vector4(7));

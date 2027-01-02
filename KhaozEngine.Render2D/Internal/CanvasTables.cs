@@ -1,8 +1,8 @@
 using System;
-using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Native.Interop;
+using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_canvas_sampler;
 
 namespace KhaozEngine.Render2D.Internal;
@@ -10,62 +10,82 @@ namespace KhaozEngine.Render2D.Internal;
 internal readonly record struct CanvasGradientStop(float Offset, Vector4 Color);
 internal readonly record struct CanvasVertex(Vector2 Position, Vector2 Uv, Vector4 Color);
 
-internal sealed class CanvasTables
+/// <summary>The list of one group in C++. C# writes entries and counts straight into it, without a call for each.</summary>
+internal sealed unsafe class CanvasTables : IDisposable
 {
-    readonly Dictionary<(ulong, uint), uint> _imageIndices = new();
-    khaoz_canvas_picture[] _pictures = [];
-    khaoz_canvas_fill[] _fills = [];
-    khaoz_canvas_text[] _texts = [];
-    char[] _units = [];
-    int _pictureCount;
-    int _fillCount;
-    int _textCount;
-    int _unitCount;
+    internal CanvasTables()
+    {
+        khaoz_canvas_list* list;
+        ulong token;
+        khaoz_canvas_refusal refusal;
+        NativeCanvas.Check(khaoz_canvas_list_create(&token, &list, &refusal), refusal);
+        Token = token;
+        List = list;
+    }
 
-    internal ReadOnlySpan<khaoz_canvas_picture> Pictures => _pictures.AsSpan(0, _pictureCount);
-    internal ReadOnlySpan<khaoz_canvas_fill> Fills => _fills.AsSpan(0, _fillCount);
-    internal ReadOnlySpan<khaoz_canvas_text> Texts => _texts.AsSpan(0, _textCount);
-    internal ReadOnlySpan<char> Units => _units.AsSpan(0, _unitCount);
+    internal ulong Token { get; private set; }
+    internal khaoz_canvas_list* List { get; private set; }
+
+    internal ReadOnlySpan<khaoz_canvas_picture> Pictures => new(List->pictures, (int)List->picture_count);
+    internal ReadOnlySpan<khaoz_canvas_fill> Fills => new(List->fills, (int)List->fill_count);
+    internal ReadOnlySpan<khaoz_canvas_text> Texts => new(List->texts, (int)List->text_count);
+    internal ReadOnlySpan<char> Units => new(List->units, (int)List->unit_count);
+
+    /// <summary>Makes room for so many more entries. The arrays may move.</summary>
+    internal void Reserve(int rows = 0, int fills = 0, int texts = 0, int units = 0)
+    {
+        var room = new khaoz_canvas_list_room
+        {
+            size = (uint)sizeof(khaoz_canvas_list_room),
+            version = KHAOZ_CANVAS_LIST_VERSION,
+            rows = checked(List->row_count + (uint)rows),
+            fills = checked(List->fill_count + (uint)fills),
+            texts = checked(List->text_count + (uint)texts),
+            units = checked(List->unit_count + (uint)units),
+        };
+        khaoz_canvas_refusal refusal;
+        NativeCanvas.Check(khaoz_canvas_list_reserve(Token, &room, &refusal), refusal);
+    }
 
     internal void Clear()
     {
-        _imageIndices.Clear();
-        _pictureCount = 0;
-        _fillCount = 0;
-        _textCount = 0;
-        _unitCount = 0;
+        khaoz_canvas_refusal refusal;
+        NativeCanvas.Check(khaoz_canvas_list_clear(Token, &refusal), refusal);
+    }
+
+    public void Dispose()
+    {
+        if (Token == 0) return;
+        khaoz_canvas_refusal refusal;
+        NativeCanvas.Check(khaoz_canvas_list_destroy(Token, &refusal), refusal);
+        Token = 0;
+        List = null;
     }
 
     /// <summary>Copies the text, so the caller may reuse its memory.</summary>
     internal uint Text(NativeFont font, ReadOnlySpan<char> text, khaoz_text_style style)
     {
-        if (_unitCount + text.Length > _units.Length)
-            Array.Resize(ref _units, Math.Max(checked(_unitCount + text.Length), Math.Max(256, _units.Length * 2)));
-        if (_textCount == _texts.Length)
-            Array.Resize(ref _texts, Math.Max(16, checked(_texts.Length * 2)));
-        text.CopyTo(_units.AsSpan(_unitCount));
-        _texts[_textCount++] = new()
-        {
-            font = font.Token,
-            style = style,
-            start = (uint)_unitCount,
-            unit_count = (uint)text.Length,
-        };
-        _unitCount += text.Length;
-        return (uint)_textCount;
+        khaoz_canvas_list* list = List;
+        uint start = list->unit_count, length = (uint)text.Length;
+        if (list->text_count == list->text_room || length > list->unit_room - start)
+            Reserve(texts: 1, units: text.Length);
+        text.CopyTo(new Span<char>(list->units + start, text.Length));
+        list->texts[list->text_count++] = new() { font = font.Token, style = style, start = start, unit_count = length };
+        list->unit_count += length;
+        return list->text_count;
     }
 
     internal uint Picture(IGpuTexture texture, bool linear)
     {
-        var key = (NativeCanvas.Token(texture), (uint)(linear ? KHAOZ_CANVAS_LINEAR : KHAOZ_CANVAS_POINT));
-        if (_imageIndices.TryGetValue(key, out uint number))
-            return number;
-
-        if (_pictureCount == _pictures.Length)
-            Array.Resize(ref _pictures, Math.Max(16, checked(_pictures.Length * 2)));
-        _pictures[_pictureCount++] = new() { texture = key.Item1, sampler = key.Item2 };
-        number = (uint)_pictureCount;
-        _imageIndices.Add(key, number);
+        var picture = new khaoz_canvas_picture
+        {
+            texture = NativeCanvas.Token(texture),
+            sampler = (uint)(linear ? KHAOZ_CANVAS_LINEAR : KHAOZ_CANVAS_POINT),
+        };
+        uint number;
+        khaoz_canvas_refusal refusal;
+        NativeCanvas.Check(khaoz_canvas_list_picture(Token, &picture, &number, &refusal), refusal);
+        GC.KeepAlive(texture);
         return number;
     }
 
@@ -74,9 +94,9 @@ internal sealed class CanvasTables
     {
         if (stops.Length > 8)
             throw new ArgumentOutOfRangeException(nameof(stops));
-        if (_fillCount == _fills.Length)
-            Array.Resize(ref _fills, Math.Max(16, checked(_fills.Length * 2)));
-        ref var fill = ref _fills[_fillCount++];
+        if (List->fill_count == List->fill_room)
+            Reserve(fills: 1);
+        ref var fill = ref List->fills[List->fill_count++];
         fill = default;
         fill.kind = (uint)kind;
         fill.stop_count = (uint)stops.Length;
@@ -89,7 +109,7 @@ internal sealed class CanvasTables
             fill.offsets[index] = stops[index].Offset;
             CanvasRows.Write(colors.Slice(index * 4, 4), stops[index].Color);
         }
-        return (uint)_fillCount;
+        return List->fill_count;
     }
 
     internal uint PictureMix(Vector4 secondUv, float share) =>

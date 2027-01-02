@@ -15,7 +15,8 @@ namespace khaoz::render::canvas {
 class state {
   public:
     state(gfx::device device, gfx::payload_kind format);
-    void record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& result, quad_mode mode = quad_mode::normal);
+    void record(const khaoz_canvas_record_desc& desc, display_list display, khaoz_canvas_result& result,
+                quad_mode mode = quad_mode::normal);
     [[nodiscard]] bool owned_by_caller() const noexcept { return owner_ == std::this_thread::get_id(); }
     void abandon() noexcept;
 

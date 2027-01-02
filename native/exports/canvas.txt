@@ -1,4 +1,9 @@
 khaoz_canvas_create
 khaoz_canvas_destroy
+khaoz_canvas_list_clear
+khaoz_canvas_list_create
+khaoz_canvas_list_destroy
+khaoz_canvas_list_picture
+khaoz_canvas_list_reserve
 khaoz_canvas_record
 khaoz_canvas_register_programs

@@ -2824,6 +2824,26 @@ The render domain's [canvas ABI](include/khaoz/khaoz_canvas.h) records 2D rows i
 command list on Metal or Vulkan. The framebuffer has one single-sample color target. A canvas belongs to its
 creating device and thread. The caller submits or discards recorded lists before destroying the canvas.
 
+What a recording draws is a `khaoz_canvas_list`: rows, fills, texts, the UTF-16 units of the texts and pictures. C++ owns
+the arrays, and C# and C++ write into the same ones, so a row costs no call. `khaoz_canvas_list_create` gives the
+address of a small structure with the arrays, their counts and their room. That address holds until the list is
+destroyed. A writer fills the next entry and then raises the count. When the count has reached the room, it calls
+`khaoz_canvas_list_reserve`, which at least doubles the room and may move the arrays, so no pointer or span into them
+lasts beyond that call. New room holds no values yet. `khaoz_canvas_list_clear` sets the counts to zero and keeps the
+room, so a frame like the one before allocates nothing. A list needs no device and belongs to the thread that created
+it. Each group of a `SpriteBatch` has its own, and groups trade lists in place of copying rows. A list may change or go
+right after the recording, also while the GPU still works on that frame.
+
+C++ reads only the counts back and keeps the addresses and the room for itself. A count above the room, or more
+than 65,536 rows, fills, texts or pictures, is refused as `COUNT` before an entry is read. `LIST` identifies a list
+token that is not open.
+
+Pictures come from `khaoz_canvas_list_picture`, which gives the same number for the same texture and sampler. The list
+holds each texture from then on until it is cleared, so the owner can release it between a row and the recording
+without waiting. From the recording on the command list holds it until the GPU has finished. A hold is a second handle of
+the same device, so a device that closes takes the texture with it. A handle that names no texture also gets a number,
+and the recording then refuses the first row that uses it.
+
 Coordinates have a top-left origin. An affine transform maps author units to device pixels. A row accepts straight
 RGBA in the target's color space and writes premultiplied RGBA. The additive flag writes the same premultiplied
 RGB with zero output alpha. Rows keep input order. Untextured rows can share draws with adjacent pictures. A
@@ -2891,10 +2911,10 @@ device-owned texture handle, point or linear sampling, and a reserved word. A 20
 optional repeating picture reference and a reserved word. Its `geometry` is start and axis for a linear fill, or
 center and x and y radii for a radial fill. `tile` is x, y, width and height for the repeating picture. The first
 `stop_count` offsets and RGBA quadruples in `offsets` and `colors` hold up to eight stops, in strictly increasing
-order from zero to one. Solid fills use one stop. Validation checks call tables even when their entries are unused.
+order from zero to one. Solid fills use one stop. Validation checks the tables even when their entries are unused.
 
 A 32-byte entry of the text table has the font token, the style of `khaoz_text_measure`, the first unit and the count of
-units of its piece in the UTF-16 text of the call. Several rows may name one entry. The row draws exactly what
+units of its piece in the UTF-16 text of the list. Several rows may name one entry. The row draws exactly what
 `khaoz_text_measure` measures with that style and breaks no line.
 
 Text at rest is drawn from the outline at its size in device pixels, after every group that moves or scales it. The
@@ -2967,7 +2987,7 @@ Validation finishes before recording commands. Float inputs must be finite and h
 A refusal carries a structured reason and the first responsible row, or `KHAOZ_CANVAS_NO_ROW` for a packet or an
 unreferenced table entry. `NONFINITE` identifies NaN or infinity. `RANGE` identifies a finite value outside the
 input limit. `FONT` identifies a font token that is not open or a letter that the font cannot draw, `TEXT` a piece
-outside the text of the call. `MARGIN` identifies invalid frame margins, and `NEGATIVE_SIZE` identifies an invalid extent.
+outside the text of the list. `MARGIN` identifies invalid frame margins, and `NEGATIVE_SIZE` identifies an invalid extent.
 
 Isolated layers draw before their parents and the host draws last. Unturned layers use whole device pixels with
 the complete display scale. Their origins are even device pixels, preserving midpoint rounding when a snapped

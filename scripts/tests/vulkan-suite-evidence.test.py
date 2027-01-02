@@ -493,6 +493,7 @@ class ReceiptTests(unittest.TestCase):
             "MetalCanvasKeepsClipBoundariesAndRecoversFromRefusal",
             "MetalCanvasDisposalCanBeRetriedOnTheRecordingThread",
             "MetalCanvasDrawsZoomedThemeTextBesideSprites",
+            "MetalCanvasDrawsAPictureAndAListThatAreGone",
             "MetalCanvasKeepsEverythingUnderAnUnevenZoom",
             "MetalCanvasRepeatsARefusedUpload",
             "MetalCanvasKeepsTextBlendUnderARoundedClip",

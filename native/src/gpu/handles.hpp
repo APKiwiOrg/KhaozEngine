@@ -2,6 +2,7 @@
 
 #include "handle_slots.hpp"
 #include "observed_mutex.hpp"
+#include "texture_hold.hpp"
 
 #include <mutex>
 #include <tuple>
@@ -181,6 +182,27 @@ class handles {
         std::lock_guard lock(mutex_);
         inspect(owner, id, static_cast<khaoz_gpu_kind>(0));
         return slots_.remove(id);
+    }
+
+    bool names_texture(khaoz_gpu_handle id) const noexcept {
+        const auto item = slots_.inspect(id);
+        return item && item->kind() == abi_u32(KHAOZ_GPU_KIND_TEXTURE);
+    }
+
+    // Another handle to the same texture of any device, or none when the handle names no texture.
+    shared_texture share_texture(khaoz_gpu_handle id) {
+        const std::lock_guard lock(mutex_);
+        const auto item = slots_.inspect(id);
+        if (!item || item->kind() != abi_u32(KHAOZ_GPU_KIND_TEXTURE))
+            return {};
+        return {item->owner, slots_.add(*item, slots_.get(id))};
+    }
+
+    void drop_shared(khaoz_gpu_handle id) noexcept {
+        std::shared_ptr<void> texture;
+        const std::lock_guard lock(mutex_);
+        if (slots_.inspect(id))
+            texture = slots_.remove(id);
     }
 
     struct unpublished_presentation {

@@ -71,6 +71,7 @@
     "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasKeepsClipBoundariesAndRecoversFromRefusal",
     "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasDisposalCanBeRetriedOnTheRecordingThread",
     "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasDrawsZoomedThemeTextBesideSprites",
+    "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasDrawsAPictureAndAListThatAreGone",
     "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasKeepsEverythingUnderAnUnevenZoom",
     "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasRepeatsARefusedUpload",
     "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasKeepsTextBlendUnderARoundedClip",

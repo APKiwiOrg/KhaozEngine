@@ -3,13 +3,14 @@ using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render2D.Internal;
 using KhaozEngine.Tests.Gpu;
+using KhaozEngine.Tests.Native;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render2D;
 
 public sealed class CanvasGroupAllocationTests
 {
-    [Fact]
+    [NativeFact]
     public void RepeatedFramesWithDifferentSizedGroupsReuseTheirBuffers()
     {
         using var device = new FakeGpuDevice();

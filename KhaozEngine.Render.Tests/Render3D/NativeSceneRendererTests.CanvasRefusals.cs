@@ -45,13 +45,13 @@ public sealed partial class NativeSceneRendererTests
         using var framebuffer = factory.CreateFramebuffer(null, target);
         using var commands = factory.CreateCommandList();
         using var canvas = new NativeCanvas(device);
-        var rows = new CanvasRows();
+        using var rows = new CanvasRows();
 
+        if (other == null)
+            texture.Dispose();
         rows.Box(new Vector4(0, 0, 4, 4), new Vector4(0, 0, 1, 1));
         rows.Picture(new Vector4(0, 0, 1, 1), new Vector4(0, 0, 1, 1), Vector4.One,
             rows.Tables.Picture(texture, linear: false));
-        if (other == null)
-            texture.Dispose();
 
         using (GpuRecording.Open(device, commands, nameof(CanvasNamesTheRowWithAnInvalidTexture)))
         {

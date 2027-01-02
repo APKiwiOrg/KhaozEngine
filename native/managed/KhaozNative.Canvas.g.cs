@@ -76,6 +76,7 @@ internal enum khaoz_canvas_reason
     KHAOZ_CANVAS_REASON_RANGE,
     KHAOZ_CANVAS_REASON_FONT,
     KHAOZ_CANVAS_REASON_TEXT,
+    KHAOZ_CANVAS_REASON_LIST,
 }
 
 internal partial struct khaoz_canvas_picture
@@ -230,7 +231,78 @@ internal partial struct khaoz_canvas_desc
     public uint backend;
 }
 
-internal unsafe partial struct khaoz_canvas_record_desc
+internal unsafe partial struct khaoz_canvas_list
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    public khaoz_canvas_row* rows;
+
+    [NativeTypeName("uint32_t")]
+    public uint row_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint row_room;
+
+    public khaoz_canvas_fill* fills;
+
+    [NativeTypeName("uint32_t")]
+    public uint fill_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint fill_room;
+
+    public khaoz_canvas_text* texts;
+
+    [NativeTypeName("uint32_t")]
+    public uint text_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint text_room;
+
+    [NativeTypeName("uint16_t *")]
+    public ushort* units;
+
+    [NativeTypeName("uint32_t")]
+    public uint unit_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint unit_room;
+
+    public khaoz_canvas_picture* pictures;
+
+    [NativeTypeName("uint32_t")]
+    public uint picture_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint picture_room;
+}
+
+internal partial struct khaoz_canvas_list_room
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("uint32_t")]
+    public uint rows;
+
+    [NativeTypeName("uint32_t")]
+    public uint fills;
+
+    [NativeTypeName("uint32_t")]
+    public uint texts;
+
+    [NativeTypeName("uint32_t")]
+    public uint units;
+}
+
+internal partial struct khaoz_canvas_record_desc
 {
     [NativeTypeName("uint32_t")]
     public uint size;
@@ -244,44 +316,20 @@ internal unsafe partial struct khaoz_canvas_record_desc
     [NativeTypeName("khaoz_gpu_handle")]
     public ulong framebuffer;
 
+    [NativeTypeName("khaoz_canvas_list_token")]
+    public ulong list;
+
     [NativeTypeName("uint32_t")]
     public uint width;
 
     [NativeTypeName("uint32_t")]
     public uint height;
 
-    [NativeTypeName("const khaoz_canvas_row *")]
-    public khaoz_canvas_row* rows;
-
-    [NativeTypeName("uint32_t")]
-    public uint row_count;
-
-    [NativeTypeName("uint32_t")]
-    public uint fill_count;
-
-    [NativeTypeName("const khaoz_canvas_fill *")]
-    public khaoz_canvas_fill* fills;
-
-    [NativeTypeName("const khaoz_canvas_picture *")]
-    public khaoz_canvas_picture* pictures;
-
-    [NativeTypeName("uint32_t")]
-    public uint picture_count;
-
-    [NativeTypeName("uint32_t")]
-    public uint text_count;
-
-    [NativeTypeName("const khaoz_canvas_text *")]
-    public khaoz_canvas_text* texts;
-
-    [NativeTypeName("const uint16_t *")]
-    public ushort* units;
-
-    [NativeTypeName("uint32_t")]
-    public uint unit_count;
-
     [NativeTypeName("uint32_t")]
     public uint exact;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
 }
 
 internal partial struct khaoz_canvas_result
@@ -331,6 +379,26 @@ internal static unsafe partial class KhaozNative
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_canvas_list_create([NativeTypeName("khaoz_canvas_list_token *")] ulong* list, khaoz_canvas_list** arrays, khaoz_canvas_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_canvas_list_reserve([NativeTypeName("khaoz_canvas_list_token")] ulong list, [NativeTypeName("const khaoz_canvas_list_room *")] khaoz_canvas_list_room* room, khaoz_canvas_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_canvas_list_picture([NativeTypeName("khaoz_canvas_list_token")] ulong list, [NativeTypeName("const khaoz_canvas_picture *")] khaoz_canvas_picture* picture, [NativeTypeName("uint32_t *")] uint* number, khaoz_canvas_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_canvas_list_clear([NativeTypeName("khaoz_canvas_list_token")] ulong list, khaoz_canvas_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_canvas_list_destroy([NativeTypeName("khaoz_canvas_list_token")] ulong list, khaoz_canvas_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_canvas_record([NativeTypeName("khaoz_canvas_token")] ulong canvas, [NativeTypeName("const khaoz_canvas_record_desc *")] khaoz_canvas_record_desc* desc, khaoz_canvas_result* result, khaoz_canvas_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -339,6 +407,12 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_CANVAS_DESCRIPTOR_VERSION 1u")]
     public const uint KHAOZ_CANVAS_DESCRIPTOR_VERSION = 1U;
+
+    [NativeTypeName("#define KHAOZ_CANVAS_RECORD_VERSION 2u")]
+    public const uint KHAOZ_CANVAS_RECORD_VERSION = 2U;
+
+    [NativeTypeName("#define KHAOZ_CANVAS_LIST_VERSION 1u")]
+    public const uint KHAOZ_CANVAS_LIST_VERSION = 1U;
 
     [NativeTypeName("#define KHAOZ_CANVAS_NO_ROW 0xffffffffu")]
     public const uint KHAOZ_CANVAS_NO_ROW = 0xffffffffU;

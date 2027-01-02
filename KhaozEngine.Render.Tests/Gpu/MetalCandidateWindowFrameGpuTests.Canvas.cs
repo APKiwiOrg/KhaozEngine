@@ -30,7 +30,7 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
         using var readback = factory.CreateBuffer(new(MetalWindowFrameFixture.ReadbackPitch * window.Height,
             GpuBufferUsage.Staging));
         using var commands = factory.CreateCommandList();
-        var rows = new CanvasRows();
+        using var rows = new CanvasRows();
 
         using (GpuRecording.Open(device, commands, "split canvas rows"))
         {
@@ -70,7 +70,7 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
         using var readback = factory.CreateBuffer(new(MetalWindowFrameFixture.ReadbackPitch * window.Height,
             GpuBufferUsage.Staging));
         using var commands = factory.CreateCommandList();
-        var rows = new CanvasRows();
+        using var rows = new CanvasRows();
         const int frames = 4;
 
         IDisposable? unfinished = null;

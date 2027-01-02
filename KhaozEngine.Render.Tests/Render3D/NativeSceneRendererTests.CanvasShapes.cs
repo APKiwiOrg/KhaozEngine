@@ -83,7 +83,7 @@ public sealed partial class NativeSceneRendererTests
             GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled));
         device.UpdateTexture(picture, CanvasShapeReference.Texels(), 0, 0, 4, 4);
 
-        var rows = new CanvasRows();
+        using var rows = new CanvasRows();
         Func<int, int, Vector4> expected = CanvasShapeReference.Build(shape, rows, picture);
         using (GpuRecording.Open(device, commands, nameof(CanvasShapesMatchCpuReference)))
         {

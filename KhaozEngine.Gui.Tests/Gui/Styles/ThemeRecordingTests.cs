@@ -172,6 +172,7 @@ public sealed class ThemeRecordingTests
 
         public void Dispose()
         {
+            Rows.Dispose();
             Assets.Dispose();
             _device.Dispose();
             _fixture.Dispose();

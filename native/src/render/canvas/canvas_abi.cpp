@@ -1,3 +1,4 @@
+#include "canvas_rows.hpp"
 #include "canvas_state.hpp"
 
 #include "abi/abi_guard.hpp"
@@ -12,14 +13,17 @@ namespace {
 using namespace khaoz::render;
 using canvas::input_failure;
 
-class registry {
+template <class Value> class registry {
   public:
+    explicit registry(khaoz_canvas_reason unknown) noexcept : unknown_(unknown) {}
+    registry(const registry&) = delete;
+    registry& operator=(const registry&) = delete;
     ~registry() {
         for (auto& entry : entries_)
             entry.second->abandon();
     }
 
-    khaoz_canvas_token add(std::shared_ptr<canvas::state> value) {
+    uint64_t add(std::shared_ptr<Value> value) {
         const std::lock_guard lock(mutex_);
         const auto token = next_;
         entries_.emplace(token, std::move(value));
@@ -27,29 +31,35 @@ class registry {
         return token;
     }
 
-    std::shared_ptr<canvas::state> get(khaoz_canvas_token token) {
+    std::shared_ptr<Value> get(uint64_t token) {
         const std::lock_guard lock(mutex_);
         const auto entry = entries_.find(token);
         if (entry == entries_.end())
-            throw input_failure{KHAOZ_CANVAS_REASON_TOKEN};
+            throw input_failure{unknown_};
         if (!entry->second->owned_by_caller())
             throw input_failure{KHAOZ_CANVAS_REASON_THREAD};
         return entry->second;
     }
 
-    void erase(khaoz_canvas_token token) {
+    void erase(uint64_t token) {
         const std::lock_guard lock(mutex_);
         entries_.erase(token);
     }
 
   private:
     std::mutex mutex_;
-    khaoz_canvas_token next_{1};
-    std::map<khaoz_canvas_token, std::shared_ptr<canvas::state>> entries_;
+    khaoz_canvas_reason unknown_;
+    uint64_t next_{1};
+    std::map<uint64_t, std::shared_ptr<Value>> entries_;
 };
 
-registry& canvases() {
-    static registry value;
+registry<canvas::state>& canvases() {
+    static registry<canvas::state> value{KHAOZ_CANVAS_REASON_TOKEN};
+    return value;
+}
+
+registry<canvas::row_list>& lists() {
+    static registry<canvas::row_list> value{KHAOZ_CANVAS_REASON_LIST};
     return value;
 }
 
@@ -124,21 +134,64 @@ khaoz_status KHAOZ_CALL khaoz_canvas_record(khaoz_canvas_token canvas, const kha
                                             khaoz_canvas_result* result, khaoz_canvas_refusal* refusal) {
     return call(canvas, refusal, [&] {
         const auto owner = canvases().get(canvas);
-        if (!desc || !result || desc->size != sizeof(*desc) || desc->version != KHAOZ_CANVAS_DESCRIPTOR_VERSION ||
-            desc->exact > 1)
+        if (!desc || !result || desc->size != sizeof(*desc) || desc->version != KHAOZ_CANVAS_RECORD_VERSION ||
+            desc->exact > 1 || desc->reserved != 0)
             throw input_failure{KHAOZ_CANVAS_REASON_DESCRIPTOR};
         *result = {};
         if (!desc->width || !desc->height || desc->width > 65536 || desc->height > 65536)
             throw input_failure{KHAOZ_CANVAS_REASON_TARGET};
-        if (desc->row_count > KHAOZ_CANVAS_MAX_ROWS || (desc->row_count != 0 && !desc->rows))
-            throw input_failure{KHAOZ_CANVAS_REASON_COUNT};
-        if (desc->fill_count > KHAOZ_CANVAS_MAX_ROWS || (desc->fill_count != 0 && !desc->fills) ||
-            desc->picture_count > KHAOZ_CANVAS_MAX_ROWS || (desc->picture_count != 0 && !desc->pictures))
-            throw input_failure{KHAOZ_CANVAS_REASON_COUNT};
-        if (desc->text_count > KHAOZ_CANVAS_MAX_ROWS || (desc->text_count != 0 && !desc->texts) ||
-            desc->unit_count > KHAOZ_TEXT_MAX_UNITS || (desc->unit_count != 0 && !desc->units))
-            throw input_failure{KHAOZ_CANVAS_REASON_COUNT};
-        owner->record(*desc, *result, desc->exact == 1 ? canvas::quad_mode::whole : canvas::quad_mode::normal);
+        const auto list = lists().get(desc->list);
+        owner->record(*desc, list->read(), *result,
+                      desc->exact == 1 ? canvas::quad_mode::whole : canvas::quad_mode::normal);
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_canvas_list_create(khaoz_canvas_list_token* list, khaoz_canvas_list** arrays,
+                                                 khaoz_canvas_refusal* refusal) {
+    if (list)
+        *list = 0;
+    if (arrays)
+        *arrays = nullptr;
+    return call(0, refusal, [&] {
+        if (!list || !arrays)
+            throw input_failure{KHAOZ_CANVAS_REASON_DESCRIPTOR};
+        auto value = std::make_shared<canvas::row_list>();
+        auto* const shown = value->arrays();
+        *list = lists().add(std::move(value));
+        *arrays = shown;
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_canvas_list_reserve(khaoz_canvas_list_token list, const khaoz_canvas_list_room* room,
+                                                  khaoz_canvas_refusal* refusal) {
+    return call(0, refusal, [&] {
+        const auto owner = lists().get(list);
+        if (!room || room->size != sizeof(*room) || room->version != KHAOZ_CANVAS_LIST_VERSION)
+            throw input_failure{KHAOZ_CANVAS_REASON_DESCRIPTOR};
+        owner->reserve(*room);
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_canvas_list_picture(khaoz_canvas_list_token list, const khaoz_canvas_picture* picture,
+                                                  uint32_t* number, khaoz_canvas_refusal* refusal) {
+    if (number)
+        *number = 0;
+    return call(0, refusal, [&] {
+        const auto owner = lists().get(list);
+        if (!picture || !number)
+            throw input_failure{KHAOZ_CANVAS_REASON_DESCRIPTOR};
+        *number = owner->picture(*picture);
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_canvas_list_clear(khaoz_canvas_list_token list, khaoz_canvas_refusal* refusal) {
+    return call(0, refusal, [&] { lists().get(list)->clear(); });
+}
+
+khaoz_status KHAOZ_CALL khaoz_canvas_list_destroy(khaoz_canvas_list_token list, khaoz_canvas_refusal* refusal) {
+    return call(0, refusal, [&] {
+        const auto owner = lists().get(list);
+        lists().erase(list);
     });
 }
 

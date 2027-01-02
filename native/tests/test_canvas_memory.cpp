@@ -1,3 +1,4 @@
+#include "canvas_test_list.hpp"
 #include "canvas_test_page.hpp"
 #include "counted_allocations.hpp"
 #include "text_test_font.hpp"
@@ -69,6 +70,45 @@ TEST_SUITE("CanvasMemory") {
         CHECK(khaoz::test::scalar_allocations() == before);
         CHECK(display.instances().size() == letters);
         CHECK(letters == 25);
+    }
+
+    TEST_CASE("A cleared list takes the same rows and pictures again without an allocation") {
+        const khaoz::test::canvas::owned_list list;
+        const auto frame = [&] {
+            for (uint32_t row = 0; row < 300; ++row) {
+                list.add({});
+                static_cast<void>(list.picture(row % 90));
+            }
+            CHECK(list.arrays->picture_count == 90);
+            list.clear();
+        };
+        frame();
+        const auto before = khaoz::test::scalar_allocations();
+        frame();
+        CHECK(khaoz::test::scalar_allocations() == before);
+    }
+
+    TEST_CASE("A list that gets no memory says so and keeps what it has") {
+        const khaoz::test::canvas::owned_list list;
+        list.add({}).data = 7;
+        REQUIRE(list.picture(40) == 1);
+        const auto room = list.arrays->row_room;
+        khaoz_canvas_refusal refusal{};
+        for (size_t allowed = 0; allowed < 2; ++allowed) {
+            CAPTURE(allowed);
+            khaoz::test::fail_allocation_after(allowed);
+            const auto status = list.reserve({.rows = room << (allowed + 1), .fills = 1}, &refusal);
+            const bool pending = khaoz::test::allocation_failure_pending();
+            khaoz::test::cancel_allocation_failure();
+            REQUIRE(!pending);
+            CHECK(status == KHAOZ_ERROR_OUT_OF_MEMORY);
+            CHECK(refusal.reason == KHAOZ_CANVAS_REASON_ALLOCATION);
+            CHECK(list.arrays->fill_room == 0);
+            REQUIRE(list.arrays->row_count == 1);
+            CHECK(list.arrays->rows[0].data == 7);
+            CHECK(list.arrays->pictures[0].texture == 40);
+        }
+        CHECK(list.arrays->row_room == room << 2);
     }
 }
 

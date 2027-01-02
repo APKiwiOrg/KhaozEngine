@@ -614,6 +614,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - It also leads back from over an overhang that ends below the edge.
   - A ledge that is narrower than the body still answers `Unreachable`. So does a way back whose step is refused or
     brings the body no nearer, as on a crate that the map does not know.
+  - For such a body `Unreachable` is asked again on every tick and can change. With the legacy controller the first one
+    can be followed by a way back. A caller should give up only when the answer stays for some ticks.
 - A body that runs for an edge goes on with its run when its goal moves and the new route leads over the same edge
   first. A goal that moved on every tick called it back from each run, so it never left the ledge.
 - Before a body leaves the ground over an edge, or goes onto a slope that it only comes down, `MoveToRange` checks that its

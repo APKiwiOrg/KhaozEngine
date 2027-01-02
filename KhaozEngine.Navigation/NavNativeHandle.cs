@@ -149,8 +149,9 @@ internal sealed unsafe class NavNativeHandle : SafeHandle
         return owner;
     }
 
-    /// <summary>Whether a search from either point starts in one cell and the body may stand at both. Only a plain map
-    /// reads the two radii.</summary>
+    /// <summary>Whether a route from the first point also begins at the second one: a search from either starts in one
+    /// cell, and a body that has to go back from an edge now already had to then. Only a plain map reads the two
+    /// radii.</summary>
     internal bool SharesStart(Vector3 first, Vector3 second, float radius, float snapRadius)
     {
         khaoz_nav_vector* feet = stackalloc khaoz_nav_vector[] { NavNativeQuery.Vector(first), NavNativeQuery.Vector(second) };
@@ -160,13 +161,42 @@ internal sealed unsafe class NavNativeHandle : SafeHandle
         GC.KeepAlive(this);
         NavNativeStatus.ThrowIfFailed(status, "start");
         // A point without a start cell reports layer -1, and two such points do not match.
-        const byte Yes = (byte)khaoz_nav_verdict.KHAOZ_NAV_VERDICT_YES;
-        return admitted[0] == Yes && admitted[1] == Yes && cells[0].layer >= 0 &&
+        return CanStart(admitted[0]) && CanStart(admitted[1]) && cells[0].layer >= 0 &&
+            (admitted[1] != (byte)khaoz_nav_verdict.KHAOZ_NAV_VERDICT_BACK || admitted[0] == admitted[1]) &&
             cells[0].layer == cells[1].layer && cells[0].x == cells[1].x && cells[0].z == cells[1].z;
     }
 
-    /// <summary>Whether the body may stand on a point of a path world, with the block that the answer lacks.</summary>
-    internal bool Stands(Vector3 point, out NavBlockPlace? missing)
+    private static bool CanStart(byte verdict)
+        => verdict is (byte)khaoz_nav_verdict.KHAOZ_NAV_VERDICT_YES or (byte)khaoz_nav_verdict.KHAOZ_NAV_VERDICT_BACK;
+
+    /// <summary>The stand to which a body near an edge first goes back. Null where it may stand, and where no such stand
+    /// is known.</summary>
+    internal Vector3? WayBack(Vector3 point)
+    {
+        khaoz_nav_vector feet = NavNativeQuery.Vector(point);
+        khaoz_nav_cell cell;
+        byte admitted;
+        int status = khaoz_nav_find_starts(Token, &feet, 1, 0f, 0f, &cell, &admitted);
+        GC.KeepAlive(this);
+        NavNativeStatus.ThrowIfFailed(status, "way back");
+        return admitted == (byte)khaoz_nav_verdict.KHAOZ_NAV_VERDICT_BACK
+            ? new(cell.feet.x, cell.feet.y, cell.feet.z) : null;
+    }
+
+    /// <summary>Whether a step leads a body back from an edge.</summary>
+    internal bool AllowsStepBack(Vector3 from, Vector3 to)
+    {
+        var segment = new khaoz_nav_segment { from = NavNativeQuery.Vector(from), to = NavNativeQuery.Vector(to) };
+        byte allowed;
+        int status = khaoz_nav_check_segments(Token, (uint)khaoz_nav_segment_rule.KHAOZ_NAV_SEGMENT_BACK, &segment, 1,
+            &allowed);
+        GC.KeepAlive(this);
+        NavNativeStatus.ThrowIfFailed(status, "step back");
+        return allowed == (byte)khaoz_nav_verdict.KHAOZ_NAV_VERDICT_YES;
+    }
+
+    /// <summary>Whether a route can start at a point of a path world, with the block that the answer lacks.</summary>
+    internal bool StartsRoute(Vector3 point, out NavBlockPlace? missing)
     {
         khaoz_nav_vector feet = NavNativeQuery.Vector(point);
         khaoz_nav_cell cell;
@@ -174,22 +204,29 @@ internal sealed unsafe class NavNativeHandle : SafeHandle
         int status = khaoz_nav_world_find_starts(Token, &feet, 1, &cell, &admitted);
         GC.KeepAlive(this);
         NavNativeStatus.ThrowIfFailed(status, "world start");
-        return Answer(admitted, out missing);
+        Answer(admitted, out missing);
+        return CanStart(admitted.verdict);
     }
 
     /// <summary>Whether a body on a path world may walk along a line. A missing block refuses it.</summary>
     internal bool AllowsWalk(Vector3 from, Vector3 to)
-        => Walk(from, to).verdict == (byte)khaoz_nav_verdict.KHAOZ_NAV_VERDICT_YES;
+        => Ask(khaoz_nav_segment_rule.KHAOZ_NAV_SEGMENT_WALK, from, to).verdict ==
+            (byte)khaoz_nav_verdict.KHAOZ_NAV_VERDICT_YES;
 
-    /// <summary>The same with the block that the answer lacks.</summary>
-    internal bool AllowsWalk(Vector3 from, Vector3 to, out NavBlockPlace? missing) => Answer(Walk(from, to), out missing);
+    /// <summary>The block that the answer to a step on a path world lacks, whether the body walks or goes back from an
+    /// edge.</summary>
+    internal NavBlockPlace? MissingFor(Vector3 from, Vector3 to)
+    {
+        Answer(Ask(khaoz_nav_segment_rule.KHAOZ_NAV_SEGMENT_WALK, from, to), out NavBlockPlace? missing);
+        if (missing is null) Answer(Ask(khaoz_nav_segment_rule.KHAOZ_NAV_SEGMENT_BACK, from, to), out missing);
+        return missing;
+    }
 
-    private khaoz_nav_world_verdict Walk(Vector3 from, Vector3 to)
+    private khaoz_nav_world_verdict Ask(khaoz_nav_segment_rule rule, Vector3 from, Vector3 to)
     {
         var segment = new khaoz_nav_segment { from = NavNativeQuery.Vector(from), to = NavNativeQuery.Vector(to) };
         khaoz_nav_world_verdict allowed;
-        int status = khaoz_nav_world_check_segments(Token, (uint)khaoz_nav_segment_rule.KHAOZ_NAV_SEGMENT_WALK,
-            &segment, 1, &allowed);
+        int status = khaoz_nav_world_check_segments(Token, (uint)rule, &segment, 1, &allowed);
         GC.KeepAlive(this);
         NavNativeStatus.ThrowIfFailed(status, "world segment");
         return allowed;

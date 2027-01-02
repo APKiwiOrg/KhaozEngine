@@ -3,6 +3,7 @@ using System.Numerics;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Tests.Navigation;
+using Xunit;
 
 namespace KhaozEngine.Tests.Movement;
 
@@ -20,18 +21,32 @@ internal sealed class ReferenceGround
     }
 
     internal ReferenceRoute Ask(Vector3 start, Vector3 goal, PathQueryBudget budget)
-        => Resolve(_navigation, start, out _) && Resolve(_navigation, goal, out _)
-            ? _reference.Ask(start, goal, _navigation.AgentRadius, budget) : new(NavPath.Unreachable, 0d, 0);
+        => Resolve(_navigation, goal, out _)
+            ? From(start, at => _reference.Ask(at, goal, _navigation.AgentRadius, budget)) : new(NavPath.Unreachable, 0d, 0);
 
     internal ReferenceRoute Ask(Vector3 start, NavGoalRegion goal, PathQueryBudget budget)
-        => Resolve(_navigation, start, out _)
-            ? _reference.Ask(start, goal, _navigation.AgentRadius, budget) : new(NavPath.Unreachable, 0d, 0);
+        => From(start, at => _reference.Ask(at, goal, _navigation.AgentRadius, budget));
+
+    // The route of a body near an edge is the stand that it goes back to and the route from there.
+    private ReferenceRoute From(Vector3 start, Func<Vector3, ReferenceRoute> ask)
+    {
+        if (Resolve(_navigation, start, out _)) return ask(start);
+        if (_navigation.Map.WayBack(start) is not { } place) return new(NavPath.Unreachable, 0d, 0);
+        Assert.True(Resolve(_navigation, place, out (int Layer, int X, int Z) stand), $"Nobody stands at {place}.");
+        ReferenceRoute there = ask(place);
+        var first = new NavWaypoint(new(place.X, place.Z), stand.Layer);
+        return there.Path.Waypoints.Count == 0 || there.Path.Waypoints[0].Position == first.Position ? there
+            : there with { Path = new(there.Path.Status, [first, .. there.Path.Waypoints]) };
+    }
 
     /// <summary>Whether a finished route from <paramref name="start"/> still serves a body at <paramref name="feet"/>.</summary>
     internal bool SharesStart(Vector3 start, Vector3 feet)
     {
-        if (!Resolve(_navigation, start, out _) || !Resolve(_navigation, feet, out _)) return false;
-        return StartCell(start) is { } first && StartCell(feet) == first;
+        if (!Resolve(_navigation, feet, out _))
+            return !Resolve(_navigation, start, out _) && _navigation.Map.WayBack(feet) is { } place &&
+                _navigation.Map.WayBack(start) == place;
+        Vector3? from = Resolve(_navigation, start, out _) ? start : _navigation.Map.WayBack(start);
+        return from is { } at && StartCell(at) is { } first && StartCell(feet) == first;
     }
 
     private (int Layer, int X, int Z)? StartCell(Vector3 feet)

@@ -46,7 +46,7 @@ double point_segment(point p, khaoz_nav_segment sweep) noexcept {
 
 } // namespace
 
-bool touches(khaoz_nav_segment sweep, column_square column, double radius) noexcept {
+double squared_distance(khaoz_nav_segment sweep, column_square column) noexcept {
     const auto [a, b] = sweep;
     const auto [left, bottom, size] = column;
     const double right = left + size;
@@ -55,19 +55,19 @@ bool touches(khaoz_nav_segment sweep, column_square column, double radius) noexc
     double exit = 1.0;
     if (clip(a.x, static_cast<double>(b.x) - a.x, left, right, enter, exit) &&
         clip(a.z, static_cast<double>(b.z) - a.z, bottom, top, enter, exit))
-        return true;
+        return 0.0;
     const rectangle box{{left, bottom}, {right, top}};
     double distance = minimum(point_rectangle({a.x, a.z}, box), point_rectangle({b.x, b.z}, box));
     distance = minimum(distance, point_segment({left, bottom}, sweep));
     distance = minimum(distance, point_segment({left, top}, sweep));
     distance = minimum(distance, point_segment({right, bottom}, sweep));
-    distance = minimum(distance, point_segment({right, top}, sweep));
-    return distance <= radius * radius;
+    return minimum(distance, point_segment({right, top}, sweep));
 }
 
 void footprint_rows::set(khaoz_nav_segment sweep, const capture_extent& extent, double radius,
                          cell_box bounds) noexcept {
     auto [from, to] = sweep;
+    strip_ = 0.0;
     if (bounds.z1 <= bounds.z0 || static_cast<int64_t>(bounds.x1) - bounds.x0 < 4 || from.z == to.z || bounds.x0 < 0 ||
         bounds.z0 < 0 || bounds.x1 == std::numeric_limits<int>::max() || bounds.z1 == std::numeric_limits<int>::max())
         return;

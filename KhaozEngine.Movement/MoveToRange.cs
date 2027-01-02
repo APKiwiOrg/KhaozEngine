@@ -16,6 +16,7 @@ public sealed partial class MoveToRange
     private readonly IStraighteningPlanner? _straightener;
     private readonly Func<Vector3, Vector3, bool> _allowsSegment;
     private readonly StepAdmission _admits;
+    private readonly Func<bool> _leadsToGoal;
     private readonly RouteApproachOptions _options;
 
     /// <summary>Uses the navigation profile's guarded planner and segment admission with default approach options.</summary>
@@ -77,10 +78,11 @@ public sealed partial class MoveToRange
         _straightener = options.StraightenRoutes ? planner as IStraighteningPlanner : null;
         // The follower validates the planning pairing. Nothing sized by the options is allocated before it accepts.
         _follower = new PathFollower(planner,
-            StrictConfig(follow ?? PathFollowConfig.Default, options.CarryThroughStraightRuns), map);
+            StrictConfig(follow ?? PathFollowConfig.Default, options.CarryThroughStraightRuns), map) { Walks = _allowsSegment };
         if (options.Stall is { } stall) _stallRing = new RangeProgressRing(stall.WindowTicks);
         if (navigation is { Map.CanWait: true }) _progress = new WaypointProgress();
         _admits = AllowsStep;
+        _leadsToGoal = () => _follower.LeadsTo(_goal!);
     }
 
     /// <summary>Returns bounded requested input without writing the supplied state or stepping the world.
@@ -146,14 +148,19 @@ public sealed partial class MoveToRange
         PathFollowOutput route = preparingDrop
             ? PrepareDrop<TPlanning>(feet, goal, tuning.CapsuleRadius)
             : _follower.TickRegion<TPlanning>(feet, goal, tuning.CapsuleRadius, followerDt);
-        if (route.State == PathFollowState.Dropping)
+        // A body that may not leave for its goal asks once, and a tick can bring the answer as well.
+        for (bool asked = false; route.State == PathFollowState.Dropping; asked = true)
         {
             if (_navigation is null || _navigation.MaxDropMetres == 0 || route.DropTraversal is not { } traversal)
                 return Hold(RangeMoveStatus.UnsupportedTransition);
             NavWorldDrop? pieces = _follower.WorldDrop;
-            if (_drop is null || _drop.Traversal != traversal || _drop.Pieces != pieces) _drop = new(_navigation, traversal, pieces);
+            if (_drop is { Runs: true } && _drop.Traversal == traversal) _drop.GoOnOver(pieces);
+            else if (_drop is null || _drop.Traversal != traversal || _drop.Pieces != pieces)
+                _drop = new(_navigation, traversal, pieces) { LeadsToGoal = _leadsToGoal };
             if (TickDrop<TPlanning>(body, tuning, run, dt, context, playerInput, out dropping)) return dropping;
-            return Counted(body, Hold(RangeMoveStatus.Following));
+            if (asked || _drop is not { MustAsk: true }) return Counted(body, Hold(RangeMoveStatus.Following));
+            preparingDrop = true;
+            route = PrepareDrop<TPlanning>(feet, goal, tuning.CapsuleRadius);
         }
         if (preparingDrop)
         {
@@ -179,7 +186,7 @@ public sealed partial class MoveToRange
         {
             Vector2 offset = route.ActiveWaypoint - new Vector2(body.Position.X, body.Position.Z);
             command = BoundedDirection(offset, bound);
-            if (command == Vector2.Zero) return Steered<TPlanning>(body, dt, bound, Hold(RangeMoveStatus.Following));
+            if (command == Vector2.Zero) return StandsStill<TPlanning>(body, feet, route.ActiveWaypoint, dt, bound, refused: false);
         }
         MoveState predicted = context.Step(body, command, run, dt, tuning);
         if (!AllowsStep(body, predicted, tuning, context))
@@ -189,10 +196,10 @@ public sealed partial class MoveToRange
             // body itself cannot go, no map makes a difference.
             if (_follower.ActivePath is { IsOnTheSameMap: false } && CanStand(predicted) && CanLand(predicted, tuning, context))
                 return Hold(RangeMoveStatus.Following);
-            RangeSteering refused = Steered<TPlanning>(body, dt, bound, Hold(RangeMoveStatus.Following));
-            FallBackToRawRoute<TPlanning>();
-            return refused;
+            return StandsStill<TPlanning>(body, feet, route.ActiveWaypoint, dt, bound, refused: true);
         }
+        if (IsStoppedOnItsWayBack(body, predicted, feet, route.ActiveWaypoint))
+            return StandsStill<TPlanning>(body, feet, route.ActiveWaypoint, dt, bound, refused: true);
         command = StopAtRange(body, tuning, target, range, run, dt, context, command, predicted, _admits);
         return Steered<TPlanning>(body, dt, bound, new RangeSteering(command, RangeMoveStatus.Following));
     }
@@ -212,6 +219,7 @@ public sealed partial class MoveToRange
     {
         _drop = null;
         _goal = null;
+        _gaveUp = null;
         ClearStall();
     }
 

@@ -12,7 +12,8 @@ internal static class ContactDropPreview
 {
     internal static RangeMoveStatus Prove(GroundNavigation navigation, NavDropTraversal traversal,
         in MoveState body, in MoveTuning tuning, bool run, float dt, GroundMoveContext context,
-        ContactDropPredictionBasis basis, PlayerPathInput? playerInput = null, NavWorldDrop? pieces = null)
+        ContactDropPredictionBasis basis, PlayerPathInput? playerInput = null, NavWorldDrop? pieces = null,
+        bool resumes = false)
     {
         if (navigation.Terrain?.Route(traversal.Link) == ContactDropRoute.Terrain)
             return ContactTerrainDropPreview.Prove(navigation, traversal, body, tuning, run, dt, context, basis, playerInput, out _);
@@ -33,7 +34,8 @@ internal static class ContactDropPreview
         var state = new FramedMovementState(body with { Position = body.Position - frame.PhysicsOrigin }, frame, null);
         MovementStepResult held = context.PredictContactStep(state, Vector2.Zero, run, dt, tuning, basis, corridor, playerInput);
         Vector3 feet = AbsoluteFeet(held, tuning);
-        if (!Accepted(held, tuning, context) || !Supported(held) || !GroundTraversalProbe.Near(feet, traversal.StartFeet))
+        if (!Accepted(held, tuning, context) || !Supported(held) ||
+            !(resumes ? corridor.Contains(feet) : GroundTraversalProbe.Near(feet, traversal.StartFeet)))
             return Status(held, RangeMoveStatus.Blocked);
         // Hold proves support, while the actual initial velocities remain the launch basis.
         bool flew = false, landed = false;

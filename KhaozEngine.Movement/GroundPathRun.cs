@@ -52,7 +52,7 @@ internal sealed class GroundPathRun(GroundPathMap map, GroundQuestion question, 
         float inside = frame.CellSize / 2;
         middle.X = Math.Clamp(middle.X, frame.Edge.min_x + inside, frame.Edge.max_x - inside);
         middle.Z = Math.Clamp(middle.Z, frame.Edge.min_z + inside, frame.Edge.max_z - inside);
-        map.View.Stands(middle, out NavBlockPlace? missing);
+        map.View.StartsRoute(middle, out NavBlockPlace? missing);
         return missing == place;
     }
 

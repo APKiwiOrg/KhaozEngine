@@ -79,12 +79,12 @@ exact_status cell_under(const ground_frame& frame, exact_xz point, lattice_cell&
         if (const auto status = point.z.negate(row); status != exact_status::ok)
             return status;
     }
-    exact_value across, along;
-    if (const auto status = point.x.divide_by(size, across); status != exact_status::ok)
+    lattice_cell cell{};
+    if (const auto status = point.x.floor_of_quotient(size, cell.x); status != exact_status::ok)
         return status;
-    if (const auto status = row.divide_by(size, along); status != exact_status::ok)
+    if (const auto status = row.floor_of_quotient(size, cell.z); status != exact_status::ok)
         return status;
-    out = {across.floor(), along.floor()};
+    out = cell;
     return exact_status::ok;
 }
 
@@ -177,19 +177,18 @@ lattice_result<lattice_rect> cell_range(const ground_frame& frame, exact_xz mini
         low_z = low;
         high_z = high;
     }
-    exact_value x0, z0;
-    if (const auto status = minimum.x.divide_by(size, x0); status != exact_status::ok)
+    std::int64_t x0{}, z0{}, x1{}, z1{};
+    if (const auto status = minimum.x.floor_of_quotient(size, x0); status != exact_status::ok)
         return status;
-    if (const auto status = low_z.divide_by(size, z0); status != exact_status::ok)
+    if (const auto status = low_z.floor_of_quotient(size, z0); status != exact_status::ok)
         return status;
     if (minimum.x == maximum.x || minimum.z == maximum.z)
-        return lattice_rect{x0.floor(), z0.floor(), x0.floor(), z0.floor()};
-    exact_value x1, z1;
-    if (const auto status = maximum.x.divide_by(size, x1); status != exact_status::ok)
+        return lattice_rect{x0, z0, x0, z0};
+    if (const auto status = maximum.x.ceiling_of_quotient(size, x1); status != exact_status::ok)
         return status;
-    if (const auto status = high_z.divide_by(size, z1); status != exact_status::ok)
+    if (const auto status = high_z.ceiling_of_quotient(size, z1); status != exact_status::ok)
         return status;
-    return lattice_rect{x0.floor(), z0.floor(), x1.ceiling(), z1.ceiling()};
+    return lattice_rect{x0, z0, x1, z1};
 }
 
 } // namespace khaoz::worlddata::map

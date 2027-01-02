@@ -81,11 +81,7 @@ public static class MapResolverV2
         using var preparation = Scene.MapSceneAdmission.Current?.BeginPreparation();
         Scene.MapSceneAdmission.Current?.ReserveBytes(96);
         var world = point with { Y = MapExactValue.FromSingle(binding.ReferenceY ?? 0) };
-        var frame = WorldFrame.Nearest(world.X.ToSingle(), world.Z.ToSingle());
-        float x = world.X.Subtract(new((long)frame.X * (long)WorldFrame.Grid, 1)).ToSingle();
-        float z = world.Z.Subtract(new((long)frame.Z * (long)WorldFrame.Grid, 1)).ToSingle();
-        var scope = new MapSurfaceScope(frame, new(x - 2, z - 2), new(x + 2, z + 2), null, null, Enum.GetValues<MapSurfaceRole>(), null, limits);
-        var view = MapScopedSurfaces.Acquire(surfaces, scope, assetSha256, MapScopedSurfaces.EffectiveQueryPolicyVersion,
+        var view = MapScopedSurfaces.Acquire(surfaces, SeatScope(world, limits), assetSha256, MapScopedSurfaces.EffectiveQueryPolicyVersion,
             MapScopedSurfaces.EffectiveBuildPolicyVersion);
         Scene.MapSceneAdmission.Current?.ReserveBytes(checked(256L + 64L * view.Surfaces.Count + 64L * view.Witness.Records.Count));
         var query = new MapSupportQuery(view);
@@ -93,6 +89,14 @@ public static class MapResolverV2
             : query.SelectExact(new(MapEffectiveGeometry.Presentation(view, world), null, binding.SpaceId, null, binding.SearchAbove!.Value, binding.SearchBelow!.Value, null), world);
         preparation?.Complete(96, retainDependencies: false);
         return result;
+    }
+
+    internal static MapSurfaceScope SeatScope(MapExactPoint point, MapQueryLimits limits)
+    {
+        var frame = WorldFrame.Nearest(point.X.ToSingle(), point.Z.ToSingle());
+        float x = point.X.Subtract(new((long)frame.X * (long)WorldFrame.Grid, 1)).ToSingle();
+        float z = point.Z.Subtract(new((long)frame.Z * (long)WorldFrame.Grid, 1)).ToSingle();
+        return new(frame, new(x - 2, z - 2), new(x + 2, z + 2), null, null, Enum.GetValues<MapSurfaceRole>(), null, limits);
     }
 
     /// <summary>Resolves <paramref name="placements"/>, which belong to <paramref name="document"/>, in the given order

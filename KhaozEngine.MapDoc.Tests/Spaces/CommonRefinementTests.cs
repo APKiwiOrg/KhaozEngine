@@ -122,11 +122,11 @@ public sealed class CommonRefinementTests
         Assert.Equal(r.Faces.Select(f => (f.Lower, f.Upper)), withTouch.Faces.Select(f => (f.Lower, f.Upper)));
     }
     [Fact]
-    public void AdversarialUnits_RefineFootprintCellIsNotRepresentable()
+    public void RangePastExactValues_RefineFootprintCellIsNotRepresentable()
     {
-        MapDocument doc = AcquisitionBoundFixtures.AdversarialUnits();
+        MapDocument doc = AcquisitionBoundFixtures.RangePastExactValues();
         MapScopedSurfaces view = MapScopedSurfaces.CompleteView(doc.Surfaces);
-        MapSpaceFootprint strange = view.RecordsIn(new("odd", 0, 0)).OfType<MapSpaceFootprint>().Single();
+        MapSpaceFootprint strange = view.RecordsIn(new("far", 1L << 27, 0)).OfType<MapSpaceFootprint>().Single();
         MapCellRefinement r = MapCommonRefinement.RefineFootprintCell(view, strange, 5, new());
         Assert.Equal((MapRefinementStatus.NotRepresentable, 0), (r.Status, r.Faces.Count));
         Assert.Equal(MapDocumentRefusal.GeometryNotRepresentable, r.Finding!.Reason);

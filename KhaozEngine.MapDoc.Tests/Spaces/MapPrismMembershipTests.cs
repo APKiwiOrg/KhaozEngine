@@ -55,15 +55,14 @@ public sealed class MapPrismMembershipTests
     }
 
     [Theory]
-    [InlineData("prism")]
     [InlineData("parent-floor")]
     [InlineData("remote-anchor")]
-    public void MissingParentOrPrism_IsMissingGeometry(string fact)
+    public void MissingParentOrAnchor_IsMissingGeometry(string fact)
     {
         var r = PrefabFixtures.Effective(PrefabFixtures.Cave("transformed"));
         Assert.Equal(KhaozEngine.MapDoc.Storage.MapAcquireStatus.Complete, PrefabFixtures.AcquireAll(r).Status);
         var view = PrefabFixtures.AcquireWithout(r, fact);
-        Assert.Contains(fact == "prism" ? "room-domain" : fact, PrefabFixtures.UnavailableIds(view));
+        Assert.Contains(fact, PrefabFixtures.UnavailableIds(view));
         Assert.True(PrefabFixtures.UnrelatedFactsRemainReadable(view));
         Assert.Equal(MapMembershipStatus.MissingGeometry, new MapSpaceMembership(view).QueryExact(PrefabFixtures.RoomProbe(r, 2, 1, -2)).Status);
     }

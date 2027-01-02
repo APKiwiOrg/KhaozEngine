@@ -82,16 +82,18 @@ void effective_patch_storage::add_authored(std::span<const effective_authored_pa
         if (!row.patch)
             reject(refusal(reason::prefab_state_unreadable));
         const auto known = row.digest ? std::optional<patch_digest_result>(*row.digest) : std::nullopt;
-        put_authored(*row.patch, known ? &*known : nullptr);
+        put_authored(*row.patch, known ? &*known : nullptr, row.held);
     }
 }
 
-void effective_patch_storage::put_authored(const surface_patch& patch, const patch_digest_result* known) {
+void effective_patch_storage::put_authored(const surface_patch& patch, const patch_digest_result* known,
+                                           const held_record_ids* held) {
     const auto [where, inserted] = patches_.try_emplace(patch.data().key);
     if (!inserted)
         reject(refusal(reason::prefab_state_unreadable));
     auto& row = where->second;
     row.source = &patch;
+    row.held = held;
     row.hash = known ? patch_hash(*known) : patch_hash(surface_patch_digest(patch));
     row.digest = hex_text(row.hash);
 }
@@ -111,7 +113,7 @@ effective_patch_payload effective_patch_storage::finish() && {
             if (!row.records.empty())
                 result.records.push_back(std::move(row.records));
         }
-        result.rows.push_back({patch, result.digests.emplace_back(std::move(row.digest))});
+        result.rows.push_back({patch, result.digests.emplace_back(std::move(row.digest)), row.held});
     }
     return result;
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "effective_source_input.hpp"
 #include "map_root.hpp"
 #include "prefab_records.hpp"
 #include "water_block.hpp"
@@ -64,6 +65,7 @@ template <typename Rows> [[nodiscard]] Rows effective_rows_or_empty(const std::o
 struct effective_authored_patch {
     const surface_patch* patch;
     std::optional<digest256> digest;
+    const held_record_ids* held = nullptr;
 };
 
 struct effective_authored_geometry {

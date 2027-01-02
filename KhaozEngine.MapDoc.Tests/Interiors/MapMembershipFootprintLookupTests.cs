@@ -65,12 +65,13 @@ public sealed class MapMembershipFootprintLookupTests
     [Fact]
     public void FootprintPointBeyondTheDivision_IsStillDecidedByItsCells()
     {
-        var frame = new MapLatticeFrame(new(3, 1), new(1, 100), MapRowDirection.PositiveZ, MapHeightDatum.WorldY0);
+        var frame = new MapLatticeFrame(new(5, 7), new(1, 100), MapRowDirection.PositiveZ, MapHeightDatum.WorldY0);
         var footprints = new MapMembershipPreparedView(View(frame), null).Footprints;
         var tiny = new MapExactValue(1, 1L << 62);
         var inside = new MapExactXz(tiny, tiny);
-        var outside = new MapExactXz(new(1L << 61, 1), tiny);
-        Assert.Throws<MapExactOverflowException>(() => MapSpaceGeometry.Cell(frame, inside));
+        var outside = new MapExactXz(new(7L << 60, 1), tiny);
+        Assert.Equal((0L, 0L), MapSpaceGeometry.Cell(frame, inside));
+        Assert.Throws<MapExactOverflowException>(() => MapSpaceGeometry.Cell(frame, outside));
 
         var exact = new MapMembershipExact();
         Assert.Single(footprints, f => f.Contains(inside, exact));

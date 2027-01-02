@@ -44,7 +44,6 @@ public sealed class MapPrefabAnnotationTests
     }
 
     [Theory]
-    [InlineData("prism")]
     [InlineData("parent-floor")]
     [InlineData("remote-anchor")]
     public void UnresolvedObserver_KeepsRoofsVisibleWithStatus(string fact)
@@ -59,7 +58,7 @@ public sealed class MapPrefabAnnotationTests
         Assert.Equal(MapMembershipStatus.MissingGeometry, result.Status);
         Assert.Equal(new[] { "roof-a", "roof-b", "shelter-roof" }, result.Roofs.Select(x => x.RoofPlacementId).Order());
         Assert.All(result.Roofs, Visible);
-        Assert.Contains(fact == "prism" ? "room-domain" : fact, PrefabFixtures.UnavailableIds(view));
+        Assert.Contains(fact, PrefabFixtures.UnavailableIds(view));
         Assert.False(result.Witness.Complete);
     }
 

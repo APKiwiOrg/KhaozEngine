@@ -118,8 +118,10 @@ internal static class MapTerrainTopologyEdits
     {
         ArgumentNullException.ThrowIfNull(edit.Moves);
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (MapRecordAnchorMove move in edit.Moves)
+        List<MapRecordAnchorMove> moves = [.. edit.Moves];
+        for (int next = 0; next < moves.Count; next++)
         {
+            MapRecordAnchorMove move = moves[next];
             if (!seen.Add(move.RecordId)) throw new MapDocumentException(MapDocumentRefusal.IdentityDuplicate, "duplicate record anchor move")
             { RecordId = move.RecordId, Patch = move.From, SubjectKind = "record anchor move" };
             MapSurfacePatch from = MapTerrainEdits.Patch(set, move.From), to = MapTerrainEdits.Patch(set, move.To);
@@ -132,6 +134,11 @@ internal static class MapTerrainTopologyEdits
             MapTopologyRecord record = from.Records[index];
             from.Records.RemoveAt(index);
             to.Records.Add(record);
+            // A ring is stored with its room, so the ring of a room that moves follows it.
+            if (record is MapSpaceDoc)
+                moves.AddRange([.. from.Records.OfType<MapPrismDomain>()
+                    .Where(p => p.Space.Id == record.Id && moves.TrueForAll(m => m.RecordId != p.Id))
+                    .Select(p => new MapRecordAnchorMove(p.Id, move.From, move.To))]);
             var old = new MapRecordRef(move.RecordId, move.From);
             var replacement = new MapRecordRef(move.RecordId, move.To);
             MapRecordRef Ref(MapRecordRef reference) => reference == old ? replacement : reference;
@@ -171,6 +178,7 @@ internal static class MapTerrainTopologyEdits
                 Portals = space.Portals.Select(p => p with { Record = reference(p.Record) }).ToArray(),
                 Links = space.Links.Select(reference).ToArray(),
             },
+            MapPrismDomain prism => prism with { Space = reference(prism.Space), Parent = reference(prism.Parent) },
             MapSpaceFootprint footprint => footprint with
             {
                 Space = reference(footprint.Space),

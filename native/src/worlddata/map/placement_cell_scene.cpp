@@ -77,8 +77,10 @@ scene_box required_geometry(scene_box bounds, const scene_witness& witness, cons
     for (const auto& key : witness.required)
         if (key.kind == "Patch" || key.kind == "Record" || key.kind == "Surface") {
             const auto row = metadata.find({key.kind, key.id});
-            if (row != metadata.end())
-                bounds = union_xz(bounds, row->second.bounds);
+            if (row == metadata.end())
+                continue;
+            if (const auto& place = row->second.bounds; place)
+                bounds = union_xz(bounds, *place);
         }
     return bounds;
 }

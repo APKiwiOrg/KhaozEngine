@@ -61,7 +61,7 @@ public sealed class MapWaterDependencyParityTests
 
         Assert.Equal(MapSceneStatus.CompleteForScope, exact.Status);
         Equal(exact, actual);
-        Assert.Equal(2, MapWaterDependencyReuseTests.NativeReads(diagnostics));
+        Assert.Equal(3, MapWaterDependencyReuseTests.NativeReads(diagnostics));
         Assert.Equal(4, resolutions);
     }
 

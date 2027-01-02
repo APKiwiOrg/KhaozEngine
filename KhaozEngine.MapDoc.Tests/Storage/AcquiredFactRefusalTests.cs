@@ -127,7 +127,7 @@ public sealed class AcquiredFactRefusalTests
         var facts = new MapAcquiredFacts();
         MapSurfacePatch first = SurfacePatchFixtures.Row(1);
         first.Records.Add(new MapHorizontalOpening("opening", first.Key, new[] { 0 }));
-        facts.AddRead(Read(first));
+        facts.AddRead(Read(first), holdsRecords: true);
         MapSurfacePatch second = SurfacePatchFixtures.Row(1);
         second.Key = new("r", 1, 0);
         second.Records.Add(new MapHorizontalOpening("opening", second.Key, new[] { 0 }));
@@ -138,7 +138,7 @@ public sealed class AcquiredFactRefusalTests
         Assert.Equal(first.Key, Assert.Single(facts.Reads).Key);
         Assert.Equal(new MapRecordRef("opening", first.Key), Assert.Single(facts.Records));
         second.Records[0] = second.Records[0] with { Id = "other" };
-        facts.AddRead(Read(second));
+        facts.AddRead(Read(second), holdsRecords: true);
         Assert.Equal(2, facts.Reads.Count());
         Assert.Equal(new[] { "opening", "other" }, facts.Records.Select(r => r.Id));
     }

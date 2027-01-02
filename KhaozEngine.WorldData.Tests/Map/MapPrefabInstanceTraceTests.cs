@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Assets;
+using KhaozEngine.MapDoc.Editing;
 using KhaozEngine.MapDoc.Identity;
 using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Storage;
@@ -189,6 +190,7 @@ public sealed class MapPrefabInstanceTraceTests
             First(r)["overrides"] = List(remove);
             AddBinding(First(r), marker, "world", removed: true);
         });
+        RoomSwap(rows, rooms, assets);
         var repeated = Copy(rooms);
         var prototype = First(rooms);
         Instances(repeated).Clear();
@@ -204,6 +206,35 @@ public sealed class MapPrefabInstanceTraceTests
         Bindings(invalid)[1]!["removed"] = true;
         Instances(repeated)[45]!["resourceId"] = "later-fault";
         Append(rows, "repeated-base-opposite-faults", "rooms", repeated, assets);
+    }
+
+    /// <summary>Another room takes the place of the lower one and keeps its ring. The edit is saved, and the saved map opens.</summary>
+    static void RoomSwap(StringBuilder rows, JsonObject rooms, MapAssetClosure assets)
+    {
+        var document = Read(rooms.ToJsonString());
+        var children = assets.GetPrefab("house").Children;
+        var swap = new MapPlacePrefab("swapped", "house", new(new(-3.5f, 0, -3), 0, 1), document.Prefabs!.Instances[0].ParentSpace)
+        {
+            InitialOverrides = [new MapPrefabRemoveOverride(Child("lower").Key), Cellar("Add", "lower"), Cellar("Replace", "lower-domain"), Cellar("Replace", "living")],
+        };
+        var saved = Parse(MapDocumentFile.SaveText(MapPrefabEdits.Prepare(document, assets, swap).After));
+        var opened = Read(saved.ToJsonString());
+        Assert.Empty(MapPrefabValidation.ValidateFindings(opened, assets));
+        var standing = ((IMapEffectiveSurfaceContext)MapPrefabResolver.Expand(opened, assets).SurfaceSource).EffectiveContext.Surfaces.AllRecords().Select(r => r.Id).ToArray();
+        Assert.Contains("prefab/swapped/Record/cellar", standing);
+        Assert.DoesNotContain("prefab/swapped/Record/lower", standing);
+        Append(rows, "room-swapped-under-its-ring", "rooms", saved, assets);
+
+        var placed = Instances(saved).Single(instance => (string?)instance!["id"] == "swapped")!;
+        var overrides = placed["overrides"]!.AsArray();
+        overrides.Remove(overrides.Single(row => (string?)row!["child"]!["key"] == "lower-domain"));
+        overrides.Add(Parse("""{"type":"Remove","child":{"kind":"Record","key":"lower-domain"}}"""));
+        Bindings(placed).Single(row => (string?)row!["child"]!["key"] == "lower-domain")!["removed"] = true;
+        Append(rows, "room-swapped-without-a-ring", "rooms", saved, assets);
+
+        MapPrefabChild Child(string key) => children.Single(child => child.Key.Key == key);
+        MapPrefabOverride Cellar(string kind, string key) => MapPrefabJson.ReadOverride(Override(kind,
+            Parse(Encoding.UTF8.GetString(MapPrefabJson.Bytes(Child(key))).Replace("\"lower\"", "\"cellar\"", StringComparison.Ordinal))).ToJsonString());
     }
 
     static void Captured(StringBuilder rows, Dictionary<string, object> packed)

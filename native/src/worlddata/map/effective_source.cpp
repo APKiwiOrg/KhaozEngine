@@ -4,6 +4,7 @@
 #include "effective_record_index.hpp"
 #include "refusal_error.hpp"
 #include "scene_acquisition_admission.hpp"
+#include "stored_records.hpp"
 #include "surface_scope.hpp"
 
 #include "common/fp_scope.hpp"
@@ -33,7 +34,7 @@ template <typename T, typename Read> lattice_result<T> guarded_effective(const R
 }
 
 struct effective_bound_patch {
-    effective_patch_input input;
+    const effective_patch_input* input;
     membership_rect bounds;
     const effective_surface* surface;
 };
@@ -57,8 +58,8 @@ struct effective_source_data {
 
     const effective_bound_patch* patch(patch_key_view key) const noexcept {
         const auto found = std::ranges::lower_bound(patches, key, surface_detail::key_less{},
-                                                    [](const auto& row) { return row.input.patch->data().key; });
-        return found != patches.end() && found->input.patch->data().key == key ? &*found : nullptr;
+                                                    [](const auto& row) { return row.input->patch->data().key; });
+        return found != patches.end() && found->input->patch->data().key == key ? &*found : nullptr;
     }
 
     const effective_patch_input* context_patch(patch_key_view key) const noexcept {
@@ -106,7 +107,7 @@ class effective_session final : public acquisition_source {
                                     roles_.end() ||
                                 !window.touches(row.bounds))
                                 continue;
-                            const auto key = row.input.patch->data().key;
+                            const auto key = row.input->patch->data().key;
                             reserve(key);
                             selected.push_back(key);
                         }
@@ -154,6 +155,23 @@ class effective_session final : public acquisition_source {
         });
     }
 
+    lattice_result<std::span<const surface_incident_record>> over(const membership_rect& window) noexcept override {
+        return guarded_effective<std::span<const surface_incident_record>>([&] {
+            require(budget_->before_metadata(data_->index.size()));
+            incidents_ = data_->index.over(window);
+            return std::span<const surface_incident_record>(incidents_);
+        });
+    }
+
+    lattice_result<bool> meets(const surface_patch& patch) noexcept override {
+        return guarded_effective<bool>([&] {
+            membership_rect window{};
+            require(scope_rectangle(scope_, window));
+            const auto* bound = data_->patch(patch.data().key);
+            return bound && window.touches(bound->bounds);
+        });
+    }
+
   private:
     void reserve(patch_key_view key) {
         if (reserved_.contains(key))
@@ -183,8 +201,8 @@ class effective_session final : public acquisition_source {
         if (const auto* bounded = data_->patch(key))
             return {std::move(owned),
                     surface_patch_status::present,
-                    std::shared_ptr<const surface_patch>(data_->owner, bounded->input.patch),
-                    std::string(bounded->input.digest),
+                    std::shared_ptr<const surface_patch>(data_->owner, bounded->input->patch),
+                    std::string(bounded->input->digest),
                     {}};
         return {std::move(owned), surface_patch_status::known_empty, {}, {}, {}};
     }
@@ -216,6 +234,14 @@ void validate_input(const effective_source_input& input) {
         reject(refusal(reason::order_invalid).field_path("RecordPoses"));
 }
 
+/// None when the patch is not here. Every row has a patch.
+const surface_patch_view* patch_of(std::span<const effective_patch_input> patches, patch_key_view key) {
+    const auto before = [](const patch_key_view& a, const patch_key_view& b) { return key_compare(a, b) < 0; };
+    const auto key_of = [](const effective_patch_input& input) { return input.patch->data().key; };
+    const auto row = std::ranges::lower_bound(patches, key, before, key_of);
+    return row == patches.end() || key_of(*row) != key ? nullptr : &row->patch->data();
+}
+
 } // namespace
 
 lattice_result<effective_source> effective_source::build(effective_source_input input,
@@ -242,8 +268,12 @@ lattice_result<effective_source> effective_source::build(effective_source_input 
                 reject(refusal(reason::reference_missing).surface_id(id).field_path("Surface"));
             return *at->second;
         };
+        stored_records names([&](patch_key_view key) { return patch_of(input.patches, key); });
+        const effective_source_geometry::record_lookup stored = [&](const record_ref& reference) {
+            return names.find(reference);
+        };
         const fp::FpScope scope;
-        const effective_source_geometry geometry(scope, lookup, input.record_poses);
+        const effective_source_geometry geometry(scope, lookup, stored, input.record_poses);
         for (const auto& row : input.patches) {
             if (!row.patch)
                 reject(refusal(reason::schema_value_required).field_path("Patch"));
@@ -253,14 +283,18 @@ lattice_result<effective_source> effective_source::build(effective_source_input 
             if (auto error = validate_surface_digest(row.digest))
                 reject(*error);
             const auto& descriptor = lookup(patch.key.surface_id);
-            data->patches.push_back({row, geometry.patch(patch), &descriptor});
+            data->patches.push_back({&row, geometry.patch(patch), &descriptor});
         }
         std::vector<effective_record_extent> records;
         for (const auto& row : data->patches) {
-            const auto& patch = row.input.patch->data();
-            for (const auto& record : patch.records)
+            const auto& patch = row.input->patch->data();
+            for (const auto& record : patch.records) {
+                // The ground that any other record names may not be here.
+                if (!record_counts(row.input->held, record.id))
+                    continue;
                 if (auto bounds = geometry.record(record))
                     records.push_back({{record.id, patch.key}, *bounds});
+            }
         }
         data->index = effective_record_index(std::move(records));
         return effective_source(std::move(data));
@@ -289,5 +323,8 @@ std::span<const effective_record_pose> effective_source::record_poses() const no
 }
 
 std::span<const space_storey> effective_source::storeys() const noexcept { return data_->input.storeys; }
+effective_patch_rows effective_source::patches() const noexcept {
+    return {data_->input.patches, data_->input.of_scene};
+}
 
 } // namespace khaoz::worlddata::map

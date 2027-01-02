@@ -198,10 +198,10 @@ public static class MapScopedWorldBuilder
         long bytes = 512;
         foreach (var body in scene.Water!.Bodies)
         {
-            if (!scene.Source.Data.MetadataByKey.TryGetValue(new("WaterBody", body.Id), out var metadata))
+            if (!scene.Source.Data.MetadataByKey.TryGetValue(new("WaterBody", body.Id), out var metadata) || metadata.Bounds is not { } reach)
                 throw new MapSceneSourceException(MapSceneStatus.Missing, "Water has no attested dependency domain.");
-            minX = Math.Min(minX, metadata.Bounds.MinX); minZ = Math.Min(minZ, metadata.Bounds.MinZ);
-            maxX = Math.Max(maxX, metadata.Bounds.MaxX); maxZ = Math.Max(maxZ, metadata.Bounds.MaxZ);
+            minX = Math.Min(minX, reach.MinX); minZ = Math.Min(minZ, reach.MinZ);
+            maxX = Math.Max(maxX, reach.MaxX); maxZ = Math.Max(maxZ, reach.MaxZ);
             bytes = checked(bytes + 512L + body.Domain.Rects.Count * 64L + body.Covers.Count * 64L);
             foreach (var ring in body.Domain.Rings) bytes = checked(bytes + 128L + ring.Vertices.Count * 32L);
         }

@@ -219,8 +219,11 @@ struct asked_map {
         constexpr std::string_view one_file = "-file";
         if (name.ends_with(one_file)) {
             const auto whole = name.substr(0, name.size() - one_file.size());
-            document = whole == "dense" ? bytes_of("fixtures/map/session-document.json")
-                                        : bytes_of(fs::path("fixtures/map/maps") / whole / "whole.json");
+            document = whole == "dense"      ? bytes_of("fixtures/map/session-document.json")
+                       : whole == "ground"   ? bytes_of("fixtures/map/window-ground.json")
+                       : whole == "parted"   ? bytes_of("fixtures/map/window-parted.json")
+                       : whole == "smallest" ? bytes_of("fixtures/map/window-smallest.json")
+                                             : bytes_of(fs::path("fixtures/map/maps") / whole / "whole.json");
             return;
         }
         folder = work / name;

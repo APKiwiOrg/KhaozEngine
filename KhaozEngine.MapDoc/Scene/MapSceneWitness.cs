@@ -4,7 +4,7 @@ using KhaozEngine.MapDoc.Editing;
 namespace KhaozEngine.MapDoc.Scene;
 
 public sealed record MapSceneResourceKey(string Kind, string Id);
-public sealed record MapSceneResourceMetadata(MapSceneResourceKey Key, MapTileCoord StorageOwner, MapBox3 Bounds, string Digest);
+public sealed record MapSceneResourceMetadata(MapSceneResourceKey Key, MapTileCoord StorageOwner, MapBox3? Bounds, string Digest);
 public enum MapSceneStatus { CompleteForScope, WholeWorldComplete, Incomplete, Missing, Corrupt, Stale, CapacityExceeded, NotRepresentable, Invalid }
 public enum MapSceneSourceStatus { Ready, Incomplete, Missing, Corrupt, Stale, CapacityExceeded, NotRepresentable, Invalid }
 public sealed record MapSceneSourceResult(MapSceneSourceStatus Status, MapSceneSource? Source, MapSceneWork Work)

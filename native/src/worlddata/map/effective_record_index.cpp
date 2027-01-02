@@ -46,8 +46,9 @@ void effective_record_index::build(std::size_t first, std::size_t last, bool by_
     build(middle, last, !by_x);
 }
 
-std::vector<surface_incident_record> effective_record_index::touching(patch_key_view anchor,
-                                                                      const membership_rect& extent) const {
+template <typename Counts>
+std::vector<surface_incident_record> effective_record_index::collect(const membership_rect& extent,
+                                                                     const Counts& counts) const {
     std::vector<surface_incident_record> result;
     if (nodes_.empty())
         return result;
@@ -65,7 +66,7 @@ std::vector<surface_incident_record> effective_record_index::touching(patch_key_
         }
         for (std::size_t index = branch.first; index < branch.last; ++index) {
             const auto& [record, bounds] = rows_[index];
-            if (record.anchor != anchor && bounds.touches(extent))
+            if (counts(record) && bounds.touches(extent))
                 result.push_back({std::string(record.id),
                                   {std::string(record.anchor.surface_id), record.anchor.slot_x, record.anchor.slot_z}});
         }
@@ -77,6 +78,15 @@ std::vector<surface_incident_record> effective_record_index::touching(patch_key_
     const auto repeated = std::ranges::unique(result, duplicate);
     result.erase(repeated.begin(), repeated.end());
     return result;
+}
+
+std::vector<surface_incident_record> effective_record_index::touching(patch_key_view anchor,
+                                                                      const membership_rect& extent) const {
+    return collect(extent, [&](const record_ref& record) { return record.anchor != anchor; });
+}
+
+std::vector<surface_incident_record> effective_record_index::over(const membership_rect& extent) const {
+    return collect(extent, [](const record_ref&) { return true; });
 }
 
 } // namespace khaoz::worlddata::map

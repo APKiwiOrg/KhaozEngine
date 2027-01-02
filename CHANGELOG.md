@@ -1696,6 +1696,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `LoadSkinnedMesh` or `CreateSkinnedMeshView`.
 - An external glTF image is named by the file its bytes come from. A name with a percent escape and a `..` could take
   the identity of another file, so a model could draw with the picture of a model loaded before it.
+- A `PopupPanel` in a viewport lower than about 177 units no longer throws. `MaxHeightFraction` wins over `MinHeight`
+  there, so the panel stays inside the viewport.
 - A `ChatBox` that stands at its last line stays there when its height changes. When it became lower, it showed older
   lines.
 - Fixed `AutomationHost.Dispose` hanging on macOS 27.3 while its listener waited for a connection. The listener

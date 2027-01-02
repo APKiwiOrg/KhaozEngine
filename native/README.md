@@ -8773,8 +8773,13 @@ fills anything, and builds without ccache after any other answer. So a doubt cos
 cannot be installed is left out of the Windows tools for the same reason.
 
 [`compare-object-stores.py`](scripts/compare-object-stores.py) compares the objects of the build job, of the world data
-job and of a stored copy wherever two of them hold one key. Only the time of the compile may differ, four bytes of the
-object header at offset 4, or at offset 8 after `/bigobj`. A difference, an entry that cannot be unpacked and stores
+job and of a stored copy wherever two of them hold one key. Only two things may differ. One is the time of the compile,
+four bytes of the object header at offset 4, or at offset 8 after `/bigobj`. The other is the order of the
+[`S_STATICLOCAL`](https://github.com/llvm/llvm-project/blob/main/llvm/include/llvm/DebugInfo/CodeView/CodeViewSymbols.def)
+records in `.debug$S`. Each names a static variable inside a function and that function, and `cl` writes them in another
+order from one compile to the next. [`msvc_static_locals.py`](scripts/msvc_static_locals.py) looks only at objects that
+differ, and never after a `/bigobj` header. It compares these records as a set, each with all its relocations, and every
+other byte as it is. The table says how many objects had another order. A difference, an entry that cannot be unpacked and stores
 without any common key are failures. Keys of the run that the stored copy does not hold are counted as new, never as
 equal. A stored copy that shares no key with the run is a warning, because a new option of every object does that.
 
@@ -8846,7 +8851,7 @@ one differs the job is red, and the finding names the files and no key. Product 
 
 `Test: native-object-bytes-win-x64` cannot compare libraries, because `cl` and its linker write their time and a new debug
 ID into each. It compares the objects of the build job and of the world data job with each other and with the stored
-copy, apart from the time of the compile. An Ubuntu runner can do that, since an entry of ccache does not depend on the
+copy, apart from the time of the compile and the order of the static variables in the debug data. An Ubuntu runner can do that, since an entry of ccache does not depend on the
 system. Its finding is `equal` when stored objects were compared and none differs, and `no-partner` when there is no
 stored copy with a common key. Both name the key for the objects of this run and the numbers of the artifacts that were
 compared, which the job reads before it fetches them by number. It is `different` when an object differs or

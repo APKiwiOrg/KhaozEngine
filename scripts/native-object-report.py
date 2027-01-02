@@ -183,7 +183,7 @@ def compared(rid, partner):
     if partner is None:
         return "The cases below were planted on the real cl, and ccache or the comparison did not see them."
     stored = f" {partner['stored_objects']} with the copy that {run_url(partner['stored'])} stored and" if partner["stored"] else ""
-    return (f"Objects with one key differ outside their time stamp. It compared{stored} {partner['job_objects']} of the build job "
+    return (f"Objects with one key differ in more than `cl` may change by itself. It compared{stored} {partner['job_objects']} of the build job "
             "with those of the world data job, all compiled from nothing.")
 
 

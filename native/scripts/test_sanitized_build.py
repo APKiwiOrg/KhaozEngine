@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -167,6 +168,34 @@ def windows_object(name, *, time=1, code=b"code", big=False):
     return header + b"\x01\x11\0\0\0\0" + name.encode() + b"\0" + code
 
 
+def object_with_statics(statics, *, time=1, code=b"code", calls=(1, 2), lines=(3, 4), arrange=list, many=False, big=False):
+    """An object as cl writes it. Each static variable is a debug record of this kind that names it and its function."""
+    def block(kind, data):
+        return struct.pack("<II", kind, len(data)) + data + bytes(-len(data) % 4)
+
+    own_name = b"\x01\x11\0\0\0\0D:\\x\\a.obj\0"
+    records, table = struct.pack("<H", len(own_name)) + own_name, []
+    for kind, variable, function, tail in statics:
+        place = 12 + len(records)
+        table += [(place + 4, variable, 11), (place + 8, function, 11), (place + 12, variable, 10), (place + 14, function, 10)]
+        records += struct.pack("<HH", 14 + len(tail), kind) + bytes(12) + tail
+    debug = b"\4\0\0\0" + block(0xF1, records)
+    table += [(len(debug) + 8 + 4 * index, symbol, 11) for index, symbol in enumerate(lines)]
+    debug += block(0xF2, bytes(8))
+    table = arrange(table)
+    flags, number = (0x01000000, 0xFFFF) if many else (0, len(table))
+    table = [(len(table) + 1, 0, 0), *table] if many else table
+    headers = (struct.pack("<4HI16s7I", 0, 0xFFFF, 2, 0x8664, time, STORES.BIG_OBJECT, 0, 0, 0, 0, 2, 0, 0) if big
+               else struct.pack("<HHIIIHH", 0x8664, 2, time, 0, 0, 0, 0))
+    start, contents = len(headers) + 80, b""
+    for name, data, entries, count, flag in ((b".text$mn", code, [(0, calls[0], 4), (2, calls[1], 4)], 2, 0),
+                                             (b".debug$S", debug, table, number, flags)):
+        place = start + len(contents)
+        headers += struct.pack("<8s6I2HI", name, 0, 0, len(data), place, place + len(data), 0, count, 0, flag)
+        contents += data + b"".join(struct.pack("<IIH", *entry) for entry in entries)
+    return headers + contents
+
+
 @unittest.skipIf(os.name == "nt", "The stand-in tools are POSIX scripts")
 class WindowsObjectStores(unittest.TestCase):
     def setUp(self):
@@ -205,6 +234,44 @@ class WindowsObjectStores(unittest.TestCase):
                     except ValueError:
                         continue
 
+    def test_two_objects_may_list_their_static_variables_in_another_order(self):
+        a, b, c = ((0x1176, variable, variable + 1, b"") for variable in (10, 20, 30))
+        for case, one, other in (
+            ("two are exchanged", dict(statics=[a, b, c]), dict(statics=[b, a, c], time=9)),
+            ("all are moved", dict(statics=[a, b, c]), dict(statics=[c, a, b])),
+            ("one variable twice", dict(statics=[a, a, b]), dict(statics=[a, b, a])),
+            ("more relocations than the header can count", dict(statics=[a, b], many=True), dict(statics=[b, a], many=True)),
+        ):
+            with self.subTest(case):
+                one, other = object_with_statics(**one), object_with_statics(**other)
+                found = self.compare({"a": one}, {"a": other}, {"a": other})
+                self.assertEqual((1, 0, 1, 0, 0, 1, [], False), found)
+                self.assertNotEqual(STORES.report(found._replace(reordered=0)), STORES.report(found))
+                # A difference from the stored copy is not hidden by what only moved between the two jobs.
+                old = object_with_statics([a], code=b"cove")
+                self.assertEqual((1, 1, 1, 0, 0, 0, ["D:/x/a.obj"], False), self.compare({"a": one}, {"a": other}, {"a": old}))
+
+    def test_nothing_else_of_an_object_may_change_its_place(self):
+        a, b = ((0x1176, variable, variable + 1, b"") for variable in (10, 20))
+        (_, *first), (_, *second) = a, b
+        for case, one, other in (
+            ("records of another kind", dict(statics=[(0x110C, *first), (0x110C, *second)]),
+             dict(statics=[(0x110C, *second), (0x110C, *first)])),
+            ("records with other bytes", dict(statics=[(*a[:3], b"1"), (*b[:3], b"2")]), dict(statics=[(*b[:3], b"1"), (*a[:3], b"2")])),
+            ("the variables without their functions", {}, dict(statics=[(0x1176, 20, 11, b""), (0x1176, 10, 21, b"")])),
+            ("a variable that the other does not name", {}, dict(statics=[b, (0x1176, 40, 41, b"")])),
+            ("one variable twice", dict(statics=[a, a, b]), dict(statics=[b, b, a])),
+            ("another section", {}, dict(statics=[b, a], calls=(2, 1))),
+            ("relocations of no record", {}, dict(statics=[b, a], lines=(4, 3))),
+            ("one relocation more", {}, dict(statics=[b, a], arrange=lambda table: [*table, table[-1]])),
+            ("another order of the table", {}, dict(arrange=lambda table: [*table[4:8], *table[:4], *table[8:]])),
+            ("the code", {}, dict(statics=[b, a], code=b"cove")),
+            ("a /bigobj header", dict(big=True), dict(statics=[b, a], big=True)),
+        ):
+            with self.subTest(case):
+                one, other = (object_with_statics(**{"statics": [a, b], **changes}) for changes in (one, other))
+                self.assertEqual((1, 1, 1, 1, 0, 0, ["D:/x/a.obj"], False), self.compare({"a": one}, {"a": other}, {"a": one}))
+
     def test_each_pair_of_stores_is_counted_and_a_difference_names_its_object(self):
         same, old, new = windows_object("D:\\same.obj"), windows_object("D:\\x\\a.obj", code=b"1"), windows_object("D:\\x\\a.obj")
         # The last count is of the keys that are new beside the stored copy. None of them may pass for an equal one.
@@ -212,12 +279,12 @@ class WindowsObjectStores(unittest.TestCase):
                                (({"a": new, "b": same, "c": same}, {"b": same}, {"a": old, "c": same}), (2, 1, 1, 0, 1)),
                                (({"b": same, "e": same}, {"a": new, "b": same}, {"a": old, "d": same}), (1, 1, 1, 0, 2))):
             with self.subTest(counts):
-                self.assertEqual((*counts, ["D:/x/a.obj"], False), self.compare(*stores))
+                self.assertEqual((*counts, 0, ["D:/x/a.obj"], False), self.compare(*stores))
 
     def test_a_stored_copy_without_a_common_key_is_said_and_passes(self):
         same = windows_object("D:\\same.obj")
         found = self.compare({"a": same}, {"a": same}, {"b": same})
-        self.assertEqual((0, 0, 1, 0, 1, [], True), found)
+        self.assertEqual((0, 0, 1, 0, 1, 0, [], True), found)
         self.assertNotEqual(STORES.report(found._replace(stored_is_foreign=False)), STORES.report(found), "the summary has no warning")
 
     def test_what_cannot_be_compared_is_a_failure(self):

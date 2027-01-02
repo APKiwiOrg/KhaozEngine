@@ -12,6 +12,7 @@ import sys
 from tempfile import TemporaryDirectory
 from typing import NamedTuple
 
+from msvc_static_locals import only_reordered
 from native_object_cache import cache_files
 
 X64 = b"\x64\x86"
@@ -28,12 +29,13 @@ class Comparison(NamedTuple):
     jobs: int
     jobs_different: int
     new: int
+    reordered: int
     differences: list
     stored_is_foreign: bool
 
 
 def time_stamp_offset(contents):
-    """Where the header keeps the time of the compile, the only bytes that two compiles may write differently."""
+    """Where the header keeps the time of the compile, the only bytes that may have another value after another compile."""
     if contents[:2] == X64:
         return 4
     if contents[:4] == b"\0\0\xff\xff" and contents[6:8] == X64 and contents[12:28] == BIG_OBJECT:
@@ -46,15 +48,19 @@ def without_time_stamp(contents):
     return contents[:offset] + contents[offset + TIME_BYTES:]
 
 
+def unpack(ccache, entry):
+    with TemporaryDirectory() as folder:
+        subprocess.run([ccache, "--extract-result", entry], cwd=folder, check=True, capture_output=True, text=True)
+        return (Path(folder) / "ccache-result.o").read_bytes()
+
+
 def read_object(ccache, entry):
     """The digest of a stored object without its time stamp, and the path that the object records for itself."""
-    with TemporaryDirectory() as folder:
-        try:
-            subprocess.run([ccache, "--extract-result", entry], cwd=folder, check=True, capture_output=True, text=True)
-            contents = (Path(folder) / "ccache-result.o").read_bytes()
-            compared = without_time_stamp(contents)
-        except (OSError, ValueError, subprocess.CalledProcessError) as error:
-            raise ValueError(f"The object of {entry} cannot be read: {error} {getattr(error, 'stderr', '')}".strip()) from error
+    try:
+        contents = unpack(ccache, entry)
+        compared = without_time_stamp(contents)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        raise ValueError(f"The object of {entry} cannot be read: {error} {getattr(error, 'stderr', '')}".strip()) from error
     name = OBJECT_NAME.search(contents)
     return hashlib.sha256(compared).digest(), name[1].decode().replace("\\", "/") if name else f"{entry.parent.name}{entry.name}.obj"
 
@@ -79,27 +85,32 @@ def compare(ccache, build, worlddata, stored=None):
     with ThreadPoolExecutor(os.cpu_count()) as pool:
         objects = dict(zip(wanted, pool.map(lambda entry: read_object(ccache, entry), wanted)))
 
-    def differing(one, other):
-        return {key for key in one.keys() & other.keys() if objects[one[key]][0] != objects[other[key]][0]}
+    def judged(one, other):
+        """The keys whose objects differ, and those whose objects only list their static variables in another order."""
+        unequal = {key for key in one.keys() & other.keys() if objects[one[key]][0] != objects[other[key]][0]}
+        reordered = {key for key in unequal if only_reordered(unpack(ccache, one[key]), unpack(ccache, other[key]))}
+        return unequal - reordered, reordered
 
-    jobs_different = differing(build, worlddata)
-    stored_different = differing(build, kept) | differing(worlddata, kept)
-    names = {objects[store[key]][1] for store in (build, worlddata, kept)
-             for key in (jobs_different | stored_different) & store.keys()}
+    (jobs_different, *moved), *stored_pairs = judged(build, worlddata), judged(build, kept), judged(worlddata, kept)
+    stored_different = stored_pairs[0][0] | stored_pairs[1][0]
+    different = jobs_different | stored_different
+    reordered = set().union(*moved, *(pair[1] for pair in stored_pairs)) - different
+    names = {objects[store[key]][1] for store in (build, worlddata, kept) for key in different & store.keys()}
     return Comparison(len(in_stored), len(stored_different), len(in_jobs), len(jobs_different), len(fresh - kept.keys()),
-                      sorted(names), bool(kept) and not in_stored)
+                      len(reordered), sorted(names), bool(kept) and not in_stored)
 
 
 def report(result):
     lines = ["| Windows objects with the same key | Compared | Different |", "|---|---:|---:|",
              f"| This run and the stored copy | {result.stored:,} | {result.stored_different:,} |",
-             f"| The build job and the world data job | {result.jobs:,} | {result.jobs_different:,} |", "",
+             f"| The build job and the world data job | {result.jobs:,} | {result.jobs_different:,} |",
+             f"| Of all these, equal with their static variables in another order | {result.reordered:,} | 0 |", "",
              f"No stored copy holds {result.new:,} of the keys of this run. They are new, and nothing was compared with them."]
     if result.stored_is_foreign:
         lines += ["", "**No object of the stored copy was compared, because it shares no key with this run.** "
                   "A new option or header of every object does that."]
     if result.differences:
-        lines += ["", "These objects differ outside their time stamp:", "", *(f"- `{name}`" for name in result.differences)]
+        lines += ["", "These objects differ in more than their time stamp and that order:", "", *(f"- `{name}`" for name in result.differences)]
     return "\n".join(lines)
 
 

@@ -163,6 +163,25 @@ class NativeBuildToolsTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 native_build_tools.install(settings, "linux-x64", root / "other")
 
+    def test_a_windows_build_goes_on_without_a_ccache_that_cannot_be_installed(self):
+        with tempfile.TemporaryDirectory() as directory, redirect_stderr(StringIO()):
+            root = Path(directory)
+            ccache = {**make_tool(root, "ccache.tar.gz", {"ccache.exe": "ccache version 4.14.4"}), "version": "4.14.4"}
+            settings = {"shipping": {"win-x64": {
+                "build_tools": {
+                    "cmake": make_tool(root, "cmake.tar.gz", {
+                        "cmake.exe": "cmake version 4.4.5", "ctest.exe": "ctest version 4.4.5"}),
+                    "ninja": make_tool(root, "ninja.tar.gz", {"ninja.exe": "1.13.2"}),
+                },
+                "toolchain": {"cmake_version": "4.4.5", "generator_version": "1.13.2"},
+            }}}
+            for number, (change, expected) in enumerate((({}, {"ccache"}), ({"version": "4.14.3"}, set()),
+                                                         ({"sha256": "0" * 64}, set()))):
+                settings["shipping"]["win-x64"]["build_tools"]["ccache"] = {**ccache, **change}
+                with self.subTest(change):
+                    tools = native_build_tools.install(settings, "win-x64", root / f"tools-{number}")
+                    self.assertEqual({"cmake", "ctest", "ninja"} | expected, set(tools))
+
     def test_archive_hash_mismatch_refuses_before_extraction(self):
         with tempfile.TemporaryDirectory() as scratch:
             root = Path(scratch)

@@ -1,0 +1,110 @@
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
+if ($IsWindows) { throw 'This test replaces the developer shell and the builder, so it runs on Linux and macOS' }
+
+$work = Join-Path ([IO.Path]::GetTempPath()) "windows-ci-$PID"
+$ci = Join-Path $PSScriptRoot '../native-windows-ci.ps1'
+$tools = New-Item -ItemType Directory "$work/Microsoft Visual Studio/Installer", "$work/vs/Common7/Tools", "$work/bin", "$work/temp"
+$environment = [ordered]@{
+    'ProgramFiles(x86)' = $work; RUNNER_TEMP = "$work/temp"; GITHUB_WORKSPACE = $work; PRESET = 'windows-x64'; DOMAINS = 'worlddata'
+    PATH = "$work/bin$([IO.Path]::PathSeparator)$env:PATH"; KE_LOG = "$work/log"
+    GITHUB_STEP_SUMMARY = "$work/summary"; GITHUB_OUTPUT = "$work/output"
+    CMAKE_EXE = 'cmake'; NINJA_EXE = 'ninja'; CTEST_EXE = "$work/bin/ctest"; CCACHE_EXE = "$work/tool box/ccache.exe"
+}
+foreach ($name in $environment.Keys) { [Environment]::SetEnvironmentVariable($name, $environment[$name]) }
+"#!/bin/sh`necho '$work/vs'" | Set-Content "$($tools[0])/vswhere.exe"
+@'
+function Enter-VsDevShell { param($VsInstallPath, [switch]$SkipAutomaticLocation, $DevCmdArguments) $env:KE_SHELL = 'entered' }
+Export-ModuleMember -Function *
+'@ | Set-Content "$($tools[1])/Microsoft.VisualStudio.DevShell.dll.psm1"
+$digest = 'd1' * 32
+@'
+#!/bin/sh
+case "$*" in
+*msvc-tools-digest.py*)
+    printf 'digest %s %s\n' "$KE_SHELL" "$4" >> "$KE_LOG"
+    [ -z "$KE_DOUBT" ] || { echo "ValueError: $KE_DOUBT" >&2; exit "${KE_DOUBT_EXIT:-1}"; }
+    echo "$KE_DIGEST" ;;
+*check-msvc-object-cache.py*) printf 'planted %s\n' "$4" >> "$KE_LOG"; exit "${KE_PLANTED:-0}" ;;
+*build-qualified.py*)
+    printf '%s\n' "$@" '' >> "$KE_LOG"
+    [ -z "$KE_BROKEN" ] || { echo 'unit.cpp(3): error C2065: fixture'; exit 7; }
+    mkdir -p "$6/source/native" ;;
+*) printf 'test %s\n' "$3" >> "$KE_LOG" ;;
+esac
+'@ | Set-Content "$work/bin/python"
+"#!/bin/sh`necho ctest >> `"`$KE_LOG`"" | Set-Content "$work/bin/ctest"
+New-Item -ItemType Directory "$work/scripts" | Out-Null
+'param($Image, $Heap, $Check, $Symbols, $Dumps)' | Set-Content "$work/scripts/windows-page-heap.ps1"
+chmod +x "$($tools[0])/vswhere.exe" "$work/bin/python" "$work/bin/ctest"
+'{"msvc_component":"c","msvc_arch":"amd64","msvc_toolset":"14","cc":"cl","cxx":"cl"}' | Set-Content "$work/temp/native-windows-recipe.json"
+# PowerShell on Linux reads no module from a file named .dll.
+(Get-Content $ci -Raw).Replace('DevShell.dll''', 'DevShell.dll.psm1''') | Set-Content "$work/start.ps1"
+
+$script:failures = 0
+function Assert-Equal($Expected, $Actual, [string]$Name) {
+    if ("$Expected" -ceq "$Actual") { return }
+    Write-Host "FAIL ${Name}: expected '$Expected', got '$Actual'"
+    $script:failures++
+}
+
+function Invoke-Ci([string]$Mode, [string]$Objects, [hashtable]$Settings = @{}) {
+    Remove-Item "$work/log", "$work/summary", "$work/output", "$work/native" -Recurse -ErrorAction Ignore
+    $env:KE_DIGEST = $digest
+    foreach ($name in $Settings.Keys) { [Environment]::SetEnvironmentVariable($name, $Settings[$name]) }
+    Push-Location $work
+    # A step of GitHub starts the script like this and ends with the code of the last program.
+    $script:output = $null | & pwsh -NoProfile -NonInteractive -Command "`$ErrorActionPreference = 'stop'; `$env:PSModulePath = ''; & '$work/start.ps1' -Mode $Mode -Objects '$Objects'; if (Test-Path variable:\LASTEXITCODE) { exit `$LASTEXITCODE }" 2>&1 | Out-String
+    $script:exit = $LASTEXITCODE
+    Pop-Location
+    foreach ($name in $Settings.Keys) { [Environment]::SetEnvironmentVariable($name, $null) }
+    $script:log, $script:summary, $script:answer = foreach ($name in 'log', 'summary', 'output') {
+        (Get-Content "$work/$name" -Raw -ErrorAction Ignore) ?? ''
+    }
+}
+
+$store = "--objects`n$work/temp/native-objects`n--ccache`n$work/tool box/ccache.exe`n"
+try {
+    Invoke-Ci worlddata ''
+    Assert-Equal 0 $exit "a build without objects$output"
+    Assert-Equal $false ($log -match '--objects|--ccache|--compile-all|planted|digest') 'a build without objects knows no ccache'
+
+    Invoke-Ci tools ''
+    Assert-Equal 0 $exit "the digest$output"
+    Assert-Equal "digest=$digest`n" $answer 'the step says the digest'
+    Assert-Equal "digest entered $work/tool box/ccache.exe`n" $log 'the digest is read in the developer shell and nothing is built'
+
+    Invoke-Ci worlddata 'reuse'
+    Assert-Equal 0 $exit "a build that reuses$output"
+    Assert-Equal $true ($log.Contains($store) -and $log -notmatch '--compile-all|planted') 'a build that reuses plants nothing'
+
+    Invoke-Ci worlddata 'fill'
+    Assert-Equal 0 $exit "a fill$output"
+    Assert-Equal $true $log.Contains("planted $work/tool box/ccache.exe`n-u`n") 'a fill plants its changes before the build'
+    Assert-Equal $true $log.Contains("$store--compile-all`n") 'a fill compiles everything'
+    Assert-Equal "digest=$digest`n" $answer 'a fill says the digest'
+
+    Invoke-Ci worlddata 'fill' @{ KE_PLANTED = '1' }
+    Assert-Equal $true ($exit -ne 0 -and !$log.Contains('build-qualified.py')) 'a planted change that nothing sees ends the fill before the build'
+
+    foreach ($doubt in @{ KE_DOUBT = 'another ccache' }, @{ KE_DOUBT = 'no digest'; KE_DOUBT_EXIT = '0' }, @{ KE_DIGEST = '' }) {
+        $name = "a doubt ($($doubt.Values -join ', '))"
+        Invoke-Ci tools '' $doubt
+        Assert-Equal 0 $exit "$name leaves the step green$output"
+        Assert-Equal "digest=`n" $answer "$name gives no digest"
+        Assert-Equal $true $summary.Contains("without ccache. $($doubt.KE_DOUBT ? "ValueError: $($doubt.KE_DOUBT)" : '')") "$name is in the summary: $summary"
+    }
+    foreach ($objects in 'fill', 'reuse') {
+        Invoke-Ci worlddata $objects @{ KE_DOUBT = 'another ccache' }
+        Assert-Equal 0 $exit "$objects with a doubt still builds$output"
+        Assert-Equal $true ($log.Contains('build-qualified.py') -and $log -notmatch '--objects|--ccache|--compile-all|planted') "$objects with a doubt builds without ccache"
+    }
+
+    Invoke-Ci worlddata 'reuse' @{ KE_BROKEN = '1' }
+    Assert-Equal 7 $exit 'a compile error ends with the code of the builder'
+    Assert-Equal $true $summary.Contains('unit.cpp(3): error C2065') 'the summary names the compile error'
+} finally {
+    Remove-Item $work -Recurse -Force
+}
+if ($failures) { exit 1 }
+Write-Host 'The Windows script fills, reuses and doubts as it should.'

@@ -1,15 +1,21 @@
-"""The sanitizer build reuses an object only while a fresh compile would give the same one."""
+"""A build reuses an object only while a fresh compile would give the same one."""
 
+from importlib import import_module
 import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from native_build_recipe import read_recipe
+from native_source import NATIVE
 
 SCRIPT = Path(__file__).with_name("build-sanitized.sh")
+PLANTED = import_module("check-msvc-object-cache")
+STORES = import_module("compare-object-stores")
 # Stands in for CMake, so the script's own environment reaches a real ccache and compiler.
 CMAKE = """#!/bin/sh
 [ "$1" = --build ] || exit 0
@@ -123,6 +129,125 @@ class ShippingBuildCache(unittest.TestCase):
             self.assertEqual(hits(), 2)
             (tree / "near/value.h").write_text("#define VALUE 1\n")
             self.assertEqual(hits(), 2)
+
+    def test_everything_an_msvc_object_records_is_part_of_the_cache_key(self):
+        ccache = recipe_ccache(self)
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
+            root = Path(temp).resolve()
+            tools = root / "tools"
+            tools.mkdir()
+            if not shutil.which("cl.exe"):
+                clang = next(filter(None, map(shutil.which, ("clang", "clang-18"))), None)
+                if not clang:
+                    without_ccache(self, "Neither cl nor clang is on PATH")
+                # ccache knows MSVC by this name.
+                script(tools / "cl", f'exec "{clang}" --driver-mode=cl --target=x86_64-pc-windows-msvc "$@"')
+                (tools / "cl.exe").symlink_to("cl")
+            with mock.patch.dict(os.environ, PATH=f"{tools}{os.pathsep}{os.environ['PATH']}"):
+                rows, findings = PLANTED.check_cache(root, ccache), PLANTED.check_comparison(root, ccache)
+            for item in (*rows, *findings):
+                with self.subTest(item[0]):
+                    self.assertTrue(item.passed, item)
+            # Without the additions of the build each planted change gets the old object, so the check can fail.
+            self.assertEqual(["hit with the right object", *["wrong hit"] * (len(rows) - 1)], [row.plain for row in rows])
+
+
+def script(path, text):
+    path.write_text(f"#!/bin/sh\n{text}\n")
+    path.chmod(0o755)
+    return path
+
+
+def windows_object(name, *, time=1, code=b"code", big=False):
+    header = (b"\0\0\xff\xff\2\0\x64\x86%s\xc7\xa1\xba\xd1\xee\xba\xa9\x4b\xaf\x20\xfa\xf6\x6a\xa4\xdc\xb8" if big
+              else b"\x64\x86\1\0%s") % time.to_bytes(4, "little")
+    return header + b"\x01\x11\0\0\0\0" + name.encode() + b"\0" + code
+
+
+@unittest.skipIf(os.name == "nt", "The stand-in tools are POSIX scripts")
+class WindowsObjectStores(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+
+    def compare(self, build, worlddata, stored=None):
+        """Each store maps a key to an object. This ccache unpacks an object that is kept as it is."""
+        ccache = script(self.root / "ccache", 'grep -q broken "$2" && exit 1; cp "$2" ccache-result.o')
+        folders = []
+        for name, store in (("build", build), ("worlddata", worlddata), ("stored", stored)):
+            folder = self.root / name
+            shutil.rmtree(folder, ignore_errors=True)
+            folders.append(None if store is None else folder)
+            # The depth of ccache's folders grows with the store, and both depths spell one key.
+            depth = 2 if name == "stored" else 1
+            for key, contents in (store or {}).items():
+                key = key * 40
+                entry = folder.joinpath(*key[:depth], key[depth:])
+                entry.parent.mkdir(parents=True, exist_ok=True)
+                entry.write_bytes(contents)
+        return STORES.compare(ccache, *folders)
+
+    def test_only_the_time_of_the_compile_may_differ(self):
+        for big in (False, True):
+            with self.subTest(big=big):
+                one, later = (windows_object("D:\\a.cpp.obj", time=time, big=big) for time in (1, 0x7fffffff))
+                self.assertEqual([], self.compare({"a": one}, {"a": later}, {"a": later}).differences)
+                stamp = one.index(b"\1\0\0\0", 2)
+                for place in {*range(len(one))} - {*range(stamp, stamp + 4)}:
+                    changed = bytearray(one)
+                    changed[place] ^= 1
+                    try:
+                        self.assertNotEqual(STORES.without_time_stamp(one), STORES.without_time_stamp(bytes(changed)), place)
+                    except ValueError:
+                        continue
+
+    def test_each_pair_of_stores_is_counted_and_a_difference_names_its_object(self):
+        same, old, new = windows_object("D:\\same.obj"), windows_object("D:\\x\\a.obj", code=b"1"), windows_object("D:\\x\\a.obj")
+        found = self.compare({"a": new, "b": same, "c": same}, {"a": new, "b": same, "d": same}, {"a": old, "d": same, "e": same})
+        self.assertEqual((2, 1, 2, 0, ["D:/x/a.obj"], False), found)
+        self.assertEqual((0, 0, 1, 1, ["D:/x/a.obj"], False), self.compare({"a": new}, {"a": old}))
+
+    def test_a_stored_copy_without_a_common_key_is_said_and_passes(self):
+        same = windows_object("D:\\same.obj")
+        found = self.compare({"a": same}, {"a": same}, {"b": same})
+        self.assertEqual((0, 0, 1, 0, [], True), found)
+        self.assertIn("**No object of the stored copy was compared", STORES.report(found))
+
+    def test_what_cannot_be_compared_is_a_failure(self):
+        same = windows_object("D:\\same.obj")
+        for reason, stores in (("no common key", ({"a": same}, {"b": same}, {"c": same})),
+                               ("an empty job", ({}, {"b": same}, {"b": same})),
+                               ("an empty stored copy", ({"a": same}, {"a": same}, {})),
+                               ("an entry that ccache cannot unpack", ({"a": same}, {"a": same + b"broken"})),
+                               ("an object of another compiler", ({"a": b"\x7fELF"}, {"a": b"\x7fELF"}))):
+            with self.subTest(reason), self.assertRaises(ValueError):
+                self.compare(*stores)
+
+    def test_a_doubt_about_the_windows_tools_is_a_reason_and_no_digest(self):
+        version = read_recipe()["shipping"]["win-x64"]["build_tools"]["ccache"]["version"]
+        tools = self.root / "tools"
+        tools.mkdir()
+        script(tools / "cl.exe", "exit 1")
+        good = script(self.root / "good", f"echo ccache version {version}")
+        other = script(self.root / "other", "echo ccache version 4.1")
+        spaced = self.root / "with space/native"
+        for part in ("scripts", "ci"):
+            shutil.copytree(NATIVE / part, spaced / part, ignore=shutil.ignore_patterns("__pycache__"))
+
+        def answer(ccache=good, path=f"{tools}{os.pathsep}{os.environ['PATH']}", native=NATIVE, **variables):
+            return subprocess.run([sys.executable, "-B", native / "scripts/msvc-tools-digest.py", "--ccache", ccache],
+                                  env={**os.environ, "PATH": path, **variables}, capture_output=True, text=True)
+
+        first = answer()
+        self.assertRegex(first.stdout, r"\A[0-9a-f]{64}\n\Z", first.stderr)
+        self.assertNotEqual(first.stdout, answer(INCLUDE="C:\\another SDK").stdout)
+        for reason, refused in (("no cl", answer(path=os.environ["PATH"])), ("no ccache", answer("")),
+                                ("a ccache that does not start", answer(self.root / "absent")),
+                                ("another ccache", answer(other)), ("a path with a space", answer(native=spaced))):
+            with self.subTest(reason):
+                self.assertEqual((True, ""), (refused.returncode != 0, refused.stdout))
+                self.assertEqual(1, len(refused.stderr.splitlines()), refused.stderr)
 
 
 if __name__ == "__main__":

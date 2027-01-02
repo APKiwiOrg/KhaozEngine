@@ -8716,8 +8716,8 @@ audits every compile operation in Ninja's shipping dependency closure and record
 commands and linked library digests. The build records the vendored and generated paths from
 those translation units and their compiler-recorded headers. Staging checks the build digests
 and records them beside the stripped library digest and the notice input inventory.
-The Linux build recipe installs [ccache 4.14.4](https://github.com/ccache/ccache/releases/tag/v4.14.4)
-from the SHA-256-pinned static archive for its RID. ccache is a build tool outside the stage toolchain
+The build recipe installs [ccache 4.14.4](https://github.com/ccache/ccache/releases/tag/v4.14.4)
+from the SHA-256-pinned archive for its RID. ccache is a build tool outside the stage toolchain
 identity. Pass `build-qualified.py --objects DIR` to reuse compiled objects. The build takes the
 installed ccache from `PATH` or an explicit `--ccache` path. Use `--compile-all` with `--objects`
 to compile every object and populate the cache at ccache compression level 9. Compression changes
@@ -8725,6 +8725,34 @@ storage only, so an ordinary build can reuse the same object keys. The build run
 compiler by content. Its preprocessor adds a digest of the arguments, expanded text and source and
 header bytes, including system headers, to the data that [ccache compares](https://ccache.dev/manual/4.14.4.html#_the_preprocessor_mode).
 The compiler audits remove only the configured ccache launcher.
+
+On `win-x64` an object records a SHA-256 of each source and header, every option, definition and include folder, its own
+path and the path of its `/Fd` file. ccache alone compares none of these, so after a changed comment, an unused
+definition or a renamed target it hands out an object with the old debug information.
+[`preprocess-cl-for-cache.py`](scripts/preprocess-cl-for-cache.py) adds the options and the bytes of each file that the
+line markers of `cl` name. Each compile also passes ccache the folder of its target as `namespace`, which covers the two
+paths. The audit refuses a compile whose folder, `/Fd` or `/MP` would stay outside the key. The compiler check is a
+digest of every program and library beside `cl.exe`, because `cl.exe` only starts the libraries that compile, and of
+`INCLUDE` and `EXTERNAL_INCLUDE`, because the object lists their folders even when it uses none. ccache does not store
+the objects of Jolt there, which use a precompiled header, and the clang-cl sub-builds run without ccache. Product CI
+compiles Windows without the cache.
+
+[`msvc-tools-digest.py`](scripts/msvc-tools-digest.py) says that digest in the developer shell, or why this machine can
+use no object cache, such as a ccache that does not start. `scripts/native-windows-ci.ps1` asks it before it reuses or
+fills anything, and builds without ccache after any other answer. So a doubt costs time and fails nothing. A ccache that
+cannot be installed is left out of the Windows tools for the same reason.
+
+[`compare-object-stores.py`](scripts/compare-object-stores.py) compares the objects of the build job, of the world data
+job and of a stored copy wherever two of them hold one key. Only the time of the compile may differ, four bytes of the
+object header at offset 4, or at offset 8 after `/bigobj`. A difference, an entry that cannot be unpacked and stores
+without any common key are failures. A stored copy that shares no key with the run is a warning, because a new option of
+every object does that.
+
+A fill first runs [`check-msvc-object-cache.py`](scripts/check-msvc-object-cache.py) on the real `cl`. It plants four
+changes that only the object records, each of which must compile again, and an old object that the comparison must find.
+It also checks that `cl` writes the time where the comparison leaves it out. Its table shows what ccache alone does,
+which fails nothing. The lint job runs the same check with Clang in the place of `cl`, so after a new MSVC only a fill
+tells. What a later `cl` records beyond this is found by the comparison alone.
 
 The receipt and RID inventory report `reused_objects` from that build's ccache statistics.
 The receipt also reports `cache_misses`, the compiled objects that went into the cache, forced compiles included.

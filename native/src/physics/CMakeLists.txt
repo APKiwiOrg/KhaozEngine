@@ -32,6 +32,9 @@ set_target_properties(Jolt PROPERTIES POSITION_INDEPENDENT_CODE ON MSVC_RUNTIME_
 if(APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
     # Git snapshots change input timestamps even when the PCH inputs have identical bytes.
     target_compile_options(Jolt PRIVATE "SHELL:-Xclang -fno-pch-timestamp")
+elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    # GCC 14.2 can write other variable locations for the same source, and then the library has another build ID.
+    target_compile_options(Jolt PRIVATE -fno-var-tracking)
 endif()
 
 add_library(khaoz_native_physics_objects OBJECT)

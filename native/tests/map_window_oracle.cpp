@@ -28,8 +28,11 @@
 #include <map>
 #include <memory_resource>
 #include <optional>
+#include <set>
 #include <span>
 #include <sstream>
+#include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <variant>
@@ -82,6 +85,13 @@ std::string describe(const scene_acquisition_result& answer) {
         text << " budget=" << answer.capacity->budget().view() << " count=" << answer.capacity->actual_count()
              << " limit=" << answer.capacity->limit();
     return text.str();
+}
+
+std::string joined(const std::set<std::string>& rows) {
+    std::string text;
+    for (const auto& row : rows)
+        text.append(text.empty() ? "" : ", ").append(row);
+    return text;
 }
 
 std::string describe(const window_case& window) {
@@ -492,8 +502,8 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
     const auto with_cut = [&](comparison answer) {
         answer.cut = cut;
         answer.compared = compared;
-        for (const auto& roof : hidden_roofs.visible_from_beside)
-            answer.visible_roofs += (answer.visible_roofs.empty() ? "" : ", ") + roof;
+        answer.visible_roofs = joined(hidden_roofs.visible_from_beside);
+        answer.undrawn_roof_cells = joined(hidden_roofs.undrawn_cells);
         if (authored.unread_wall && (answer.result == outcome::equal || answer.result == outcome::paint_outside)) {
             std::ostringstream text;
             text << describe(window) << " unread wall or stairs " << authored.unread_wall->id << '@';
@@ -614,6 +624,7 @@ comparison compare_window(const open_map& map, const std::shared_ptr<const scene
         auto hidden = compare_hidden_roofs(map, *actual.scene, *expected.scene, window.scope, hidden_roofs);
         compared[compared_kind::hidden_roofs] = hidden_roofs.in_window;
         compared[compared_kind::roofs_hidden_from_beside] = hidden_roofs.from_beside;
+        compared[compared_kind::drawn_roof_cells] = hidden_roofs.drawn_cells;
         if (hidden && !keep_matching_refusal(*hidden)) {
             hidden->description = describe(window) + ' ' + hidden->description;
             return with_cut(std::move(*hidden));

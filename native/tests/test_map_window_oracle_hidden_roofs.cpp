@@ -64,6 +64,8 @@ void check_roof_window(const roof_map& map, std::string_view roof, const scene_s
     const auto answer = map.compare(scope);
     check_fully_equal(answer);
     CHECK(answer.compared[kind] > 0);
+    CHECK(answer.compared[compared_kind::drawn_roof_cells] > 0);
+    CHECK(answer.undrawn_roof_cells == "");
 }
 
 } // namespace

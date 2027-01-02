@@ -552,6 +552,7 @@ TEST_CASE("generated map windows equal the whole map at patch boundaries" *
         groups.require_only_accepted();
         if (ordinary) {
             groups.require_none(finding::unread_wall);
+            groups.require_none(finding::undrawn_roof_cell);
             CHECK(shared_refusals(all_counts) == "");
         }
         if (const auto minimum = number_from_environment("KE_MAP_WINDOW_ORACLE_MIN_COMPARED_WINDOWS", 0); minimum != 0)
@@ -765,6 +766,7 @@ TEST_CASE("random combinations exercise the borders of several ingredients in on
     if (ordinary) {
         groups.require_none(finding::unread_wall);
         CHECK(shared_refusals(results) == ordinary_mix_refusals);
+        CHECK(total[compared_kind::drawn_roof_cells] > 0);
         CHECK_MESSAGE(missing_ingredients.empty(), "The ordinary mixes compare no" << missing_ingredients);
         CHECK_MESSAGE(house_over_crossed_floors, "No ordinary mix has a window over a building and crossed floors");
     }

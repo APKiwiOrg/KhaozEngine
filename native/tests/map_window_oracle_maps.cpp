@@ -292,7 +292,9 @@ generated_map buildings(std::uint32_t seed, map_use use) {
         document.replace(field, std::string_view("\"scale\": 1").size(), scale);
     };
     move_scale(west, "\"scale\": 0.875");
-    move_scale(east, seed % 2 == 0 ? "\"scale\": 1.125" : "\"scale\": 1.25");
+    // At 1.25 the room of the east house reaches 4 cm past the ground of the map.
+    constexpr std::array east_scales{"\"scale\": 1.21875", "\"scale\": 1.125", "\"scale\": 1.25"};
+    move_scale(east, east_scales[seed / static_cast<std::uint32_t>(map_kind::count) % east_scales.size()]);
     const auto placements = document.find("\"placements\"");
     REQUIRE(placements != std::string::npos);
     const std::string_view on_the_floor =

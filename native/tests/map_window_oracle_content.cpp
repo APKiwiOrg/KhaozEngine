@@ -38,6 +38,7 @@ constexpr std::array kinds_that_must_compare{
     std::pair{compared_kind::moved_paint, "moved paint floors"},
     std::pair{compared_kind::hidden_roofs, "hidden roofs"},
     std::pair{compared_kind::roofs_hidden_from_beside, "roofs hidden from beside"},
+    std::pair{compared_kind::drawn_roof_cells, "drawn cells of linked roofs"},
     std::pair{compared_kind::triangles, "drawn triangles"}};
 static_assert(kinds_that_must_compare.size() == static_cast<std::size_t>(compared_kind::count));
 
@@ -723,8 +724,8 @@ void report_family(map_kind family, const compared_content& counts, bool require
         declare({kind::water_bodies});
         break;
     case map_kind::buildings:
-        declare({kind::rooms, kind::roofs, kind::hidden_roofs, kind::roofs_hidden_from_beside, kind::lights,
-                 kind::markers, kind::triangles});
+        declare({kind::rooms, kind::roofs, kind::hidden_roofs, kind::roofs_hidden_from_beside, kind::drawn_roof_cells,
+                 kind::lights, kind::markers, kind::triangles});
         break;
     case map_kind::split_ceiling:
         declare({kind::triangles});

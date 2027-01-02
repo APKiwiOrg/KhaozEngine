@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <limits>
 #include <ostream>
+#include <set>
 #include <span>
 #include <sstream>
 #include <string>
@@ -241,6 +242,18 @@ std::optional<std::string> compare_roof(const held_roof& held, std::span<const l
     return std::nullopt;
 }
 
+/// A cell is drawn only when every room lies on the ground of its parent and no two rooms share a place.
+bool accepts_undrawn(const roof_prepare_result& failure) {
+    return failure.status() == roof_prepare_status::invalid && failure.reason() &&
+           (failure.reason()->detail.reason == refusal_reason::space_prism_outside_parent ||
+            failure.reason()->detail.reason == refusal_reason::space_occupied_overlap);
+}
+
+std::string undrawn_cell(std::string_view roof, const roof_prepare_result& failure) {
+    const auto past_ground = failure.reason()->detail.reason == refusal_reason::space_prism_outside_parent;
+    return std::string(roof) + (past_ground ? " with a room past its ground" : " with rooms over each other");
+}
+
 } // namespace
 
 std::optional<comparison> compare_hidden_roofs(const open_map& map, const scoped_scene& narrow,
@@ -281,21 +294,25 @@ std::optional<comparison> compare_hidden_roofs(const open_map& map, const scoped
     const auto window = acquire_scene(map, narrow.generation_owner(), wide, whole_limits());
     if (!window.scene)
         return different("the window of the roof cells was refused");
-    const auto incomplete_rooms = [&] {
+    const auto whole_rooms_invalid = [&] {
         constexpr bool strict = true;
         return roof_evaluation_buffer::prepare({complete, product.roofs().intent, {unlimited, unlimited}, true, false},
                                                strict)
                    .status() == roof_prepare_status::invalid;
     };
+    std::set<std::string_view> drawn_roofs;
     roof_source by_whole(*expected.buffer);
     roof_source by_window(*own.buffer);
     for (const auto& row : held) {
         const auto scene = cell_of(map, *window.scene, *row.roof);
-        // A drawn cell also refuses a room that reaches beyond its ground, as some made houses do.
         const auto drawn = prepare_placement_roofs(scene, {unlimited, unlimited}, true);
-        if (const auto* failure = std::get_if<roof_prepare_result>(&drawn);
-            failure && (failure->status() != roof_prepare_status::invalid || !incomplete_rooms()))
-            return different("linked roof " + std::string(row.roof->id) + " is refused by its cell");
+        if (const auto* failure = std::get_if<roof_prepare_result>(&drawn)) {
+            if (!accepts_undrawn(*failure) || !whole_rooms_invalid())
+                return different("linked roof " + std::string(row.roof->id) + " is refused by its cell");
+            seen.undrawn_cells.insert(undrawn_cell(row.roof->id, *failure));
+        } else {
+            drawn_roofs.insert(row.roof->id);
+        }
         const auto cell = prepare_placement_roofs(scene, {unlimited, unlimited}, false);
         const auto* ready = std::get_if<placement_roof_product>(&cell);
         if (!ready)
@@ -305,6 +322,7 @@ std::optional<comparison> compare_hidden_roofs(const open_map& map, const scoped
                                            {by_whole, by_window, by_cell}, seen))
             return different(std::move(*difference));
     }
+    seen.drawn_cells = drawn_roofs.size();
     return std::nullopt;
 }
 

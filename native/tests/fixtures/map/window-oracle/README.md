@@ -152,7 +152,7 @@ area beyond the rounding bound from its local vertex coordinates.
 
 The full family sweep and strict mixed sweep require a positive count of matched rooms, roofs, walls,
 links, plants, seats, lights, markers, water bodies, still and moved paint floors, hidden roofs, roofs hidden from beside
-the window, and drawn triangles. These counts come from actual
+the window, drawn cells of linked roofs, and drawn triangles. These counts come from actual
 comparison inside the window. Retained records, refusals and limited windows give no coverage.
 The family report names kinds a family does not exercise. The fixed list applies to the complete
 sweep independently of those declarations.
@@ -213,9 +213,21 @@ The window that holds a roof says whether it hides, also for somebody in a room 
 
 Three windows that show #2637 are red until it is repaired and run on request with
 `--test-suite=map_window_oracle_roofs_from_beside`. A cell is a kilometre wide and can meet the normal patch limit, as it
-does in C#, so the cells are asked with raised limits. To be drawn, a cell also needs rooms that lie wholly on the ground of
-their parents. Some made houses reach beyond it. Their cells may refuse that only when the whole map refuses it too, and
-their answers are compared without that rule.
+does in C# (#2550), so the cells are asked with raised limits.
+
+To be drawn, a cell also needs every room in it to lie wholly on the ground of its parent, and no two rooms in the same place.
+The map editor checks both on every change, and saving a map does not (#2620). One such room keeps every merged roof of
+its cell from being drawn, and with it the whole window. C# refuses the same cells for the same reason. The made maps give two
+reasons for it, and both are counted in a group of their own, with the roof and its reason once for each map:
+
+| Reason | Where it comes from |
+|---|---|
+| A room past its ground | One of three made houses is scaled until its room reaches 4 cm past the ground of the map |
+| Rooms over each other | A mix lays several maps over each other |
+
+Such a refusal is accepted only when the whole map refuses its rooms too. The roof is then still compared, without the rule.
+Cells that are drawn have a count of their own, which has to be positive in the full sweeps, in the ordinary mixes and in every
+named window over a linked roof. The ordinary single maps have no cell that is refused.
 
 Product CI runs `worlddata.MapWindowOracle`, `worlddata.MapWindowOracleSeeds`,
 the mixed sweep and focused plant and paint cases. For a longer run on a

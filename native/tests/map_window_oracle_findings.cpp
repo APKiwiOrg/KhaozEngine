@@ -29,6 +29,8 @@ std::string_view name_of(finding kind) noexcept {
         return "scene refused by both";
     case finding::roof_from_beside:
         return "roof kept visible for somebody in its room beside the window";
+    case finding::undrawn_roof_cell:
+        return "cell of a linked roof that neither side draws";
     case finding::short_limit:
         return "limit in a window up to 200 m";
     case finding::corrupt_reference:
@@ -65,7 +67,8 @@ finding shared_refusal(std::string_view reason) {
 
 bool accepted(finding kind) noexcept {
     return kind == finding::long_limit || kind == finding::unread_wall || kind == finding::unavailable_plants ||
-           kind == finding::ambiguous_plants || kind == finding::refused_scene || kind == finding::roof_from_beside;
+           kind == finding::ambiguous_plants || kind == finding::refused_scene || kind == finding::roof_from_beside ||
+           kind == finding::undrawn_roof_cell;
 }
 
 std::optional<finding> finding_of(const comparison& answer, const scene_scope& scope) {
@@ -103,6 +106,11 @@ void finding_groups::observe(std::uint32_t seed, const comparison& answer, const
         add(answer.unread_wall_at_other_floor ? finding::unread_wall_at_other_floor : finding::unread_wall, seed);
     if (!answer.visible_roofs.empty())
         add(finding::roof_from_beside, seed);
+    if (!answer.undrawn_roof_cells.empty()) {
+        if (!groups_[static_cast<std::size_t>(finding::undrawn_roof_cell)].seeds.contains(seed))
+            MESSAGE("map " << seed << " roof cells not drawn: " << answer.undrawn_roof_cells);
+        add(finding::undrawn_roof_cell, seed);
+    }
     if (answer.result == outcome::difference)
         return;
     for (const auto part : std::views::split(std::string_view(answer.whole_problem), '\n')) {

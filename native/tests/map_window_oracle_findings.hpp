@@ -19,6 +19,7 @@ enum class finding : std::uint8_t {
     unprepared_rooms,
     refused_scene,
     roof_from_beside,
+    undrawn_roof_cell,
     short_limit,
     corrupt_reference,
     building_wall,

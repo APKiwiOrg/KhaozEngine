@@ -267,9 +267,8 @@ TEST_CASE("a window holds a wall and stairs on a moved floor whose own ground li
 TEST_CASE("a wall and stairs over no ground are found when their lines lie in other patches and on a moved floor") {
     const auto holder = patch_key("floor", 6, -1), lines = patch_key("floor", 10, -1),
                beyond = patch_key("floor", 12, -1);
-    const auto on_moved = [&](const std::string& id, int height) {
-        return changed_everywhere(line_at(id, lines, {{-272, -12}, {-268, -12}}, height),
-                                  {R"("vertex":{"surfaceId":"floor")", R"("vertex":{"surfaceId":"moved")"});
+    const auto on_moved = [](const std::string& line) {
+        return changed_everywhere(line, {R"("vertex":{"surfaceId":"floor")", R"("vertex":{"surfaceId":"moved")"});
     };
     ground_strip stores_things{"floor", 6}, stores_lines{"floor", 10}, stores_landing{"floor", 12};
     stores_things.records = {R"({"type":"strip","id":"fence","lowerChain":)" + named("foot", lines) +
@@ -279,19 +278,60 @@ TEST_CASE("a wall and stairs over no ground are found when their lines lie in ot
                                  R"(,"lowerSpace":)" + named("outside", holder) +
                                  R"(,"openings":[],"portals":[],"geometryOwners":[)" + named("foot", lines) + "," +
                                  named("landing", beyond) + "]}"};
-    stores_lines.records = {on_moved("foot", 0), on_moved("head", 300)};
+    stores_lines.records = {on_moved(line_at("foot", lines, {{-272, -12}, {-268, -12}})),
+                            on_moved(line_at("head", lines, {{-272, -12}, {-268, -12}}, 300))};
     stores_landing.records = {line_at("landing", beyond, {{30, -12}, {31, -12}})};
-    const moved_ground made({512, 0, 0, 0, 1}, {stores_things, stores_lines, stores_landing, {"moved", 0}});
+    std::vector<ground_strip> strips{stores_things, stores_lines, stores_landing};
+    bool near_by = true, named_by_ground = false;
+    SUBCASE("the moved floor has no patch near them") { near_by = false; }
+    SUBCASE("the moved floor has a patch in the square of the window") {}
+    SUBCASE("the ground under the window names the moved floor too") {
+        named_by_ground = true;
+        // It lies 0 to 11 m south and ends one metre beside the wall.
+        ground_strip under{"floor", 3};
+        under.cells = {53, 11};
+        under.records = {on_moved(line_at("seam", patch_key("floor", 3, -1), {{-300, -5}, {-299, -5}}))};
+        strips.insert(strips.begin(), under);
+    }
+    CAPTURE(near_by);
+    CAPTURE(named_by_ground);
+    if (near_by)
+        for (const auto slot : {-5, -4})
+            strips.push_back({"moved", slot});
+    strips.push_back({"moved", 0});
+    const moved_ground made({512, 0, 0, 0, 1}, strips);
     const both_formats map(made);
-    const ground_box box{241, 11.5, 242, 12.5};
+    const ground_box box{241, 10.5, 242, 12.5};
     // The stairs stand in both windows, and the second one knows from the first one where.
     const auto source = map.ten();
     const names steps{"steps", "foot", "landing", "outside"};
-    CHECK(records_in(map, box, source) == names{"fence", "foot", "head", "landing", "outside", "steps"});
+    auto both = steps;
+    both.insert({"fence", "head"});
+    if (named_by_ground)
+        both.insert("seam");
+    CHECK(records_in(map, box, source) == both);
     CHECK(records_in(map, {30.25, 11.5, 30.75, 12.5}, source) == steps);
     tally counts;
     window_comparison(map, counts).product(box);
     CHECK(counts.over_no_ground == 4);
+
+    // Only a floor that the window knows from its own ground is asked for patches near it, as in format 9.
+    const auto scope = scope_of(box, scene_channels::all);
+    const auto nine = searches_of(*map.map, map.nine, scope), ten = searches_of(scene_manifest{}, map.ten(), scope);
+    const patch_place beside{"moved", -5, -1};
+    CHECK(nine.seen.contains(beside) == named_by_ground);
+    CHECK(ten.seen.contains(beside) == named_by_ground);
+    CHECK(ten.required.contains("Patch moved/-5/-1") == named_by_ground);
+    const auto free_nine = acquire_scene(*map.map, map.nine, scope, {}),
+               free_ten = acquire_scene(scene_manifest{}, map.ten(), scope, {});
+    // The wall and its lines lie in three patches, and nothing else comes on top of format 9.
+    scene_acquisition_limits exact{
+        {.selected_resources = static_cast<std::int32_t>(free_nine.witness.required.size()) + 3},
+        free_nine.work.patch_scopes,
+        static_cast<std::int32_t>(free_ten.work.prepared_faces)};
+    CHECK(acquire_scene(scene_manifest{}, map.ten(), scope, exact).scene != nullptr);
+    --exact.demand.selected_resources;
+    CHECK(acquire_scene(scene_manifest{}, map.ten(), scope, exact).capacity.has_value());
 }
 
 TEST_CASE("a patch that is read for a record over no ground is searched by nobody and brings nothing else") {
@@ -574,8 +614,8 @@ TEST_CASE("every window asks for the records over it, and only a search around o
         auto opened = source.ground()->open(scope, options);
         REQUIRE(std::holds_alternative<std::unique_ptr<acquisition_source>>(opened));
         const auto& session = std::get<std::unique_ptr<acquisition_source>>(opened);
-        const auto answer = session->over(window);
-        const auto* records = std::get_if<std::span<const surface_incident_record>>(&answer);
+        const auto answer = session->stored_over(window);
+        const auto* records = std::get_if<std::span<const record_ref>>(&answer);
         return records != nullptr ? std::optional(records->size()) : std::nullopt;
     };
     const auto ten = map.ten();

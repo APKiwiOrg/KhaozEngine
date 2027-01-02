@@ -171,6 +171,8 @@ scene_native_result acquire_scene_native(std::shared_ptr<const stored_ground> gr
             const auto at = present.find(reference.anchor);
             return at != present.end() && record_counts(at->second.held ? &*at->second.held : nullptr, reference.id);
         };
+        // Once it is set, only lone records lead on, and a floor that only they name has no ground under the windows.
+        bool searches_done = false;
         using patch_owners = std::vector<std::shared_ptr<const scene_acquisition_admission::retention>>;
         const auto take_in = [&](const scoped_acquisition& window, bool alone, patch_owners* owners) {
             for (const auto& descriptor : window.view().surfaces) {
@@ -179,7 +181,7 @@ scene_native_result acquire_scene_native(std::shared_ptr<const stored_ground> gr
                     if (workspace)
                         workspace->reserve(56);
                     result.surfaces.push_back(pinned);
-                    if (slots)
+                    if (slots && !searches_done)
                         slots->known(pinned->ground.id);
                 }
             }
@@ -241,6 +243,7 @@ scene_native_result acquire_scene_native(std::shared_ptr<const stored_ground> gr
                         return failure_of(window);
                     if (dependencies)
                         dependencies->record_lone(lone_records.read());
+                    searches_done = true;
                     take_in(window, true, nullptr);
                     further = next_key();
                 }

@@ -28,6 +28,8 @@ class acquisition_facts {
     [[nodiscard]] record_ref reference(record_ref value);
     [[nodiscard]] const effective_surface* surface(std::string_view id) const noexcept;
     void add_surface(const effective_surface& value, bool borrowed_tags = false);
+    /// No window asks for the other patches of a surface that is added from now on.
+    void stop_searching_floors() noexcept { searches_floors_ = false; }
     void read(patch_answer answer, bool digest_vouched);
     /// Takes a record of a read patch into the window. False when the window holds it already.
     bool give(record_ref value);
@@ -70,6 +72,7 @@ class acquisition_facts {
     struct captured_surface {
         effective_surface row;
         std::vector<std::string_view> tags;
+        bool searched = true;
     };
 
     std::set<std::string, ordinal_less> strings_;
@@ -87,6 +90,7 @@ class acquisition_facts {
     std::vector<space_unavailable> unavailable_rows_;
     std::vector<space_record_read> record_rows_;
     bool search_ended_early_ = false;
+    bool searches_floors_ = true;
 };
 
 } // namespace khaoz::worlddata::map

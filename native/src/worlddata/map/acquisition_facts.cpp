@@ -173,7 +173,8 @@ void acquisition_facts::add_surface(const effective_surface& value, bool borrowe
     const auto [at, added] = surfaces_.try_emplace(id);
     if (!added)
         return;
-    auto& [owned, tags] = at->second;
+    auto& [owned, tags, searched] = at->second;
+    searched = searches_floors_;
     owned = value;
     owned.ground.id = id;
     owned.semantic_digest = text(value.semantic_digest);

@@ -137,6 +137,7 @@ class composed_session final : public acquisition_source {
     lattice_result<std::optional<std::span<const surface_incident_record>>>
     incidents(patch_key_view key) noexcept override;
     lattice_result<std::span<const surface_incident_record>> over(const membership_rect& window) noexcept override;
+    lattice_result<std::span<const record_ref>> stored_over(const membership_rect& window) noexcept override;
     lattice_result<bool> meets(const surface_patch& patch) noexcept override;
 
   private:
@@ -151,7 +152,7 @@ class composed_session final : public acquisition_source {
     std::vector<std::unique_ptr<acquisition_source>> native_;
     std::unique_ptr<acquisition_source> generated_;
     acquisition_reservations reserved_;
-    std::vector<surface_incident_record> over_;
+    std::vector<record_ref> stored_over_;
     std::int32_t pages_ = 0;
 };
 
@@ -255,22 +256,17 @@ composed_session::incidents(patch_key_view key) noexcept {
     return std::optional<std::span<const surface_incident_record>>{};
 }
 
-// The window is the one of the world, and the session of each place has metres of its own. So the ground itself
-// answers.
 lattice_result<std::span<const surface_incident_record>>
 composed_session::over(const membership_rect& window) noexcept {
-    using rows = std::span<const surface_incident_record>;
-    return guarded_compose<rows>([&]() -> rows {
-        const auto built = generated_ ? lattice_value(generated_->over(window)) : rows();
-        const auto stored = lattice_value(data_->ground->over(window));
-        if (stored.empty())
-            return built;
-        over_.assign(built.begin(), built.end());
-        over_.reserve(built.size() + stored.size());
-        for (const auto& record : stored)
-            over_.push_back({std::string(record.id),
-                             {std::string(record.anchor.surface_id), record.anchor.slot_x, record.anchor.slot_z}});
-        return over_;
+    return generated_ ? generated_->over(window) : std::span<const surface_incident_record>{};
+}
+
+// The window is the one of the world, and the session of each place has metres of its own. So the ground itself
+// answers.
+lattice_result<std::span<const record_ref>> composed_session::stored_over(const membership_rect& window) noexcept {
+    return guarded_compose<std::span<const record_ref>>([&] {
+        stored_over_ = lattice_value(data_->ground->over(window));
+        return std::span<const record_ref>(stored_over_);
     });
 }
 

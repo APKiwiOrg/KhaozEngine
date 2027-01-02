@@ -191,6 +191,9 @@ class passing_session : public acquisition_source {
     lattice_result<std::span<const surface_incident_record>> over(const membership_rect& window) noexcept override {
         return inner_->over(window);
     }
+    lattice_result<std::span<const record_ref>> stored_over(const membership_rect& window) noexcept override {
+        return inner_->stored_over(window);
+    }
     lattice_result<bool> meets(const surface_patch& patch) noexcept override { return inner_->meets(patch); }
     const acquisition_reservations& reserved() const noexcept override { return inner_->reserved(); }
     std::int32_t pages_read() const noexcept override { return inner_->pages_read(); }

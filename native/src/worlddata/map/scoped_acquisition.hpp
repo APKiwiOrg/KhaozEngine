@@ -41,6 +41,13 @@ class acquisition_source {
         static_cast<void>(window);
         return std::span<const surface_incident_record>{};
     }
+    /// The records of the stored ground that lie over a window, whatever ground is under them, until this is asked
+    /// again. Their names live as long as the source.
+    [[nodiscard]] virtual lattice_result<std::span<const record_ref>>
+    stored_over(const membership_rect& window) noexcept {
+        static_cast<void>(window);
+        return std::span<const record_ref>{};
+    }
     /// True when the window lies over the patch by the rule of the search, whatever its filters say.
     [[nodiscard]] virtual lattice_result<bool> meets(const surface_patch& patch) noexcept = 0;
     /// Sorted, unique and append-only for the session.

@@ -35,6 +35,11 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   just kept a limit before can be refused now. The digest of a window (`MapReadWitness.ScopedDigest`) and the dependency
   digest of its plants change where it got smaller. The engine saves neither. **Breaking** for a tool that reads
   records, drawn terrain or collision of patches outside of its window.
+- Three faults that only builds from `main` had are gone, no release has them. A window beside walls or stairs that rest
+  on the same few patches counted far too many bytes, and could be refused with `MaxPreparedBytes`. A window whose space
+  stood inside eight others was refused with `MaxRecordDepth`, also when all of them lie in one patch. That limit counts
+  patches again, as in the last release. And a window over rooms on many moved floors counted each room again for each
+  floor, up to `MaxPageMetadataChecks`.
 - `MapQueryLimits.MaxPageReads` is 128 by default. It was 32. A window holds the ground just beside its border whole, so
   it reads more, and over ground with a patch in every square the old default refused nearly every window. The checks
   that follow from this limit, `MaxPageMetadataChecks` and `MaxPageRangeOperations`, grow with it. The digest of a window

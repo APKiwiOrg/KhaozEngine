@@ -5003,10 +5003,12 @@ which a patch becomes one that the window meets. The window over painted buildin
 (`acquisition_request::ground_alone`). A list of names is charged before it is made and stays charged in the inventory
 of the product that keeps it (`held_bytes`).
 
-The acquisition captures the surfaces used by geometry and follows paint targets iteratively. Footprint bounds preflight every fresh slot before any of their patches are
-read. Bound slots are visited by footprint ID, cell, lower then upper bound, and slot Z then X.
-An unposed footprint skips cells outside the exact touching range when every corner of its slot is
-representable. The remaining cells still pass the exact interior overlap test.
+The acquisition captures the surfaces used by geometry and follows paint targets iteratively. Footprint bounds preflight
+every fresh slot before any of their patches are read. New footprints and floors can come with those patches, so a
+window asks in rounds, and each footprint and each moved support floor once in all of them (`asked_bounds`). Bound slots
+are visited by footprint ID, cell, lower then upper bound, and slot Z then X. An unposed footprint skips cells outside
+the exact touching range when every corner of its slot is representable. The remaining cells still pass the exact
+interior overlap test.
 
 The immutable acquisition holds the bytes behind its membership view and shares patch objects with
 the map's cells. An incomplete acquisition keeps its facts and unavailable rows. A capacity or

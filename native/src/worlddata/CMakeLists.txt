@@ -1558,7 +1558,7 @@ target_sources(khaoz_native_worlddata_objects PRIVATE
 set_property(SOURCE map/scoped_acquisition.cpp map/scene_native.cpp map/window_expansion.cpp map/scene_reach.cpp
     map/scene_slots.cpp APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 if(BUILD_TESTING)
-    khaoz_add_doctest(worlddata.MapAcquisition 2 --test-suite=map_acquisition)
+    khaoz_add_doctest(worlddata.MapAcquisition 3 --test-suite=map_acquisition)
     khaoz_add_doctest(worlddata.MapAcquisitionSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_acquisition_seeds)
     khaoz_add_doctest(worlddata.MapAcquisitionAllocations 1 TARGET khaoz_native_tiles_allocation_tests

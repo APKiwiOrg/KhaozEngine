@@ -13,7 +13,8 @@ class acquisition_window {
     virtual void validate_identity(acquisition_identity) const {}
     [[nodiscard]] virtual std::vector<patch_key_view> bounds(const space_scope& scope, const acquisition_facts& facts,
                                                              const acquisition_keys& reserved,
-                                                             const bound_surface_lookup& surface) const = 0;
+                                                             const bound_surface_lookup& surface,
+                                                             asked_bounds& asked) const = 0;
     virtual void publish(map_effective_view&) const noexcept {}
     [[nodiscard]] virtual std::span<const space_storey> storeys() const noexcept { return {}; }
     [[nodiscard]] virtual std::optional<space_pose> record_pose(std::string_view) const noexcept { return {}; }

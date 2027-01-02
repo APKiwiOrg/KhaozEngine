@@ -23,12 +23,13 @@ internal sealed class WaypointProgress
     internal const int TicksOffLevel = 30;
 
     // In metres. A body at rest trembles by less, and every walk comes that much nearer.
-    internal const double LeastGain = 0.01d;
+    private const double LeastGain = 0.01d;
 
     // Less than the way to the next column, so a new plan that leads one on has led to another place.
     private const float SamePlaceInCells = 0.75f;
 
-    private const double LeastPartOfAStep = 0.01d;
+    // Less of its own step is no way that a body makes.
+    internal const double LeastPartOfAStep = 0.01d;
 
     private bool _looked;
     private int _passed;

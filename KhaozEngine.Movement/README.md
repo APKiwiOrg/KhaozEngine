@@ -1403,12 +1403,16 @@ anew on the first step that is refused.
   inside.
 - On something that the map does not know, as on a crate, a body can be taken for one near an edge. It then goes towards
   the nearest stand as far as it gets, never down by more than a step at once, and hears `Unreachable` there.
-- A way back is none when its step is refused or brings the body no nearer, and no other route is left to try. The
-  mover then says `Unreachable` on that tick, on a whole map and over pieces. It asks again on every tick, so a body
-  goes back without a new order once what stood in its way is gone.
-- A second route for a way back only comes when the body has moved at least a centimetre since the last plan. One that
-  is pushed again before it has passed a waypoint also waits for `ReplanCooldownSeconds`. So something that pushes a
-  body on every tick does not make it plan on every tick.
+- A way back is none when its step is refused or brings the body no nearer, and a new route would begin with the same
+  stand. The mover then says `Unreachable` on that tick, on a whole map and over pieces. It asks again on every tick, so a
+  body goes back without a new order once what stood in its way is gone.
+- The mover only says so, or plans anew, when the controller leaves the body where it is. The old controller smooths
+  heights, so a body can rise without a step or go on sinking while it waits. Each height counts once on a way back, so
+  one that only goes up and down ends too.
+- What brings a new route is another stand to begin with, or that the body may stand by now, and never the distance that
+  it made. A step of a few millimetres can do that. The first new route comes at once. Until the body passes a waypoint,
+  each further one waits for `ReplanCooldownSeconds`, so something that pushes a body on every tick does not make it plan
+  on every tick.
 - Stands less than a step higher or lower come first, by distance, so a body beside a ramp goes back along it. Only
   without one a step of the same ledge counts, up or down, and none that lies more than one step above the feet.
 - The captured columns check the way. Each column that the footprint touches holds ground for the body or is a hole. An

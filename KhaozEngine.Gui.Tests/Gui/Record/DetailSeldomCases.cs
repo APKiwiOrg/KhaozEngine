@@ -123,6 +123,38 @@ internal static class DetailSeldomCases
         s.At(20, () => narrow.Draw(s.Batch, s.White, s.Font, new IconAtlas()));
     }
 
+    private static void RingChoices(CanvasRecordScene s)
+    {
+        RadialMenuChoice[] choices = [new(Text("Once"), 11), new(Text("Ever"), 12), new(Text("No"), 13, false)];
+        Vector2 centre = new(400, 300), wedge = new(400, 200);
+        foreach (RadialMenuInteractionMode mode in Enum.GetValues<RadialMenuInteractionMode>())
+        {
+            var ring = new RadialMenu { SafeBounds = new(0, 0, 900, 700), InteractionMode = mode };
+            ring.Open(Text("Forge"), [new(Text("Mend"), 1, InitialChoiceTag: 12), new(Text("Lift"), 2)], centre, choices, Text("How long"));
+            var hand = new DetailHand(s);
+            Rect first = RadialMenu.ChoiceBounds(centre, choices.Length, 0, ring.Metrics), second = RadialMenu.ChoiceBounds(centre, choices.Length, 1, ring.Metrics);
+            double time = s.Theme.Clock;
+            Step(() => hand.Move(wedge));
+            if (mode == RadialMenuInteractionMode.EntryThenChoice)
+            {
+                Step(() => hand.Press(wedge));
+                Step(() => hand.Release(wedge));
+            }
+            Step(() => hand.Move(new(second.X + 5, second.Y + 5)));
+            Step(() => hand.Move(new(first.X + 5, first.Y + 5)));
+            // A ring that does not hear of the mouse lets go of it after one frame.
+            for (int i = 0; i < 3; i++) Step(null);
+
+            void Step(Action? move) => s.At(time += 300, () =>
+            {
+                move?.Invoke();
+                if (move is not null) ring.Update(hand.Pointer, .03f);
+                s.Note("ring", $"{mode}\t{ring.LockedEntryIndex}\t{ring.HoveredChoiceIndex}");
+                ring.Draw(s.Batch, s.White, s.Font, new IconAtlas());
+            });
+        }
+    }
+
     private static void Lists(CanvasRecordScene s, bool themed)
     {
         var hand = new DetailHand(s);
@@ -386,7 +418,7 @@ internal static class DetailSeldomCases
     internal static IEnumerable<DetailCase> All =>
     [
         new(Family, "window frames without a theme", Frames, Theme: null), new(Family, "narrow and low notes without a theme", Notes, Theme: null), new(Family, "a menu entry with a colour and parts without one", ColouredMenu, Theme: null),
-        new(Family, "the words in a ring without a theme", RingWords, Theme: null, SystemCurves: true), new(Family, "the words in a ring", RingWords),
+        new(Family, "the words in a ring without a theme", RingWords, Theme: null, SystemCurves: true), new(Family, "the choices of a ring", RingChoices), new(Family, "the words in a ring", RingWords),
         new(Family, "chats with long and marked words without a theme", Chats, Theme: null), new(Family, "the times of a chat without a theme", TimedChats, Theme: null), new(Family, "notes with two fonts without a theme", TwoFonts, Theme: null), new(Family, "chats with long and marked words, another font and a cut", Chats), new(Family, "a chat that the wheel turns", TurnedChat),
         new(Family, "a note that leaves and one with a light that stays", LeavingNote, Theme: CanvasRecordFixture.Nearer), new(Family, "words that fail in a moving note and a chat", BrokenWords, Theme: CanvasRecordFixture.Nearer),
         new(Family, "lists that are half a unit too long, dragged and paged", s => Lists(s, themed: true), Theme: CanvasRecordFixture.Nearer), new(Family, "lists that are dragged without a theme", s => Lists(s, themed: false), Theme: null),

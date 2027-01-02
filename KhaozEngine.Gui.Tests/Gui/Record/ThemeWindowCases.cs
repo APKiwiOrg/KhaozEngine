@@ -292,6 +292,20 @@ internal static class ThemeWindowCases
         }
     });
 
+    private static void HighCross(StringBuilder output) => With(window =>
+    {
+        window.Files.Theme.WriteSmall(ThemeFixture.Main, json =>
+        {
+            ThemeFixture.Set(json, "styles/window.title", """{"pad":[1,2,3,4]}""");
+            ThemeFixture.Set(json, "styles/window.close", """{"min":[30,26]}""");
+        });
+        window.Files.Theme.WriteRenderableFont();
+        using WindowTheme theme = window.Open();
+        theme.BeginFrame(1920, 1080, 0);
+        PanelFrameMetrics frame = theme.Frame();
+        output.Append("frame=").Append(RecordBits.Four(new(frame.TitleHeight, frame.CloseSize, frame.FooterHeight, frame.TextPad))).Append('\n');
+    });
+
     /// <summary>The window gets another size while the device takes no picture, while the theme has a mistake, and before its theme gets its first picture.</summary>
     private static void Together(StringBuilder output) => With(window =>
     {
@@ -327,5 +341,5 @@ internal static class ThemeWindowCases
     });
 
     internal static IEnumerable<(string, Action<StringBuilder>)> All =>
-        [("the first frames of a window theme and its end", Starts), ("sizes of the window", Sizes), ("checks of the files and the log", Checks), ("scopes closed out of order", Scopes), ("a window and its theme that change together", Together), ("a note in the first frame of a window", FirstNote)];
+        [("the first frames of a window theme and its end", Starts), ("sizes of the window", Sizes), ("checks of the files and the log", Checks), ("scopes closed out of order", Scopes), ("a window and its theme that change together", Together), ("a note in the first frame of a window", FirstNote), ("a window whose cross is higher than its title", HighCross)];
 }

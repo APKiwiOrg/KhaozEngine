@@ -2,6 +2,7 @@
 
 import fcntl
 import re
+from statistics import median
 
 from .receipts import read_json, write_json
 from .tools import cache_folder
@@ -11,14 +12,20 @@ SPLIT_HEADROOM = 5
 # Times grow with the load of the machine, and a new split throws away the receipts of the old one.
 RENEW_ABOVE = 150
 TEST_STARTUP = 10
+KEPT = 5
 
 
 def class_file(suite):
     return f"{re.sub(r'[^A-Za-z0-9.]+', '-', suite)}.json"
 
 
+def _recent(name):
+    return read_json(cache_folder() / "recent" / name) or {}
+
+
 def measured(name):
-    return read_json(cache_folder() / name) or {}
+    """The middle of the last times of each entry, which one run on a full machine does not move."""
+    return (read_json(cache_folder() / name) or {}) | {entry: median(times) for entry, times in _recent(name).items()}
 
 
 def remember(samples):
@@ -27,7 +34,10 @@ def remember(samples):
     with (cache / "timings.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         for name, found in samples.items():
-            write_json(cache / name, measured(name) | found)
+            recent = _recent(name)
+            write_json(cache / "recent" / name, recent | {entry: [*recent.get(entry, ()), time][-KEPT:] for entry, time in found.items()})
+            # The gates of older branches share this file and read one number for each entry.
+            write_json(cache / name, measured(name))
 
 
 def class_parts(suite, weights):

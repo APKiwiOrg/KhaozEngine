@@ -3,6 +3,8 @@
 import unittest
 
 from native_gate_fixture import HERE, NATIVE_TESTS, RENDER_CPP, RENDER_TESTS, GateCase, cases, without
+from native_gate.receipts import read_json
+from native_gate.timings import remember
 
 
 class Suites(GateCase):
@@ -47,6 +49,25 @@ class Suites(GateCase):
         self.assertEqual([draws for draws, _ in tests], [own for _, own in tests])
         self.assertEqual({own for _, own in self.fixture.called("ctest", "caches")}, {True})
 
+    def test_one_slow_run_does_not_cut_a_suite_into_more_parts(self):
+        suite, usual = "classes/Vulkan-renderer.json", {"G.One": 70, "G.Two": 65, "G.Three": 60, "G.Four": 27, "G.Five": 22, "G.New": 4}
+        slow = {name: 4 * seconds for name, seconds in usual.items()}
+        self.fixture.append(RENDER_CPP, "int more = 1;\n")
+        self.build()
+
+        def parts(*runs):
+            with self.fixture.inside():
+                for run in runs:
+                    remember({suite: run})
+            return [step.name for part in self.fixture.plan().parts for step in part.steps if step.name.startswith("Vulkan renderer ")]
+
+        self.cache(suite, usual)
+        self.cache(f"recent/{suite}", {})
+        before = parts(*[usual] * 5)
+        self.assertCountEqual(parts(slow), before)
+        self.assertEqual(read_json(self.fixture.times / suite), usual, "a gate of an older branch reads this file")
+        self.assertGreater(len(parts(slow, slow)), len(before))
+
     def test_the_native_tests_are_three_steps_beside_each_other(self):
         self.fixture.append(RENDER_CPP, "int beside = 1;\n")
         self.cache("timings.json", {name: 100 for name in NATIVE_TESTS})
@@ -56,6 +77,8 @@ class Suites(GateCase):
         self.assertFalse({part.name for part in parts} & {need for part in parts for need in part.needs})
         run = self.fixture.gate(*HERE, *without("native-tests"))
         self.assertLessEqual(NATIVE_TESTS, run.states("passed"), run.output)
+        # The fixture runs one part after another.
+        self.assertEqual({moment["parts"] for name in NATIVE_TESTS for moment in run.steps[name]["machine"]}, {1})
         calls = self.fixture.called("ctest")
         # Both parts without a driver run the two cases that every roster asks for.
         self.assertEqual({name: run.steps[name]["data"]["tests"] for name in NATIVE_TESTS},

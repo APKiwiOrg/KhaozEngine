@@ -558,6 +558,10 @@ working run takes the tests of the projects that changed themselves and then the
 measured times. The verdict names the projects it leaves to Product CI. When the change is about one of those, run the
 classes that matter yourself.
 
+Measured times come from the last five runs on this machine, in all worktrees. The gate takes the middle one, so that
+one run on a full Mac does not cut the suites into more parts for good. A step of a minute or more says in the verdict
+which load it had and how many parts of the same run went on beside it, at its start and at its end.
+
 On macOS, the local working and final gates can reuse SDL's compiler and SDK probe answers from another
 worktree. Each preset has its own answers. The store holds boolean results from successful clean configures
 under `$XDG_CACHE_HOME/khaozengine/native-gate/configure-probes`, with `~/.cache` as the default cache home.

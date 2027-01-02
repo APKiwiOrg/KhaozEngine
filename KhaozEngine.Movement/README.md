@@ -568,7 +568,7 @@ described below.
   zero travel bound, a missing block and a change that keeps back the answer about the level cost none. Neither does a
   step that the map refuses while it changes, but one that the live ground refuses always does. A stricter `Stall`
   still ends the walk earlier. On a whole map nothing but `Stall` ends a stuck walk, and a way [back from an
-  edge](#back-from-an-edge) that leads nowhere is `Unreachable` at once on both.
+  edge](#back-from-an-edge) has its own limit on both kinds of map.
 - The path world counts the waypoints that movers do not get past, in a shipped build too: where the map did not say yes
   to the level for 30 ticks without such a gain, and where a mover gave up. A stricter `Stall` that ends the
   walk on that very tick does not keep it from being counted. Each mover reports a waypoint once, and a later yes takes
@@ -1392,8 +1392,8 @@ The live controller holds a body whose middle is nearer to an edge than its radi
 stand there, because the footprint reaches over the hole. The same holds a little behind that, up to the first cell on
 whose middle a body can stand. A route from such a place begins with the nearest stand to
 which the body can go back in a straight line, and goes on like the route of a body on that stand. This is so after a
-push, a `Reset`, a root and a goal that moves during the run for an edge. A body that is pushed there on its way plans
-anew on the first step that is refused.
+push, a `Reset`, a root and a goal that moves during the run for an edge. A body pushed there during a walk can use
+its existing route.
 
 - The ground that carries the body is the nearest floor within its radius that is not below its feet, or else the
   nearest one in height. The stand is the centre of an accepted cell on that ground, so never one on a floor below the
@@ -1404,16 +1404,19 @@ anew on the first step that is refused.
   inside.
 - On something that the map does not know, as on a crate, a body can be taken for one near an edge. It then goes towards
   the nearest stand as far as it gets, never down by more than a step at once, and hears `Unreachable` there.
-- A way back is none when its step is refused or brings the body no nearer, and a new route would begin with the same
-  stand. The mover then says `Unreachable` on that tick, on a whole map and over pieces. It asks again on every tick, so a
-  body goes back without a new order once what stood in its way is gone.
-- The mover only says so, or plans anew, when the controller leaves the body where it is. The old controller smooths
-  heights, so a body can rise without a step or go on sinking while it waits. Each height counts once on a way back, so
-  one that only goes up and down ends too.
-- What brings a new route is another stand to begin with, or that the body may stand by now, and never the distance that
-  it made. A step of a few millimetres can do that. The first new route comes at once. Until the body passes a waypoint,
-  each further one waits for `ReplanCooldownSeconds`, so something that pushes a body on every tick does not make it plan
-  on every tick.
+- The mover steers to the nearest stand from the feet on this tick. Even a step of a few millimetres can change that
+  stand. Turning to it costs no new plan. Once the body may stand, it walks on if it can. If the step to join its route
+  fails, it gets one new plan from there before it must pass a waypoint.
+- The legacy controller smooths heights. A step can lift the body without moving it in the plane, and the body can sink
+  while it waits. A change of more than a millimetre in height can still carry it on. In the plane it must gain more
+  than a hundredth of its own step, so slow walks count and sliding almost parallel to a wall does not.
+- If neither taking the step nor standing still helps, the mover says `Unreachable` at once. While the feet and map stay
+  the same it tries again after `ReplanCooldownSeconds`. It resumes without a new order once the obstacle is gone.
+- On both maps the return has six seconds without a new best horizontal distance to the stand. This replaces the
+  [time of a stuck walk](#a-profile-over-loaded-blocks) during the return. New plans give no time back. The clock
+  pauses during suspension, a root, a wait for a plan or the map, and while the answer is `Unreachable`. A cycle
+  of lifts and falls ends in `Unreachable`. When something undoes a useful step every tick, a whole map keeps trying
+  and over pieces the mover latches `Blocked` when the time runs out. The caller's `Stall` can still end a walk sooner.
 - Stands less than a step higher or lower come first, by distance, so a body beside a ramp goes back along it. Only
   without one a step of the same ledge counts, up or down, and none that lies more than one step above the feet.
 - The captured columns check the way. Each column that the footprint touches holds ground for the body or is a hole. An
@@ -1435,8 +1438,6 @@ anew on the first step that is refused.
   no such cell. The live shapes then stop the body, and the mover says `Unreachable`.
 - Over pieces such a route also relies on the blocks around its start, within three radii and four columns along each
   axis. When one of them goes, the mover plans anew or waits.
-- Over pieces a body on its way back costs none of the [time of a walk](#a-profile-over-loaded-blocks) while it comes
-  nearer to the stand, however slow it is.
 - No step ends farther from the stand than it began, none more than a step of height below its start, and none more than
   a quarter of the radius beside the straight line there. One that ends where the body may stand counts only when it can
   walk on from there to the stand. A missing block on the way is waited for like any other.

@@ -86,6 +86,7 @@ public sealed class StuckWalkTests
 
     // On every tick something throws the body to where another stand is the nearest.
     [Theory]
+    [Trait("Issue", "2595")]
     [InlineData(false)]
     [InlineData(true)]
     public void ABodyThatIsThrownAlongAnEdgeOnEveryTickPlansNoMoreThanItsCooldownAllows(bool overPieces)
@@ -93,6 +94,8 @@ public sealed class StuckWalkTests
         using var scene = new Scene(Reason.Ledge);
         PiecesWalk walk = scene.Begin(overPieces, new(), run: true);
         MoveState body = walk.Body;
+        Vector3 first = Assert.NotNull(scene.WayBack(walk.Feet));
+        Assert.NotEqual(first, Assert.NotNull(scene.WayBack(walk.Feet + Vector3.UnitZ)));
         int plans = 0;
         for (int tick = 1; tick <= 2 * GivesUp; tick++)
         {
@@ -100,11 +103,12 @@ public sealed class StuckWalkTests
             plans += PlansIn(walk, out _);
         }
 
-        Assert.InRange(plans, 2, 1 + MostRefreshes);
+        Assert.InRange(plans, 1, 1 + MostRefreshes);
     }
 
     // Less than a centimetre lies between its two places, and each has another stand that is the nearest.
     [Theory]
+    [Trait("Issue", "2595")]
     [InlineData(false)]
     [InlineData(true)]
     public void ABodyThatTremblesBetweenTwoStandsPlansNoMoreThanItsCooldownAllows(bool overPieces)
@@ -117,6 +121,9 @@ public sealed class StuckWalkTests
         MoveState there = walk.Body;
         Assert.InRange(Vector3.Distance(here.Position with { Y = 0f }, there.Position with { Y = 0f }), 0.001f, 0.009f);
         Assert.True(first is not null && scene.WayBack(walk.Feet) is { } second && second != first, "Both places have the same stand.");
+        PiecesWalk slow = scene.Begin(overPieces, new(), run: false);
+        slow.Body = here;
+        Assert.Equal(RangeMoveStatus.InRange, slow.Go(1500)[^1].Status);
         for (int tick = 1; tick <= 2 * GivesUp; tick++)
         {
             walk.Body = tick % 2 == 0 ? here : there;
@@ -124,7 +131,79 @@ public sealed class StuckWalkTests
             Assert.True(status != RangeMoveStatus.Unreachable, $"It has a way back on tick {tick} and hears that it has none.");
         }
 
-        Assert.InRange(plans, 2, 1 + MostRefreshes);
+        Assert.InRange(plans, 1, 1 + MostRefreshes);
+    }
+
+    [Theory]
+    [Trait("Issue", "2595")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WhenEveryStepBackIsUndoneOnlyAWalkOverPiecesEnds(bool overPieces)
+    {
+        using var scene = new Scene(Reason.Ledge);
+        PiecesWalk walk = scene.Begin(overPieces, new(), run: false);
+        MoveState start = walk.Body;
+        Assert.NotNull(scene.WayBack(walk.Feet));
+        int plans = 0;
+        for (int tick = 1; tick <= 2 * GivesUp; tick++)
+        {
+            walk.Body = start;
+            plans += PlansIn(walk, out RangeMoveStatus status);
+            if (overPieces && tick >= GivesUp) Assert.Equal(RangeMoveStatus.Blocked, status);
+            else
+            {
+                Assert.Equal(RangeMoveStatus.Following, status);
+                Assert.True(walk.Body.Position.X < start.Position.X);
+            }
+        }
+
+        Assert.InRange(plans, 1, 2);
+        if (overPieces) Assert.Equal(RangeMoveStatus.Blocked, walk.Tick().Status);
+        else Assert.Equal(RangeMoveStatus.InRange, walk.Go(GivesUp)[^1].Status);
+    }
+
+    [Theory]
+    [Trait("Issue", "2595")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SmallPushesAlongAWallDoNotRestoreARefusedWayBack(bool overPieces)
+    {
+        using var scene = new Scene(Reason.WallBeforeTheStand);
+        PiecesWalk walk = scene.Begin(overPieces, new(), run: false);
+        Assert.Contains(walk.Go(GivesUp), tick => tick.Status == RangeMoveStatus.Unreachable);
+        MoveState held = walk.Body;
+        for (int tick = 0; tick < 2 * GivesUp; tick++)
+        {
+            walk.Body = held with { Position = held.Position + Vector3.UnitZ * (tick % 2 * 0.0005f) };
+            Assert.Equal(RangeMoveStatus.Unreachable, walk.Tick().Status);
+        }
+        Assert.Equal(RangeMoveStatus.InRange, scene.WithoutTheUnknown(walk).Go(GivesUp)[^1].Status);
+    }
+
+    [Fact]
+    [Trait("Issue", "2595")]
+    public void RefusalsBetweenUndoneStepsDoNotGiveAWalkOverPiecesMoreTime()
+    {
+        using var scene = new Scene(Reason.WallBeforeTheStand);
+        PiecesWalk wall = scene.Begin(true, new(), run: false, new() { ReplanCooldownSeconds = 0f });
+        Assert.Contains(wall.Go(GivesUp), tick => tick.Status == RangeMoveStatus.Unreachable);
+        PiecesWalk free = scene.WithoutTheUnknown(wall);
+        MoveState held = wall.Body;
+        int undone = 0;
+        for (int tick = 0; tick < GivesUp; tick++)
+        {
+            free.Body = wall.Body = held;
+            RangeMoveStatus move = free.Tick().Status;
+            if (move == RangeMoveStatus.Blocked) break;
+            Assert.Equal(RangeMoveStatus.Following, move);
+            Assert.True(free.Body.Position.X < held.Position.X);
+            undone++;
+            RangeMoveStatus wait = wall.Tick().Status;
+            if (wait == RangeMoveStatus.Blocked) break;
+            Assert.Equal(RangeMoveStatus.Unreachable, wait);
+        }
+        Assert.InRange(undone, GivesUp - 1, GivesUp);
+        Assert.Equal(RangeMoveStatus.Blocked, free.Tick().Status);
     }
 
     // It sinks back each time. A way back that only ever leads up and down again is none.
@@ -143,16 +222,19 @@ public sealed class StuckWalkTests
     }
 
     [Theory]
+    [Trait("Issue", "2595")]
     [InlineData(false)]
     [InlineData(true)]
     public void ABodyGoesBackWithoutANewOrderWhenWhatStoodInItsWayIsGone(bool overPieces)
     {
         using var scene = new Scene(Reason.WallBeforeTheStand);
         PiecesWalk walk = scene.Begin(overPieces, new(), run: false);
-        Assert.Contains(walk.Go(2 * GivesUp), tick => tick.Status == RangeMoveStatus.Unreachable);
+        int tick = 0;
+        while (walk.Tick().Status != RangeMoveStatus.Unreachable) Assert.InRange(++tick, 1, 2 * GivesUp);
         Assert.Equal(RangeMoveStatus.Unreachable, walk.Steer().Status);
 
         PiecesWalk free = scene.WithoutTheUnknown(walk);
+        Assert.Equal(RangeMoveStatus.Unreachable, free.Tick().Status);
         Assert.Equal(RangeMoveStatus.InRange, free.Go(GivesUp)[^1].Status);
     }
 
@@ -255,8 +337,8 @@ public sealed class StuckWalkTests
             static (Vector3, Vector3)? Crate(float from, float to) => (new(-0.5f, from, -0.5f), new(0.5f, to, 0.5f));
         }
 
-        internal PiecesWalk Begin(bool overPieces, RouteApproachOptions options, bool run)
-            => new(new MoveToRange(overPieces ? _pieces.Navigation : _whole, null, options), _body, Tuning, ReachTarget.Point(_goal + Up), 0.25f, run, _context);
+        internal PiecesWalk Begin(bool overPieces, RouteApproachOptions options, bool run, PathFollowConfig? follow = null)
+            => new(new MoveToRange(overPieces ? _pieces.Navigation : _whole, follow, options), _body, Tuning, ReachTarget.Point(_goal + Up), 0.25f, run, _context);
 
         internal PiecesWalk WithoutTheUnknown(PiecesWalk walk)
             => new(walk.Mover, walk.Body, Tuning, walk.Target, 0.25f, run: false, _knownContext);

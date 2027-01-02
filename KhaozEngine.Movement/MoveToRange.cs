@@ -74,6 +74,7 @@ public sealed partial class MoveToRange
         ArgumentNullException.ThrowIfNull(planner);
         _allowsSegment = allowsSegment ?? throw new ArgumentNullException(nameof(allowsSegment));
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _retrySeconds = (follow ?? PathFollowConfig.Default).ReplanCooldownSeconds;
         _navigation = navigation;
         _straightener = options.StraightenRoutes ? planner as IStraighteningPlanner : null;
         // The follower validates the planning pairing. Nothing sized by the options is allocated before it accepts.
@@ -139,12 +140,15 @@ public sealed partial class MoveToRange
         if (within && !preparingDrop)
         {
             if (typeof(TPlanning) == typeof(PathFollower.IncrementalPlanning)) _follower.CancelPlanning();
+            _wayBack = null;
             ClearStall();
             return Hold(RangeMoveStatus.InRange);
         }
 
         if (_stalled) return Hold(RangeMoveStatus.Blocked);
         Vector3 feet = Feet(body, tuning);
+        if (!preparingDrop && StillRefused(body, tuning, run, dt, context, feet, ref followerDt))
+            return Hold(RangeMoveStatus.Unreachable);
         PathFollowOutput route = preparingDrop
             ? PrepareDrop<TPlanning>(feet, goal, tuning.CapsuleRadius)
             : _follower.TickRegion<TPlanning>(feet, goal, tuning.CapsuleRadius, followerDt);
@@ -178,6 +182,7 @@ public sealed partial class MoveToRange
             ? SwimPace.Bound(body, tuning, run, dt, context)
             : TravelBound(body, tuning, run, dt, context);
         if (bound == 0f) return Hold(RangeMoveStatus.Following);
+        if (_wayBack is { } back && back.Passed != _follower.WaypointsPassed) _wayBack = null;
         if (_follower.ActivePath?.Status == NavPathStatus.Complete &&
             TryApproach(body, tuning, target, range, run, dt, context, bound, out Vector2 approach))
             return Steered<TPlanning>(body, dt, bound, new RangeSteering(approach, RangeMoveStatus.Following));
@@ -186,20 +191,26 @@ public sealed partial class MoveToRange
         {
             Vector2 offset = route.ActiveWaypoint - new Vector2(body.Position.X, body.Position.Z);
             command = BoundedDirection(offset, bound);
-            if (command == Vector2.Zero) return StandsStill<TPlanning>(body, tuning, context, feet, dt, bound, refused: false);
         }
-        MoveState predicted = context.Step(body, command, run, dt, tuning);
-        if (!AllowsStep(body, predicted, tuning, context))
+        MoveState predicted = command == Vector2.Zero ? body : context.Step(body, command, run, dt, tuning);
+        Vector3 to = Feet(predicted, tuning);
+        bool allowed = command != Vector2.Zero && CanStand(predicted) && _allowsSegment(feet, to) && CanLand(predicted, tuning, context);
+        if (!allowed || !Gains(feet, to, route.ActiveWaypoint, bound * command.Length()))
         {
-            if (WaitsForGround(body, predicted, tuning)) return Hold(RangeMoveStatus.WaitingForPath);
+            if (!allowed && WaitsForGround(body, predicted, tuning)) return Hold(RangeMoveStatus.WaitingForPath);
             // The refusal can be the answer of a map that the route was not found on, so the next tick decides. Where the
             // body itself cannot go, no map makes a difference.
-            if (_follower.ActivePath is { IsOnTheSameMap: false } && CanStand(predicted) && CanLand(predicted, tuning, context))
+            if (!allowed && _follower.ActivePath is { IsOnTheSameMap: false } && CanStand(predicted) && CanLand(predicted, tuning, context))
                 return Hold(RangeMoveStatus.Following);
-            return StandsStill<TPlanning>(body, tuning, context, feet, dt, bound, refused: true);
+            if (WayBack<TPlanning>(body, tuning, target, range, run, dt, context, feet, bound, route.ActiveWaypoint,
+                command, predicted, allowed) is { } steering) return steering;
+            if (!allowed)
+            {
+                RangeSteering held = Steered<TPlanning>(body, dt, bound, Hold(RangeMoveStatus.Following));
+                if (command != Vector2.Zero) FallBackToRawRoute<TPlanning>();
+                return held;
+            }
         }
-        if (LeadsNowhere(feet, Feet(predicted, tuning), route.ActiveWaypoint, bound * command.Length()))
-            return StandsStill<TPlanning>(body, tuning, context, feet, dt, bound, refused: true);
         command = StopAtRange(body, tuning, target, range, run, dt, context, command, predicted, _admits);
         return Steered<TPlanning>(body, dt, bound, new RangeSteering(command, RangeMoveStatus.Following));
     }

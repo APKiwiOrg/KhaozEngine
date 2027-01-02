@@ -170,6 +170,23 @@ public sealed class GroundWayBackTests
     }
 
     [Fact]
+    [Trait("Issue", "2595")]
+    public void AWayBackToTheLedgeDoesNotStartAWalkToAnUnreachableFloor()
+    {
+        using var scene = new EdgeScene(LedgeShape.Straight);
+        MoveState body = Assert.NotNull(scene.Settled(0.05f, 0.1f));
+        foreach (GroundNavigation map in new[] { scene.Whole, scene.Pieces.Navigation })
+        {
+            Vector3 feet = scene.Feet(body);
+            Assert.True(map.Map.AllowsStepBack(feet, Assert.NotNull(map.Map.WayBack(feet))));
+            PiecesWalk below = scene.Walk(map, body, new(1.125f, 0f, 0.125f));
+            Assert.Equal(RangeMoveStatus.Unreachable, below.Tick().Status);
+            Assert.Equal(body.Position, below.Body.Position);
+            Assert.Equal(RangeMoveStatus.InRange, scene.Walk(map, body, OnTheLedge).Go(240)[^1].Status);
+        }
+    }
+
+    [Fact]
     public void TheBlockOfThePlaceIsWaitedForAndAClosedOneEndsTheWay()
     {
         using var scene = new EdgeScene(LedgeShape.Straight);

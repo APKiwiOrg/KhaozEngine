@@ -73,28 +73,41 @@ public sealed class CreaseWayBackTests
     // The old controller smooths the height of a body. At the lower ledge it goes on sinking while the body waits, until the
     // map lets it stand. At the higher one the first step only lifts the body.
     [Theory]
-    [InlineData(0.42f, 0f, 0.09f)]
-    [InlineData(1.2f, 0.7f, 0.17f)]
-    public void ABodyThatItsControllerLiftsOrLowersComesBack(float high, float within, float z)
+    [Trait("Issue", "2595")]
+    [InlineData(0.42f, 0f, 0.09f, 0.3f)]
+    [InlineData(0.42f, 0f, 0.08f + 0.01f, 0.38f)]
+    [InlineData(1.2f, 0.7f, 0.17f, 0.3f)]
+    [InlineData(1.2f, 0.7f, 0.17f, 0.38f)]
+    [InlineData(0.46f, 0f, 0.08f + 0.01f, 0.3f)]
+    [InlineData(0.46f, 0f, 0.08f + 0.01f, 0.38f)]
+    [InlineData(0.46f, 0f, 0.01f, 0.3f, 0.12f)]
+    [InlineData(0.42f, 0f, 0.17f, 0.3f, 0.21f, 0.5f, true)]
+    public void ABodyThatItsControllerLiftsOrLowersComesBack(float high, float within, float z, float lower,
+        float x = 0.15f, float cell = 1f, bool pushed = false)
     {
         MoveTuning tuning = Tuning with { Controller = MovementControllerKind.Legacy, Water = default };
-        using var scene = new ContactDropFixture(high, Tuning, new(-2f - within, -2f - within, 2f - within, 2f - within, 1f, 10, 14, Tuning.MaxSlopeRadians, 4096, 16384),
+        using var scene = new ContactDropFixture(high, Tuning, new(-2f - within, -2f - within, 2f - within, 2f - within, cell, 10, 14, Tuning.MaxSlopeRadians, 4096, 16384),
             install: (world, builder) =>
             {
-                ContactNavigationFixture.Box(world, builder, "kerb", new(0, 0, -8), new(8, high - 0.2f, 0));
+                ContactNavigationFixture.Box(world, builder, "kerb", new(0, 0, -8), new(8, high + 0.1f - lower, 0));
                 ContactNavigationFixture.Box(world, builder, "higher", new(-8, 0, -8), new(0, high + 0.1f, 0));
             });
         GroundNavigation whole = scene.Capture.BuildProfile(tuning, default, new GroundProfileOptions());
         using var pieces = new PathWorldLoader(whole).LoadAll();
-        var body = new MoveState { Position = new Vector3(0.15f, high + 0.1f, z) + Up, Grounded = true, SpeedScale = 1f };
+        var body = new MoveState { Position = new Vector3(x, high + 0.1f, z) + Up, Grounded = true, SpeedScale = 1f };
         for (int tick = 0; tick < 15; tick++) body = NpcGroundMovement.Hold(body, PiecesWalk.Dt, tuning, scene.Context);
         Vector3 start = body.Position - Up;
         foreach (GroundNavigation map in new[] { whole, pieces.Navigation })
+        foreach (bool limited in new[] { false, true })
         {
             Assert.NotNull(map.Map.WayBack(start));
-            var walk = new PiecesWalk(new MoveToRange(map), body, tuning, ReachTarget.Point(new Vector3(-1.5f, start.Y, 0.3f) + Up), 0.35f, run: false, scene.Context);
-            RangeMoveStatus status = walk.Go(300)[^1].Status;
-            Assert.True(status == RangeMoveStatus.InRange, FormattableString.Invariant($"From {start} it ends {status} at {walk.Feet}."));
+            var options = new RouteApproachOptions { Stall = limited ? new(15, 0.01f) : null };
+            var walk = new PiecesWalk(new MoveToRange(map, null, options), body, tuning, ReachTarget.Point(new Vector3(-1.5f, start.Y, 0.3f) + Up), 0.35f, run: false, scene.Context);
+            RangeMoveStatus status = walk.Go(300, tick =>
+            {
+                if (pushed && tick is 3 or 6) walk.Body = body;
+            })[^1].Status;
+            Assert.True(status == RangeMoveStatus.InRange, FormattableString.Invariant($"From {start} with Stall {limited} it ends {status} at {walk.Feet}."));
         }
     }
 

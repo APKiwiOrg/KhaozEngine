@@ -27,6 +27,7 @@ class Comparison(NamedTuple):
     stored_different: int
     jobs: int
     jobs_different: int
+    new: int
     differences: list
     stored_is_foreign: bool
 
@@ -55,7 +56,7 @@ def read_object(ccache, entry):
         except (OSError, ValueError, subprocess.CalledProcessError) as error:
             raise ValueError(f"The object of {entry} cannot be read: {error} {getattr(error, 'stderr', '')}".strip()) from error
     name = OBJECT_NAME.search(contents)
-    return hashlib.sha256(compared).digest(), name[1].decode().replace("\\", "/") if name else f"an object without a name in {entry}"
+    return hashlib.sha256(compared).digest(), name[1].decode().replace("\\", "/") if name else f"{entry.parent.name}{entry.name}.obj"
 
 
 def entries(folder):
@@ -70,7 +71,8 @@ def compare(ccache, build, worlddata, stored=None):
     build, worlddata = entries(build.absolute()), entries(worlddata.absolute())
     kept = entries(stored.absolute()) if stored else {}
     in_jobs = build.keys() & worlddata.keys()
-    in_stored = kept.keys() & (build.keys() | worlddata.keys())
+    fresh = build.keys() | worlddata.keys()
+    in_stored = kept.keys() & fresh
     if not in_jobs and not in_stored:
         raise ValueError("No two stores share a key, so nothing was compared")
     wanted = [store[key] for store in (build, worlddata, kept) for key in store.keys() & (in_jobs | in_stored)]
@@ -84,14 +86,15 @@ def compare(ccache, build, worlddata, stored=None):
     stored_different = differing(build, kept) | differing(worlddata, kept)
     names = {objects[store[key]][1] for store in (build, worlddata, kept)
              for key in (jobs_different | stored_different) & store.keys()}
-    return Comparison(len(in_stored), len(stored_different), len(in_jobs), len(jobs_different), sorted(names),
-                      bool(kept) and not in_stored)
+    return Comparison(len(in_stored), len(stored_different), len(in_jobs), len(jobs_different), len(fresh - kept.keys()),
+                      sorted(names), bool(kept) and not in_stored)
 
 
 def report(result):
     lines = ["| Windows objects with the same key | Compared | Different |", "|---|---:|---:|",
              f"| This run and the stored copy | {result.stored:,} | {result.stored_different:,} |",
-             f"| The build job and the world data job | {result.jobs:,} | {result.jobs_different:,} |"]
+             f"| The build job and the world data job | {result.jobs:,} | {result.jobs_different:,} |", "",
+             f"The stored copy has no object for {result.new:,} keys of this run. They are new, and nothing was compared with them."]
     if result.stored_is_foreign:
         lines += ["", "**No object of the stored copy was compared, because it shares no key with this run.** "
                   "A new option or header of every object does that."]

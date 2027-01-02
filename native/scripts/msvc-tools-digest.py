@@ -10,20 +10,23 @@ from native_object_cache import QualifiedObjectCache
 from native_source import NATIVE
 
 
+def tools_digest(ccache):
+    if not ccache:
+        raise ValueError("The installed build tools hold no ccache")
+    with TemporaryDirectory() as temporary:
+        folder = Path(temporary)
+        return QualifiedObjectCache(folder / "build", NATIVE, "win-x64", folder / "objects", ccache=ccache,
+                                    compile_all=False).msvc.digest
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ccache", required=True)
     args = parser.parse_args()
     try:
-        if not args.ccache:
-            raise ValueError("The installed build tools hold no ccache")
-        with TemporaryDirectory() as temporary:
-            folder = Path(temporary)
-            cache = QualifiedObjectCache(folder / "build", NATIVE, "win-x64", folder / "objects",
-                                         ccache=args.ccache, compile_all=False)
+        print(tools_digest(args.ccache))
     except Exception as error:  # Any doubt about the tools compiles everything.
         sys.exit(f"{type(error).__name__}: {error}")
-    print(cache.msvc.digest)
 
 
 if __name__ == "__main__":

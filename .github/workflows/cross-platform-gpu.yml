@@ -1079,7 +1079,8 @@ jobs:
       # it, right after `dotnet restore`, so the leg's shards never race to write the same key and a red suite still
       # leaves a warm cache. The key is the OS plus every file that can change the restore graph: the csproj
       # files, the props and targets files that carry central versions and PackageReference items, and
-      # nuget.config. A key miss falls back to the newest cache for the OS and restore tops it up.
+      # nuget.config. A key miss falls back to the newest cache for the OS and restore tops it up, but not on main. Its
+      # new copy is the one that is kept, so it starts from nothing and holds no package that nothing needs any more.
       #
       # `khaozengine.*` is excluded from both the cached and the restored paths, and the exclusion is the
       # same-version re-pack rule rather than tidiness. A KhaozEngine version can be packed again with new
@@ -1098,8 +1099,7 @@ jobs:
             ~/.nuget/packages
             !~/.nuget/packages/khaozengine.*
           key: nuget-${{ runner.os }}-v2-${{ hashFiles('**/*.csproj', '**/*.props', '**/*.targets', 'nuget.config', 'global.json') }}
-          restore-keys: |
-            nuget-${{ runner.os }}-v2-
+          restore-keys: ${{ github.ref != 'refs/heads/main' && format('nuget-{0}-v2-', runner.os) || '' }}
       # NuGet trusts a package folder that holds its marker file, and an unpacking that broke can leave one half full.
       - name: Remove what a broken restore of the NuGet package cache left
         if: runner.os == 'Windows' && !steps.nuget-cache.outputs.cache-matched-key

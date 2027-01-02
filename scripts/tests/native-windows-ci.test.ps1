@@ -25,7 +25,10 @@ case "$*" in
     printf 'digest %s %s\n' "$KE_SHELL" "$4" >> "$KE_LOG"
     [ -z "$KE_DOUBT" ] || { echo "ValueError: $KE_DOUBT" >&2; exit "${KE_DOUBT_EXIT:-1}"; }
     echo "$KE_DIGEST"; exit "${KE_DIGEST_EXIT:-0}" ;;
-*check-msvc-object-cache.py*) printf 'planted %s\n' "$4" >> "$KE_LOG"; exit "${KE_PLANTED:-0}" ;;
+*check-msvc-object-cache.py*)
+    printf 'planted %s %s\n' "$KE_SHELL" "$4" >> "$KE_LOG"
+    [ -n "$KE_NO_RECORD" ] || echo "record ${KE_PLANTED:-0}" > "$6"
+    exit "${KE_PLANTED:-0}" ;;
 *build-qualified.py*)
     printf '%s\n' "$@" '' >> "$KE_LOG"
     [ -z "$KE_BROKEN" ] || { echo 'unit.cpp(3): error C2065: fixture'; exit 7; }
@@ -49,7 +52,7 @@ function Assert-Equal($Expected, $Actual, [string]$Name) {
 }
 
 function Invoke-Ci([string]$Mode, [string]$Objects, [hashtable]$Settings = @{}) {
-    Remove-Item "$work/log", "$work/summary", "$work/output", "$work/native" -Recurse -ErrorAction Ignore
+    Remove-Item "$work/log", "$work/summary", "$work/output", "$work/native", "$work/temp/object-fill.json" -Recurse -ErrorAction Ignore
     $env:KE_DIGEST = $digest
     foreach ($name in $Settings.Keys) { [Environment]::SetEnvironmentVariable($name, $Settings[$name]) }
     Push-Location $work
@@ -63,7 +66,8 @@ function Invoke-Ci([string]$Mode, [string]$Objects, [hashtable]$Settings = @{}) 
     }
 }
 
-$store = "--objects`n$work/temp/native-objects`n--ccache`n$work/tool box/ccache.exe`n"
+$store = "--objects`nnative/out/native-objects`n--ccache`n$work/tool box/ccache.exe`n"
+$record = "$work/native/out/build/windows-x64/object-fill.json"
 try {
     Invoke-Ci worlddata ''
     Assert-Equal 0 $exit "a build without objects$output"
@@ -80,12 +84,18 @@ try {
 
     Invoke-Ci worlddata 'fill'
     Assert-Equal 0 $exit "a fill$output"
-    Assert-Equal $true $log.Contains("planted $work/tool box/ccache.exe`n-u`n") 'a fill plants its changes before the build'
+    Assert-Equal $true $log.StartsWith("planted entered $work/tool box/ccache.exe`n-u`n") 'a fill plants its changes before the build'
     Assert-Equal $true $log.Contains("$store--compile-all`n") 'a fill compiles everything'
-    Assert-Equal "digest=$digest`n" $answer 'a fill says the digest'
+    Assert-Equal "filled=true`n" $answer 'a fill says that it left objects'
+    Assert-Equal 'record 0' (Get-Content $record -ErrorAction Ignore) 'the record stays beside the results'
 
-    Invoke-Ci worlddata 'fill' @{ KE_PLANTED = '1' }
-    Assert-Equal $true ($exit -ne 0 -and !$log.Contains('build-qualified.py')) 'a planted change that nothing sees ends the fill before the build'
+    foreach ($settings in @{ KE_PLANTED = '1' }, @{ KE_PLANTED = '1'; KE_NO_RECORD = '1' }) {
+        Invoke-Ci worlddata 'fill' $settings
+        Assert-Equal 0 $exit "a library whose planted cases failed is built$output"
+        Assert-Equal $true ($log.Contains('build-qualified.py') -and $log -notmatch '--objects|--ccache|--compile-all') 'it is built without ccache'
+        Assert-Equal "filled=false`n" $answer 'it left no objects'
+        Assert-Equal (!$settings.KE_NO_RECORD) (Test-Path $record) 'its record says why'
+    }
 
     foreach ($doubt in @{ KE_DOUBT = 'another ccache' }, @{ KE_DOUBT = 'no digest'; KE_DOUBT_EXIT = '0' }, @{ KE_DIGEST_EXIT = '3' }) {
         $name = "a doubt ($($doubt.Values -join ', '))"
@@ -94,11 +104,9 @@ try {
         Assert-Equal "digest=`n" $answer "$name gives no digest"
         Assert-Equal $true $summary.Contains("without ccache. $($doubt.KE_DOUBT ? "ValueError: $($doubt.KE_DOUBT)" : '')") "$name is in the summary"
     }
-    foreach ($objects in 'fill', 'reuse') {
-        Invoke-Ci worlddata $objects @{ KE_DOUBT = 'another ccache' }
-        Assert-Equal 0 $exit "$objects with a doubt still builds$output"
-        Assert-Equal $true ($log.Contains('build-qualified.py') -and $log -notmatch '--objects|--ccache|--compile-all|planted') "$objects with a doubt builds without ccache"
-    }
+    Invoke-Ci worlddata 'reuse' @{ KE_DOUBT = 'another ccache' }
+    Assert-Equal 0 $exit "a build with a doubt still builds$output"
+    Assert-Equal $true ($log.Contains('build-qualified.py') -and $log -notmatch '--objects|--ccache|--compile-all|planted') 'a build with a doubt uses no ccache'
 
     Invoke-Ci worlddata 'reuse' @{ KE_BROKEN = '1' }
     Assert-Equal 7 $exit 'a compile error ends with the code of the builder'

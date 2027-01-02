@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import shutil
 
+from native_source import NATIVE
 from native_stage import sha256
 
 
@@ -19,7 +20,8 @@ class MsvcToolchain:
         parts = sorted(path for path in self.compiler.parent.iterdir() if path.suffix.lower() in (".exe", ".dll"))
         # cl writes every folder of these variables into the object, used or not, and ccache does not look at them.
         folders = (f"{name}={os.environ.get(name, '')}" for name in ("INCLUDE", "EXTERNAL_INCLUDE"))
-        facts = "\0".join((*(f"{path.name} {sha256(path)}" for path in parts), *folders))
+        # Every path in an object starts with the folder of the checkout, so another drive shares no key with this one.
+        facts = "\0".join((*(f"{path.name} {sha256(path)}" for path in parts), *folders, str(NATIVE.parent)))
         self.digest = hashlib.sha256(facts.encode()).hexdigest()
 
     def verify_compilers(self, cache):

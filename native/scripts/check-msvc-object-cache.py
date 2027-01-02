@@ -3,6 +3,7 @@
 
 import argparse
 from importlib import import_module
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -16,6 +17,7 @@ from native_object_cache import TARGET_NAMESPACE, QualifiedObjectCache, log_stat
 from native_source import NATIVE
 
 STORES = import_module("compare-object-stores")
+tools_digest = import_module("msvc-tools-digest").tools_digest
 # An object records the checksum of a header only when a line of code comes from it.
 HEADER = "inline int header_value(int value) { return value + 1; }  // first\n"
 # With the library of the compiler, the check also reads the line markers of its headers.
@@ -152,34 +154,63 @@ def check_comparison(folder, ccache):
     equal = (real.jobs, real.differences) == (1, [])
     seen = (blind.jobs, blind.jobs_different) == (2, 1) and "first.dir/unit.cpp.obj" in blind.differences[0]
     return [Finding("Two stores that hold one object twice", equal, "equal" if equal else f"**{real}**"),
-            Finding("Two stores, one with an old object", seen, "found" if seen else f"**not found: {blind}**"),
+            Finding("Two stores with one old object", seen, "found" if seen else f"**not found: {blind}**"),
             *(check_time_stamp(side, case) for case in (UNCHANGED._replace(name="An ordinary object"), OTHER_TARGET))]
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--ccache", type=Path, required=True)
-    args = parser.parse_args()
-    # The compiler can leave a server behind that still works in this folder.
-    with TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
-        folder = Path(temporary).resolve()
-        try:
-            rows, findings = check_cache(folder, args.ccache), check_comparison(folder, args.ccache)
-        except subprocess.CalledProcessError as error:
-            sys.exit(f"{error}\n{(error.output or b'').decode(errors='replace')}")
-        except (OSError, ValueError) as error:
-            sys.exit(f"The object cache could not be checked: {error}")
-    text = "\n".join(["| What changed | ccache as the build uses it | ccache alone |", "|---|---|---|",
-                      *(f"| {row.case} | {row.qualified} | {row.plain} |" for row in rows),
-                      "", "| The comparison of stores | Result |", "|---|---|",
-                      *(f"| {finding.check} | {finding.result} |" for finding in findings)])
+def summarize(text):
     print(text)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as stream:
             print("", text, "", sep="\n", file=stream)
-    if refused := [item[0] for item in (*rows, *findings) if not item.passed]:
-        sys.exit(f"The object cache fails for: {', '.join(refused)}")
+
+
+def warn(text):
+    print("::warning::" + text.partition("\n")[0])
+    summarize(text)
+
+
+def plant(ccache):
+    """The names of the cases that were not seen."""
+    # The compiler can leave a server behind that still works in this folder.
+    with TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
+        folder = Path(temporary).resolve()
+        rows, findings = check_cache(folder, ccache), check_comparison(folder, ccache)
+    summarize("\n".join(["| What changed | ccache as the build uses it | ccache alone |", "|---|---|---|",
+                         *(f"| {row.case} | {row.qualified} | {row.plain} |" for row in rows),
+                         "", "| The comparison of stores | Result |", "|---|---|",
+                         *(f"| {finding.check} | {finding.result} |" for finding in findings)]))
+    return [item[0] for item in (*rows, *findings) if not item.passed]
+
+
+def fill_record(ccache):
+    """What the byte check has to know: the tools, or none that can use ccache, and what the planted cases showed."""
+    record = {"tools": "", "failed": [], "error": ""}
+    try:
+        record["tools"] = tools_digest(ccache)
+    except Exception as error:  # Any doubt about the tools compiles everything.
+        warn(f"Windows compiles everything without ccache. {type(error).__name__}: {error}")
+        return record
+    try:
+        record["failed"] = plant(Path(ccache))
+    except Exception as error:  # Nothing may be stored that nobody checked.
+        output = (getattr(error, "output", None) or b"").decode(errors="replace")
+        record["error"] = f"{type(error).__name__}: {error}"
+        warn(f"The planted cases could not run, so nothing is stored. {record['error']}\n{output}")
+    return record
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--ccache", required=True)
+    parser.add_argument("--record", type=Path, required=True, help="Where the byte check of the run finds the result")
+    args = parser.parse_args()
+    record = fill_record(args.ccache)
+    args.record.write_text(json.dumps(record) + "\n", encoding="utf-8")
+    if record["failed"]:
+        warn(f"The object cache fails for {', '.join(record['failed'])}, so nothing is stored.")
+    return int(not record["tools"] or bool(record["failed"] or record["error"]))
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

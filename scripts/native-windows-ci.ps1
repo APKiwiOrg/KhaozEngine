@@ -2,8 +2,8 @@ param(
     [Parameter(Mandatory)]
     [ValidateSet('shipping', 'native', 'worlddata', 'library', 'tools')]
     [string]$Mode,
-    # fill compiles everything into the object store and reuse builds from it. Both, and the mode tools, say the digest
-    # of the Visual C++ tools, which is empty when nothing can be reused on this machine.
+    # fill compiles everything into the object store and reuse builds from it. The mode tools only says the digest of
+    # the Visual C++ tools, which is empty when nothing can be reused on this machine.
     [ValidateSet('', 'fill', 'reuse')]
     [string]$Objects = ''
 )
@@ -19,7 +19,7 @@ if (!$vs) {
 Import-Module (Join-Path $vs 'Common7/Tools/Microsoft.VisualStudio.DevShell.dll')
 Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation `
     -DevCmdArguments "-arch=$($recipe.msvc_arch) -host_arch=$($recipe.msvc_arch) -vcvars_ver=$($recipe.msvc_toolset)"
-if ($Objects -or $Mode -eq 'tools') {
+if ($Objects -eq 'reuse' -or $Mode -eq 'tools') {
     $digest = ''
     try {
         $PSNativeCommandUseErrorActionPreference = $false
@@ -52,12 +52,17 @@ if ($Mode -in 'shipping', 'native') {
     $testSelection = @('--without-tests', 'worlddata')
 }
 $buildSelection = @(if ($Mode -eq 'library') { '--library-only' } else { $testSelection })
+# The byte check of the run reads this record. Any code but 0 leaves the store empty and the build goes on without ccache.
+$fillRecord = if ($Objects -eq 'fill') { Join-Path $env:RUNNER_TEMP 'object-fill.json' }
+if ($fillRecord) {
+    $PSNativeCommandUseErrorActionPreference = $false
+    python -B native/scripts/check-msvc-object-cache.py --ccache "$env:CCACHE_EXE" --record $fillRecord
+    if ($LASTEXITCODE -ne 0) { $Objects = '' }
+    $PSNativeCommandUseErrorActionPreference = $true
+}
 if ($Objects) {
-    $buildSelection += '--objects', (Join-Path $env:RUNNER_TEMP 'native-objects'), '--ccache', $env:CCACHE_EXE
-    if ($Objects -eq 'fill') {
-        python -B native/scripts/check-msvc-object-cache.py --ccache $env:CCACHE_EXE
-        $buildSelection += '--compile-all'
-    }
+    $buildSelection += '--objects', 'native/out/native-objects', '--ccache', $env:CCACHE_EXE
+    if ($Objects -eq 'fill') { $buildSelection += '--compile-all' }
 }
 $archiveCache = Join-Path $env:RUNNER_TEMP 'native-build-tool-archives'
 
@@ -88,6 +93,10 @@ if ($compileExit -ne 0) {
         Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
     Write-Host "Recorded $($diagnostics.Count) lines in the job summary."
     exit $compileExit
+}
+if ($fillRecord) {
+    Copy-Item -LiteralPath $fillRecord -Destination $buildDirectory -ErrorAction Ignore
+    "filled=$(($Objects -eq 'fill').ToString().ToLowerInvariant())" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
 }
 
 $build = Join-Path $PWD $buildDirectory

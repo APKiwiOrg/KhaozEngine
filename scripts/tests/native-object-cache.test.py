@@ -19,6 +19,7 @@ from packed_gpu_gate_workflows import Document
 from native_stage import LIBRARIES, library_path, read_inventory, write_inventory
 
 LINUX = ["linux-x64", "linux-arm64"]
+STORED = [*LINUX, "win-x64"]
 OWN, BASE = "refs/pull/7/merge", "refs/heads/feature/base#7"
 QUEUE = "refs/heads/gh-readonly-queue/main/pr-7-abc"
 
@@ -72,17 +73,18 @@ class SwitchTests(Fixture):
         return json.loads(outputs["reuse"])
 
     def test_only_pull_requests_and_merge_groups_reuse(self):
-        for event, expected in (("pull_request", LINUX), ("merge_group", LINUX), ("push", []), ("schedule", []),
+        for event, expected in (("pull_request", STORED), ("merge_group", STORED), ("push", []), ("schedule", []),
                                 ("workflow_dispatch", [])):
             with self.subTest(event):
                 self.assertEqual(expected, self.switch(event, issues=[]))
 
     def test_an_open_switch_issue_turns_reuse_off(self):
         for case, issues, expected in (
-            ("one platform", [{"title": "Cache off for linux-x64"}], ["linux-arm64"]),
-            ("both", [{"title": "linux-arm64 differs"}, {"title": "linux-x64 differs"}], []),
+            ("one platform", [{"title": "Cache off for linux-x64"}], ["linux-arm64", "win-x64"]),
+            ("Windows", [{"title": "Native object cache off for win-x64 after a byte difference"}], LINUX),
+            ("both", [{"title": "linux-arm64 differs"}, {"title": "linux-x64 differs"}], ["win-x64"]),
             ("no platform in the title", [{"title": "Look into the cache"}], []),
-            ("a pull request is no issue", [{"title": "Fix linux-x64", "pull_request": {}}], LINUX),
+            ("a pull request is no issue", [{"title": "Fix linux-x64", "pull_request": {}}], STORED),
             ("a full page may hide one", [{"title": "linux-x64"}] * 100, []),
         ):
             with self.subTest(case):
@@ -92,19 +94,21 @@ class SwitchTests(Fixture):
         self.assertEqual([], self.switch())
 
     def test_the_newest_library_run_must_have_confirmed_a_platform(self):
-        green, red = ("success", "success"), ("failure", "success")
+        green, red = ("success", "success", "skipped", "success"), ("failure", "success", "skipped", "success")
         passed, failed = ("success", green), ("failure", red)
         for case, runs, expected in (
-            ("green", [failed, passed], LINUX),
-            ("red", [passed, failed], ["linux-arm64"]),
+            ("green", [failed, passed], STORED),
+            ("red", [passed, failed], ["linux-arm64", "win-x64"]),
+            ("red on Windows", [passed, ("failure", (*green[:3], "failure"))], LINUX),
+            ("a run from before the check of Windows", [("success", green[:3])], LINUX),
             ("skipped after a failed build", [passed, ("failure", ("skipped", "success"))], ["linux-arm64"]),
-            ("skipped where nothing failed", [("success", ("skipped", "success"))], LINUX),
+            ("skipped where nothing failed", [("success", ("skipped", "success", "skipped", "skipped"))], STORED),
             ("cancelled", [passed, ("cancelled", ("cancelled", "cancelled"))], []),
-            ("replaced while it waited", [failed, ("cancelled", ())], ["linux-arm64"]),
-            ("another dispatch is no verdict", [passed, ("failure", red, {"display_title": "Product CI"})], LINUX),
+            ("replaced while it waited", [failed, ("cancelled", ())], ["linux-arm64", "win-x64"]),
+            ("another dispatch is no verdict", [passed, ("failure", red, {"display_title": "Product CI"})], STORED),
             ("a red one is being rerun", [passed, (None, (None, "success"), {"run_attempt": 2})], []),
             ("the rerun of a red one was replaced while it waited", [passed, ("cancelled", (), {"run_attempt": 2})], []),
-            ("a newer one runs for the first time", [failed, (None, (None, "success"))], ["linux-arm64"]),
+            ("a newer one runs for the first time", [failed, (None, (None, "success"))], ["linux-arm64", "win-x64"]),
         ):
             with self.subTest(case):
                 self.publish_library_runs(*runs)
@@ -207,10 +211,10 @@ class SwitchTests(Fixture):
         group = {"event": "merge_group", "GITHUB_REF": QUEUE, "GITHUB_BASE_REF": ""}
         stacked = {"GITHUB_BASE_REF": BASE.removeprefix("refs/heads/")}
         for case, ref, environment, expected in (
-            ("of main", "refs/heads/main", {}, LINUX),
-            ("of main, for a pull request on another branch", "refs/heads/main", stacked, LINUX),
-            ("of another pull request", "refs/pull/8/merge", {}, LINUX),
-            ("of a branch the pull request is not based on", BASE, {}, LINUX),
+            ("of main", "refs/heads/main", {}, STORED),
+            ("of main, for a pull request on another branch", "refs/heads/main", stacked, STORED),
+            ("of another pull request", "refs/pull/8/merge", {}, STORED),
+            ("of a branch the pull request is not based on", BASE, {}, STORED),
             ("of this pull request", OWN, {}, []),
             ("of the branch the pull request is based on", BASE, stacked, []),
             ("of this merge group", QUEUE, group, []),
@@ -256,7 +260,7 @@ class TakeOverTests(Fixture):
         write_inventory(landing, entries)
         self.publish_pull_request(landing, run_id=42)
         rids, producers, destination = self.take_over()
-        self.assertEqual(["osx-arm64", "win-x64"], rids)
+        self.assertEqual(["osx-arm64"], rids)
         self.assertEqual({rid: {"run": 42, "attempt": 1} for rid in rids}, producers)
         parts = self.temp / "parts"
         fresh = self.stage("fresh")
@@ -276,14 +280,13 @@ class TakeOverTests(Fixture):
             origin = entries[rid]["taken_over"]
             self.assertEqual((42, 1), (origin["run"], origin["attempt"]))
             self.assertNotEqual(self.commit, origin["commit"])
-        self.run_script("world-data", "--rid", "win-x64", "--producers", json.dumps(producers))
 
     def test_a_stage_of_another_tree_with_the_same_native_inputs_is_built_again(self):
         stage = self.stage("landing")
         self.publish(stage, run_id=42)
         self.another_tree()
         self.assertEqual([], self.take_over()[0])
-        self.verify(self.part(stage, "win-x64"), "win-x64", {"win-x64": {"run": 42, "attempt": 1}}, code=1)
+        self.verify(self.part(stage, policy.MAC_RID), policy.MAC_RID, {policy.MAC_RID: {"run": 42, "attempt": 1}}, code=1)
 
     def test_a_newer_stage_of_another_tree_does_not_hide_one_that_fits(self):
         fitting = self.stage("fitting")
@@ -294,15 +297,7 @@ class TakeOverTests(Fixture):
         self.git("revert", "--no-edit", self.commit)
         self.publish(fitting, run_id=40, commit=first, day=1)
         rids, producers, _ = self.take_over()
-        self.assertEqual({"osx-arm64": 40, "win-x64": 40}, {rid: producers[rid]["run"] for rid in rids})
-
-    def test_a_stage_with_reused_objects_is_built_again(self):
-        stage = self.stage("reused")
-        inventory = read_inventory(stage)
-        inventory["win-x64"]["reused_objects"] = 2
-        write_inventory(stage, inventory)
-        self.publish(stage, run_id=42)
-        self.assertEqual([policy.MAC_RID], self.take_over()[0])
+        self.assertEqual({"osx-arm64": 40}, {rid: producers[rid]["run"] for rid in rids})
 
     def test_mac_objects_require_the_exact_successful_landing_and_its_logged_archive(self):
         cache = self.temp / "mac-native-objects"
@@ -353,25 +348,8 @@ class TakeOverTests(Fixture):
                 if fault == "upload failed":
                     self.assertIn(policy.MAC_RID, self.take_over()[0])
 
-    def test_no_stage_builds_both(self):
+    def test_no_stage_builds_the_mac(self):
         self.assertEqual([], self.take_over()[0])
-
-    def test_the_world_data_result_needs_the_passing_job_of_that_run_and_attempt(self):
-        jobs = self.publish(self.stage("landing"), run_id=42)
-        listing = self.host / "actions_runs_42_attempts_1_jobs?per_page=100"
-        recorded = json.loads(listing.read_text())
-        args = ("world-data", "--rid", "win-x64", "--producers", '{"win-x64": {"run": 42, "attempt": 1}}')
-        self.run_script(*args)
-        world_data = next(job for job in recorded["jobs"] if job["id"] == jobs["Test: native-worlddata-win-x64"])
-        for case, changes in (("failed", {"conclusion": "failure"}), ("skipped", {"conclusion": "skipped"}),
-                              ("renamed", {"name": "Test: native-worlddata-linux-x64-copy"})):
-            with self.subTest(case):
-                original = dict(world_data)
-                world_data.update(changes)
-                listing.write_text(json.dumps(recorded))
-                self.run_script(*args, code=1)
-                world_data.clear()
-                world_data.update(original)
 
 
 def load_tests(loader, _tests, _pattern):

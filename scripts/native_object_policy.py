@@ -3,23 +3,29 @@
 import re
 from typing import NamedTuple
 
-# Only these platforms have an object cache, and only these events compile from it.
+# Every platform has an object cache, and only these events compile from it.
 LINUX_RIDS = ("linux-x64", "linux-arm64")
 MAC_RID = "osx-arm64"
-COMPARED_RIDS = (*LINUX_RIDS, MAC_RID)
-TAKEOVER_RIDS = (MAC_RID, "win-x64")
+WINDOWS_RID = "win-x64"
 REUSE_EVENTS = ("pull_request", "merge_group")
+# A library run compares what it built from nothing with what the landing tested. Windows compares its objects with the
+# stored ones instead, since the library of cl holds its time and a new debug ID.
+LANDING_RIDS = (*LINUX_RIDS, MAC_RID)
+COMPARED_RIDS = (*LANDING_RIDS, WINDOWS_RID)
+TAKEOVER_RIDS = (MAC_RID,)
 # A library run hands over the objects of these platforms, and maintenance saves them as one copy each.
-STORED_RIDS = LINUX_RIDS
+STORED_RIDS = (*LINUX_RIDS, WINDOWS_RID)
 STORE_JOBS = ("build", "worlddata")
 SAVED_STATUSES = ("equal", "no-partner")
+# What each Windows job of a library run says about its fill, beside its test results.
+FILL_RECORD = "object-fill.json"
 SANITIZER_CACHE_PREFIX = "native-sanitizer-objects-v1-"
 SHADER_CACHE_PREFIXES = tuple(f"shader-stages-v1-{platform}-"
                               for platform in ("Linux-X64", "Linux-ARM64", "macOS-ARM64", "Windows-X64"))
 # Each change of their inputs stores one more complete copy. No other kind of download is ever trimmed.
-# Raise the number in the NuGet name when its copy passes 2 GB. A copy starts from the one before and only grows.
+# Main fills each NuGet copy from nothing, so it holds what one restore needs and does not grow.
 NUGET_CACHE_PREFIX = "nuget-Windows-v2-"
-DOWNLOAD_CACHE_PREFIXES = (NUGET_CACHE_PREFIX, *(f"native-build-tool-archives-{rid}-" for rid in COMPARED_RIDS))
+DOWNLOAD_CACHE_PREFIXES = (NUGET_CACHE_PREFIX, *(f"native-build-tool-archives-{rid}-" for rid in LANDING_RIDS))
 
 SWITCH_LABEL = "native-object-cache-off"
 FINDING = "native-object-compare"
@@ -70,7 +76,8 @@ class CacheKind(NamedTuple):
 DIGEST = r"[0-9a-f]{64}"
 CACHE_KINDS = (
     *(CacheKind(cache_prefix(rid), DIGEST + "-[0-9]+", rid, tuple(f"native-objects-v1-{job}-{rid}-" for job in STORE_JOBS))
-      for rid in STORED_RIDS),
+      for rid in LINUX_RIDS),
+    CacheKind(cache_prefix(WINDOWS_RID), DIGEST + "-[0-9]+", WINDOWS_RID),
     CacheKind(cache_prefix(MAC_RID), DIGEST + "-[0-9]+", MAC_RID),
     *(CacheKind(prefix, DIGEST + "-[0-9]+") for prefix in SHADER_CACHE_PREFIXES),
     CacheKind(SANITIZER_CACHE_PREFIX, "[0-9]+"),

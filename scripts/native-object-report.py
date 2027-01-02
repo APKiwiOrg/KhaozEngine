@@ -12,10 +12,13 @@ import tempfile
 
 from native_cache_copies import api, cached_entries, copies_until, delete_cache, gh, replaced_copies, repository
 from native_object_policy import (CACHE_KINDS, COMPARE_JOB, COMPARED_RIDS, DIGEST, EQUAL_STEP, FINDING, LIBRARY_RUNS, MAC_RID,
-                                  SAVED_STATUSES, STORED_RIDS, SWITCH_LABEL, library_runs, names, store_artifacts, store_key)
+                                  SAVED_STATUSES, STORED_RIDS, SWITCH_LABEL, WINDOWS_RID, library_runs, names, store_artifacts,
+                                  store_key)
 
 STATUSES = ("equal", "different", "no-partner", "unreadable")
 SHA = re.compile(r"[0-9a-f]{40}")
+FILES = {MAC_RID: rf"objects/{MAC_RID}/[A-Za-z0-9._+/-]+\.o",
+         WINDOWS_RID: rf"objects/{WINDOWS_RID}/[A-Za-z0-9._+/-]+\.obj|planted/[A-Za-z0-9 /]+"}
 
 
 def run_url(run):
@@ -36,23 +39,40 @@ def checked_finding(path, rid, head, run_id):
         raise ValueError(f"The {rid} finding has unexpected fields")
     if record["rid"] != rid or record["commit"] != head or record["status"] not in STATUSES:
         raise ValueError(f"The {rid} finding does not describe the {rid} library of {head}")
-    asset = (re.compile(rf"objects/{rid}/[A-Za-z0-9._+/-]+\.o") if rid == MAC_RID
-             else re.compile(rf"(lib|symbols)/{rid}/[A-Za-z0-9._/-]+"))
+    asset = re.compile(FILES.get(rid, rf"(lib|symbols)/{rid}/[A-Za-z0-9._/-]+"))
     differences = record["differences"]
     if (not isinstance(differences, list) or len(differences) > 32 or bool(differences) != (record["status"] == "different")
             or not all(isinstance(name, str) and asset.fullmatch(name) and ".." not in name for name in differences)):
         raise ValueError(f"The {rid} finding does not list the files of {rid}")
-    partner = record["partner"]
-    if partner is not None or record["status"] in ("equal", "different"):
-        if (set(partner or ()) != {"run", "attempt", "commit", "reused_objects"}
-                or any(type(partner[key]) is not int or partner[key] < 0 for key in ("run", "attempt", "reused_objects"))
-                or not SHA.fullmatch(str(partner["commit"]))):
-            raise ValueError(f"The {rid} finding names no valid partner")
+    if not (compared_stores(record) if rid == WINDOWS_RID else compared_library(record)):
+        raise ValueError(f"The {rid} finding names no valid partner")
     key = record["key"]
     if key is not None and (record["status"] not in SAVED_STATUSES or rid not in STORED_RIDS
                             or not re.fullmatch(store_key(rid, DIGEST, run_id), key)):
         raise ValueError(f"The {rid} finding names a key that run {run_id} may not save")
     return record
+
+
+def compared_library(record):
+    """Whether the finding names the run with the library it compared, which only a run without a partner leaves out."""
+    partner = record["partner"]
+    if partner is None:
+        return record["status"] not in ("equal", "different")
+    return (set(partner) == {"run", "attempt", "commit", "reused_objects"} and SHA.fullmatch(str(partner["commit"])) is not None
+            and all(type(partner[key]) is int and partner[key] >= 0 for key in ("run", "attempt", "reused_objects")))
+
+
+def compared_stores(record):
+    """Whether the finding says what it compared, which it only leaves out where no store was filled."""
+    partner, status = record["partner"], record["status"]
+    if partner is None:
+        planted = all(name.startswith("planted/") for name in record["differences"])
+        return record["key"] is None and status != "equal" and planted
+    if set(partner) != {"stored", "stored_objects", "job_objects"}:
+        return False
+    stored, *counts = (partner[key] for key in ("stored", "stored_objects", "job_objects"))
+    return (all(type(count) is int and count >= 0 for count in counts) and any(counts)
+            and (stored is None and not counts[0] or type(stored) is int and stored > 0) and (status != "equal" or counts[0] > 0))
 
 
 def read_findings(folder, head, run_id, problems):
@@ -140,13 +160,25 @@ def landings(good, head):
 
 
 def subject(rid, run_id):
+    if rid == WINDOWS_RID:
+        return f"The byte check of {run_url(run_id)} refused the `{rid}` object cache. "
     return f"The byte check of {run_url(run_id)} found that `{rid}` files built from nothing differ from those of "
 
 
+def compared(rid, partner):
+    """What stood against what, after the subject."""
+    if rid != WINDOWS_RID:
+        return f"{run_url(partner['run'])}, which reused {partner['reused_objects']} objects."
+    if partner is None:
+        return "The cases below were planted on the real cl, and ccache or the comparison did not see them."
+    stored = f" {partner['stored_objects']} with the copy that {run_url(partner['stored'])} stored and" if partner["stored"] else ""
+    return (f"Objects with one key differ outside their time stamp. It compared{stored} {partner['job_objects']} of the build job "
+            "with those of the world data job, all compiled from nothing.")
+
+
 def switch_body(rid, finding, run_id):
-    partner = finding["partner"]
     lines = [
-        f"{subject(rid, run_id)}{run_url(partner['run'])}, which reused {partner['reused_objects']} objects.",
+        f"{subject(rid, run_id)}{compared(rid, finding['partner'])}",
         "", "Differing files", "", *(f"- `{name}`" for name in finding["differences"]), "",
         f"Builds of {rid} now compile every object. The pull request that repairs the cause should close this issue.", "",
     ]

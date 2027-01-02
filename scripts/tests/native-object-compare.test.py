@@ -2,11 +2,12 @@
 """Exercise the byte check of a library run against owned stages and a fake GitHub."""
 
 import json
+import shutil
 import unittest
 
 from side_by_side import SideBySide
 from native_object_fixture import MAC_NOTICE_INPUTS, RID, TODAY, Fixture
-from native_object_policy import LINUX_RIDS, MAC_RID, store_key
+from native_object_policy import FILL_RECORD, LINUX_RIDS, MAC_RID, WINDOWS_RID, store_key
 from native_stage import library_path, read_inventory, symbol_path, write_inventory
 
 MAC_OBJECT = "src/physics/CMakeFiles/Jolt.dir/body.cpp.o"
@@ -248,8 +249,92 @@ class CompareTests(Fixture):
         self.assertIsNone(self.compare(self.stage("fresh", reused=3), code=1))
 
 
+class CompareWindowsTests(Fixture):
+    TOOLS, OTHER = "a" * 64, "b" * 64
+    OBJECT = "src/CMakeFiles/core.dir/ground.cpp.obj"
+
+    def object_of_cl(self, code, time):
+        path = f"D:\\a\\KhaozEngine\\KhaozEngine\\native\\out\\build\\windows-x64\\{self.OBJECT}".replace("/", "\\")
+        return b"\x64\x86\1\0" + time.to_bytes(4, "little") + b"\x01\x11\0\0\0\0" + path.encode() + b"\0" + code
+
+    def compare(self, build, worlddata, stored=None, *, fills=({}, {}), listed=None, code=0, ref="refs/heads/main"):
+        """Each store maps a key to the code of its object. The ccache here unpacks what is kept as it is."""
+        ccache, work = self.temp / "ccache", self.temp / "windows"
+        ccache.write_text('#!/bin/sh\ncp "$2" ccache-result.o; ! grep -q broken "$2"\n')
+        ccache.chmod(0o755)
+        shutil.rmtree(work, ignore_errors=True)
+        for job, changes in zip(("build", "worlddata"), fills):
+            (work / "fills" / job).mkdir(parents=True)
+            if changes is not None:
+                (work / "fills" / job / FILL_RECORD).write_text(
+                    json.dumps({"tools": self.TOOLS, "failed": [], "error": "", **changes}))
+        for time, (name, store) in enumerate((("fresh/build", build), ("fresh/worlddata", worlddata), ("stored", stored or {}))):
+            for key, contents in store.items():
+                entry = work / name / key / (key * 39)
+                entry.parent.mkdir(parents=True)
+                entry.write_bytes(self.object_of_cl(contents, time))
+        prefix = store_key(WINDOWS_RID, self.TOOLS, "")
+        (self.host / f"actions_caches?key={prefix}&ref=refs_heads_main").write_text(
+            json.dumps({"total_count": int(stored is not None if listed is None else listed)}))
+        finding = work / "finding.json"
+        outputs = self.run_script(
+            "compare-windows", "--fills", str(work / "fills"), "--objects", str(work / "fresh"), "--stored", str(work / "stored"),
+            "--restored", f"{prefix}41" if stored else "", "--ccache", str(ccache), "--finding", str(finding), code=code,
+            GITHUB_REF=ref, GITHUB_RUN_ID="77")
+        record = json.loads(finding.read_text())
+        self.assertEqual((record["status"], WINDOWS_RID, self.commit), (outputs["status"], record["rid"], record["commit"]))
+        saved = record["partner"] is not None and record["status"] in ("equal", "no-partner") and ref == "refs/heads/main"
+        self.assertEqual(f"{prefix}77" if saved else None, record["key"])
+        return record["status"], record["differences"], record["partner"]
+
+    def test_it_compares_both_jobs_with_each_other_and_with_the_stored_copy(self):
+        name = f"objects/win-x64/{self.OBJECT}"
+        for case, stores, options, expected in (
+            ("the first landing", ({"a": b"1"}, {"a": b"1"}), {}, ("no-partner", [], (None, 0, 1))),
+            ("all are equal", ({"a": b"1", "b": b"2"}, {"a": b"1"}, {"a": b"1", "b": b"2"}), {}, ("equal", [], (41, 2, 1))),
+            ("on a branch", ({"a": b"1"}, {"a": b"1"}, {"a": b"1"}), {"ref": "refs/heads/feature/x"}, ("equal", [], (41, 1, 1))),
+            ("an old object is stored", ({"a": b"1"}, {"b": b"1"}, {"a": b"0"}), {"code": 1}, ("different", [name], (41, 1, 0))),
+            ("the jobs differ", ({"a": b"1"}, {"a": b"0"}), {"code": 1}, ("different", [name], (None, 0, 1))),
+            ("a new option of every object", ({"a": b"1"}, {"a": b"1"}, {"b": b"0"}), {}, ("no-partner", [], (41, 0, 1))),
+        ):
+            with self.subTest(case):
+                status, differences, partner = self.compare(*stores, **options)
+                self.assertEqual(expected, (status, differences, tuple(partner.values())))
+
+    def test_what_says_nothing_about_the_objects_keeps_nothing(self):
+        one = {"a": b"1"}
+        planted = {"failed": ["A comment in a header"]}
+        for case, stores, options, status, differences in (
+            ("a planted case failed", (one, {}), {"fills": ({}, planted), "code": 1}, "different", ["planted/A comment in a header"]),
+            ("other tools", (one, one), {"fills": ({}, {"tools": self.OTHER})}, "no-partner", []),
+            ("one job could use no ccache", (one, {}), {"fills": ({}, {"tools": ""})}, "no-partner", []),
+            ("neither could", ({}, {}), {"fills": ({"tools": ""}, {"tools": ""})}, "no-partner", []),
+            ("the planted cases could not run", (one, {}), {"fills": ({}, {"error": "x"}), "code": 1}, "unreadable", []),
+            ("a job left no record", (one, one), {"fills": ({}, None), "code": 1}, "unreadable", []),
+            ("a stored copy that was not restored", (one, one), {"listed": True, "code": 1}, "unreadable", []),
+            ("an entry that cannot be unpacked", (one, {"a": b"broken"}), {"code": 1}, "unreadable", []),
+            ("no common key", (one, {"b": b"1"}), {"code": 1}, "unreadable", []),
+            ("a job without objects", (one, {}), {"code": 1}, "unreadable", []),
+        ):
+            with self.subTest(case):
+                self.assertEqual((status, differences, None), self.compare(*stores, **options))
+
+    def test_the_objects_are_fetched_only_where_both_jobs_filled_with_the_same_tools(self):
+        for case, fills, expected in (
+            ("both filled", ({}, {}), self.TOOLS), ("other tools", ({}, {"tools": self.OTHER}), ""),
+            ("no ccache", ({"tools": ""}, {"tools": ""}), ""), ("a planted case failed", ({"failed": ["A case"]}, {}), ""),
+            ("the cases could not run", ({}, {"error": "x"}), ""),
+        ):
+            with self.subTest(case):
+                folder = self.temp / "fills"
+                for job, changes in zip(("build", "worlddata"), fills):
+                    (folder / job).mkdir(parents=True, exist_ok=True)
+                    (folder / job / FILL_RECORD).write_text(json.dumps({"tools": self.TOOLS, "failed": [], "error": "", **changes}))
+                self.assertEqual({"tools": expected}, self.run_script("windows-tools", str(folder)))
+
+
 def load_tests(loader, _tests, _pattern):
-    return SideBySide(loader.loadTestsFromTestCase(CompareTests))
+    return SideBySide(loader.loadTestsFromTestCase(case) for case in (CompareTests, CompareWindowsTests))
 
 
 if __name__ == "__main__":

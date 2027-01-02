@@ -21,8 +21,8 @@ from packed_gpu_gate_workflows import Document, STATUS, status_checked
 ScopedRun = runpy.run_path(str(Path(__file__).with_name("ci-product-build.test.py")))["ScopedRun"]
 PRODUCT = Document("product-ci.yml", (ROOT / ".github/workflows/product-ci.yml").read_text(encoding="utf-8")).read()
 JOBS = PRODUCT["jobs"]
-BUILDS = tuple(f"native-build-{rid}" for rid in (*policy.LINUX_RIDS, *policy.TAKEOVER_RIDS))
-COMPARES = tuple(f"native-object-bytes-{rid}" for rid in policy.LINUX_RIDS)
+BUILDS = tuple(f"native-build-{rid}" for rid in policy.COMPARED_RIDS)
+COMPARES = tuple(f"native-object-bytes-{rid}" for rid in policy.STORED_RIDS)
 MAC_COMPARE = f"native-object-bytes-{policy.MAC_RID}"
 LIBRARY_ROSTER = {"test-secrets", "scope", *BUILDS, "native-worlddata", "native-pack", "native-smoke", "native-smoke-unsupported",
                   *COMPARES, MAC_COMPARE, "ci-passed"}
@@ -52,16 +52,48 @@ def steps_that_run(job, run):
 
 class ReuseTests(unittest.TestCase):
     ROWS = ("native-build-linux-x64", "native-build-linux-arm64", "native-worlddata")
+    WINDOWS = ("native-build-win-x64", "native-worlddata")
+    SYSTEMS = {"linux-x64": "Linux", "linux-arm64": "Linux", "osx-arm64": "macOS", "win-x64": "Windows"}
 
     def test_only_a_platform_that_scope_allows_restores_and_nothing_else_writes(self):
-        for job in self.ROWS:
-            restore = step(job, "id", "objects")
-            self.assertIs(True, restore["continue-on-error"])
-            for rid in (*policy.LINUX_RIDS, "win-x64", "osx-arm64"):
-                for allowed in ([], ["linux-x64"], list(policy.LINUX_RIDS)):
-                    with self.subTest(job=job, rid=rid, allowed=allowed):
-                        run = ScopedRun({"matrix.rid": rid, "needs.scope.outputs.reuse-objects": json.dumps(allowed)})
-                        self.assertEqual(rid in allowed, run.holds(run.condition(restore["if"])))
+        for job in (*self.ROWS, "native-build-win-x64"):
+            restore, tools = step(job, "id", "objects"), step(job, "id", "windows-tools")
+            self.assertEqual([True, True], [restore["continue-on-error"], tools["continue-on-error"]])
+            self.assertLess(JOBS[job]["steps"].index(tools), JOBS[job]["steps"].index(restore))
+            for rid, system in self.SYSTEMS.items():
+                for allowed in ([], ["linux-x64"], list(policy.STORED_RIDS)):
+                    for digest in ("", "a" * 64) if rid == "win-x64" else ("",):
+                        with self.subTest(job=job, rid=rid, allowed=allowed, digest=digest):
+                            run = ScopedRun({"matrix.rid": rid, "runner.os": system, "steps.windows-tools.outputs.digest": digest,
+                                             "needs.scope.outputs.reuse-objects": json.dumps(allowed)})
+                            self.assertEqual(rid in allowed and (rid != "win-x64" or bool(digest)), run.holds(run.condition(restore["if"])))
+                            self.assertEqual(rid in allowed and rid == "win-x64", run.holds(run.condition(tools["if"])))
+
+    def test_a_windows_build_reuses_what_was_restored_and_only_a_library_run_fills(self):
+        tools = {"steps.tools.outputs.cmake": "cmake.exe", "steps.tools.outputs.ccache": "ccache.exe", "runner.os": "Windows"}
+        for job, mode in zip(self.WINDOWS, ("shipping", "worlddata")):
+            build = step(job, "id", "windows-build")
+            upload, = (item for item in JOBS[job]["steps"] if item.get("with", {}).get("name") in (
+                "native-objects-build-${{ matrix.rid }}", "native-objects-worlddata-${{ matrix.rid }}"))
+            self.assertGreater(JOBS[job]["steps"].index(upload), JOBS[job]["steps"].index(build))
+            for library, match, filled, objects in ((True, None, "true", "fill"), (True, None, "false", "fill"),
+                                                    (False, "native-objects-v2-1", None, "reuse"), (False, None, None, "")):
+                with self.subTest(job=job, library=library, match=match, filled=filled):
+                    run = ScopedRun({**tools, "inputs.native-library": library, "steps.objects.outputs.cache-matched-key": match,
+                                     "steps.windows-build.outputs.filled": filled})
+                    self.assertEqual((mode, objects, "ccache.exe"), (build["with"]["mode"], run.text(build["with"]["objects"]),
+                                                                     run.text(build["with"]["ccache"])))
+                    self.assertEqual(filled == "true", run.holds(run.condition(upload["if"])))
+            asked = step(job, "id", "windows-tools")
+            self.assertEqual((build["uses"], "tools", "cmake.exe", "ccache.exe"), (
+                asked["uses"], asked["with"]["mode"], *(ScopedRun(tools).text(asked["with"][name]) for name in ("cmake", "ccache"))))
+        action = Document("action.yml", (ROOT / ".github/actions/native-windows-test/action.yml").read_text(encoding="utf-8")).read()
+        last = action["runs"]["steps"][-1]
+        given = ScopedRun({"inputs.mode": "worlddata", "inputs.objects": "fill", "inputs.ccache": "ccache.exe",
+                           f"steps.{last['id']}.outputs.digest": "d", f"steps.{last['id']}.outputs.filled": "true"})
+        self.assertEqual(("worlddata", "fill", "ccache.exe"), tuple(given.text(last["env"][name]) for name in ("MODE", "OBJECTS", "CCACHE_EXE")))
+        self.assertEqual(("d", "true"), tuple(given.text(action["outputs"][name]["value"]) for name in ("digest", "filled")))
+        self.assertEqual('scripts/native-windows-ci.ps1 -Mode $env:MODE -Objects "$env:OBJECTS"', last["run"])
 
     def test_every_linux_build_runs_the_same_compiler_command_and_only_a_restore_reuses(self):
         # GitHub calls a restore that found nothing or broke a success too. Only one that worked names a key.
@@ -186,8 +218,7 @@ class ReuseTests(unittest.TestCase):
         self.assertEqual([], saves)
 
     def test_every_platform_but_windows_keeps_a_copy_of_its_build_tools(self):
-        systems = {"linux-x64": "Linux", "linux-arm64": "Linux", "osx-arm64": "macOS", "win-x64": "Windows"}
-        for rid, system in systems.items():
+        for rid, system in self.SYSTEMS.items():
             for job, kinds in ((f"native-build-{rid}", {"restore", "save"}), ("native-worlddata", {"restore"})):
                 with self.subTest(job=job, rid=rid):
                     run = dispatched(False, **{"github.event_name": "push", "matrix.rid": rid, "runner.os": system})
@@ -198,27 +229,35 @@ class ReuseTests(unittest.TestCase):
     def test_maintenance_trims_the_downloads_under_the_names_that_main_saves(self):
         gpu = Document("cross-platform-gpu.yml", (ROOT / ".github/workflows/cross-platform-gpu.yml").read_text(encoding="utf-8")).read()
         nuget, = (item for job in gpu["jobs"].values() for item in job.get("steps", []) if item.get("id") == "nuget-cache")
-        restore = {name: text.replace("${{ runner.os }}", "Windows") for name, text in nuget["with"].items()}
-        self.assertEqual(policy.NUGET_CACHE_PREFIX, restore["restore-keys"].strip())
-        names = [restore["key"]]
+        # Main saves the copy. One that started from the copy before it would hold every package that was ever needed.
+        for ref, earlier in (("refs/heads/main", ""), ("refs/pull/7/merge", policy.NUGET_CACHE_PREFIX)):
+            run = ScopedRun({"github.ref": ref, "runner.os": "Windows"})
+            self.assertEqual(earlier, run.text(nuget["with"]["restore-keys"]))
+        names = [nuget["with"]["key"].replace("${{ runner.os }}", "Windows")]
         names += [step(f"native-build-{rid}", "id", "build-tool-archives")["with"]["key"].replace("${{ matrix.rid }}", rid)
-                  for rid in policy.COMPARED_RIDS]
+                  for rid in policy.LANDING_RIDS]
         self.assertEqual(policy.DOWNLOAD_CACHE_PREFIXES, tuple(name.partition("${{")[0] for name in names))
 
     def test_the_save_and_the_restores_of_a_store_agree_on_all_that_github_compares(self):
         action = Document("action.yml", (ROOT / ".github/actions/native-object-store/action.yml").read_text(encoding="utf-8")).read()
         save, = (item["with"] for item in action["runs"]["steps"] if "cache/save" in item.get("uses", ""))
         self.assertEqual("${{ inputs.key }}", save["key"])
-        for job in self.ROWS:
+        for job in (*self.ROWS, "native-build-win-x64", "native-object-bytes-win-x64"):
             restore = step(job, "id", "objects")["with"]
-            for rid in policy.STORED_RIDS:
-                run = ScopedRun({"matrix.rid": rid, "needs.scope.outputs.objects-hash": "a" * 64, "github.run_id": "42"})
-                self.assertEqual(policy.store_key(rid, "a" * 64, 42), run.text(restore["key"]))
-                self.assertEqual(policy.store_key(rid, "a" * 64, ""), run.text(restore["restore-keys"]))
+            for rid in policy.STORED_RIDS if job != "native-object-bytes-win-x64" else ["win-x64"]:
+                windows = rid == "win-x64"
+                run = ScopedRun({"matrix.rid": rid, "needs.scope.outputs.objects-hash": "a" * 64, "github.run_id": "42",
+                                 "steps.windows-tools.outputs.digest": "b" * 64 if windows else None,
+                                 "steps.fills.outputs.tools": "b" * 64})
+                digest = ("b" if windows else "a") * 64
+                self.assertEqual(policy.store_key(rid, digest, 42), run.text(restore["key"]))
+                self.assertEqual(policy.store_key(rid, digest, ""), run.text(restore["restore-keys"]))
             # The version of a copy is made of the path as it is written and, on Windows, of this switch.
             self.assertEqual((save["path"], True), (restore["path"], restore["enableCrossOsArchive"]))
             self.assertIs(True, save["enableCrossOsArchive"])
             self.assertFalse(save["path"].startswith(("/", "~", "$")))
+            if job == "native-object-bytes-win-x64":
+                continue
             upload, = (item["with"] for item in JOBS[job]["steps"] if "actions/upload-artifact@" in item.get("uses", "")
                        and item["with"].get("name", "").startswith("native-objects-")
                        and item["with"]["name"].endswith("${{ matrix.rid }}"))
@@ -313,8 +352,7 @@ class LibraryRunTests(unittest.TestCase):
             self.assertEqual(wanted, run.holds(run.condition(lookup["if"])))
 
     def test_the_package_smoke_of_a_library_run_takes_no_scarce_machine(self):
-        for library, expected in ((True, set(policy.LINUX_RIDS)),
-                                  (False, {*policy.LINUX_RIDS, *policy.TAKEOVER_RIDS})):
+        for library, expected in ((True, set(policy.LINUX_RIDS)), (False, set(policy.COMPARED_RIDS))):
             run = dispatched(library)
             rows = run.value(JOBS["native-smoke"]["strategy"]["matrix"])["include"]
             self.assertEqual(expected, {row["rid"] for row in rows})
@@ -329,6 +367,42 @@ class LibraryRunTests(unittest.TestCase):
                                          ("different", "7", False), ("unreadable", "7", False)):
                 run = ScopedRun({"steps.compare.outputs.status": status, "steps.compare.outputs.reused": reused})
                 self.assertEqual(good, run.holds(run.condition(mark["if"])), (status, reused))
+
+    def test_the_windows_check_reads_both_jobs_and_writes_the_finding_that_maintenance_looks_for(self):
+        job = JOBS["native-object-bytes-win-x64"]
+        self.assertEqual(f"{policy.COMPARE_JOB}win-x64", job["name"])
+        fetched = {item["with"]["name"]: (item["with"]["path"], item.get("if")) for item in job["steps"]
+                   if "download-artifact@" in item.get("uses", "")}
+        kept = {item["with"]["name"].replace("${{ matrix.rid }}", "win-x64"): item["with"]["path"].splitlines()
+                for name in ReuseTests.WINDOWS for item in JOBS[name]["steps"] if "upload-artifact@" in item.get("uses", "")}
+        self.assertLessEqual(fetched.keys(), kept.keys())
+        temp, filled = "${{ runner.temp }}", "steps.fills.outputs.tools"
+        for store, results in zip(policy.STORE_JOBS, ("native-results-win-x64", "native-worlddata-results-win-x64")):
+            self.assertEqual((f"{temp}/fills/{store}", None), fetched.pop(results))
+            self.assertIn(f"${{{{ env.BUILD_DIR }}}}/{policy.FILL_RECORD}", kept[results])
+            self.assertEqual((f"{temp}/fresh/{store}", filled), fetched.pop(f"native-objects-{store}-win-x64"))
+        self.assertEqual({}, fetched)
+        restore, check = (step("native-object-bytes-win-x64", "id", name) for name in ("objects", "compare"))
+        self.assertEqual((filled, True), (restore["if"], restore["continue-on-error"]))
+        self.assertEqual("found", ScopedRun({"steps.objects.outputs.cache-matched-key": "found"}).text(check["env"]["RESTORED"]))
+        finding = f"{policy.FINDING}-win-x64"
+        upload, = (item for item in job["steps"] if item.get("with", {}).get("name") == finding)
+        self.assertTrue(status_checked(ScopedRun({}).condition(upload["if"])))
+        with tempfile.TemporaryDirectory() as folder:
+            python = Path(folder) / "python3"
+            python.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+            python.chmod(0o755)
+            output = Path(folder) / "output"
+            subprocess.run(["bash", "-e", "-c", check["run"]], check=True, env={
+                "PATH": f"{folder}{os.pathsep}{os.environ['PATH']}", "RUNNER_TEMP": "/temp", "GITHUB_OUTPUT": str(output),
+                "RESTORED": "", "CCACHE_EXE": "/tools/ccache"})
+            self.assertEqual(["-B", "scripts/native-object-cache.py", "compare-windows", "--fills", "/temp/fills", "--objects",
+                              "/temp/fresh", "--stored", restore["with"]["path"], "--restored", "", "--ccache", "/tools/ccache",
+                              "--finding", f"/temp/finding/{finding}.json"], output.read_text().splitlines())
+        mark = step("native-object-bytes-win-x64", "name", policy.EQUAL_STEP)
+        for status in ("equal", "no-partner", "different", "unreadable"):
+            run = ScopedRun({"steps.compare.outputs.status": status})
+            self.assertEqual(status == "equal", run.holds(run.condition(mark["if"])))
 
     def test_it_waits_its_turn_on_its_own_ref_and_never_cancels_a_running_one(self):
         def group(library, run_id, ref):
@@ -353,7 +427,7 @@ class TakeOverTests(unittest.TestCase):
         run = dispatched(True, **{"matrix.rid": rid, "matrix.takeover": True if taken else None,
                                   "needs.scope.outputs.native-domains": "platform;physics;worlddata"})
         run.values.update({"env.DOMAINS": "platform;physics;worlddata", "runner.os": "Linux" if taken else
-                           {"osx-arm64": "macOS", "win-x64": "Windows"}[rid]})
+                           ReuseTests.SYSTEMS[rid]})
         return steps_that_run(job, run)
 
     def test_a_taken_over_build_only_downloads_verifies_and_uploads_the_stage(self):
@@ -366,29 +440,22 @@ class TakeOverTests(unittest.TestCase):
                                   ("actions/upload-artifact", "khaoz-native-stage-${{ matrix.rid }}")], shown)
                 self.assertIn("verify-takeover", ran[2]["run"])
 
-    def test_the_world_data_row_of_a_taken_over_windows_stage_only_checks_the_original_result(self):
-        ran = self.row("native-worlddata", "win-x64", True)
-        self.assertEqual(["actions/checkout", ""], [item.get("uses", "").split("@")[0] for item in ran])
-        self.assertIn("world-data", ran[1]["run"])
-        self.assertIn("Take over", ran[1]["name"])
-        self.assertEqual("read", JOBS["native-worlddata"]["permissions"]["actions"])
-
     def test_the_recipe_moves_only_a_taken_over_platform_to_linux(self):
         recipe = step("scope", "id", "native-recipe")
-        for taken in ([], ["osx-arm64"], list(policy.TAKEOVER_RIDS)):
+        for taken in ([], ["osx-arm64"]):
             with self.subTest(taken=taken), tempfile.TemporaryDirectory() as directory:
                 output = Path(directory) / "output"
                 env = {key: "" for key in recipe["env"]} | {"TAKEN_OVER": json.dumps(taken) if taken else ""}
                 subprocess.run(["bash", "-eo", "pipefail", "-c", recipe["run"]], cwd=ROOT, check=True,
                                env={**os.environ, **env, "GITHUB_OUTPUT": str(output), "PYTHONDONTWRITEBYTECODE": "1"})
                 values = dict(line.split("=", 1) for line in output.read_text().splitlines())
-                for rid in policy.TAKEOVER_RIDS:
+                for rid in (policy.MAC_RID, policy.WINDOWS_RID):
                     row, = json.loads(values[f"{rid}-matrix"])["include"]
                     self.assertEqual(rid in taken, row.get("takeover", False))
                     self.assertEqual(rid in taken, row["runner"].startswith("ubuntu"))
-                physics = {row["rid"]: row for row in json.loads(values["physics-matrix"])["include"]}
-                self.assertNotIn("osx-arm64", physics)
-                self.assertEqual("win-x64" in taken, physics["win-x64"].get("takeover", False))
+                physics = json.loads(values["physics-matrix"])["include"]
+                self.assertEqual(set(policy.STORED_RIDS), {row["rid"] for row in physics})
+                self.assertFalse([row for row in physics if "takeover" in row])
 
 
 class ResolverContractTests(unittest.TestCase):

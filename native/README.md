@@ -8763,9 +8763,9 @@ definition or a renamed target it hands out an object with the old debug informa
 line markers of `cl` name. Each compile also passes ccache the folder of its target as `namespace`, which covers the two
 paths. The audit refuses a compile whose folder, `/Fd` or `/MP` would stay outside the key. The compiler check is a
 digest of every program and library beside `cl.exe`, because `cl.exe` only starts the libraries that compile, and of
-`INCLUDE` and `EXTERNAL_INCLUDE`, because the object lists their folders even when it uses none. ccache does not store
-the objects of Jolt there, which use a precompiled header, and the clang-cl sub-builds run without ccache. Product CI
-compiles Windows without the cache.
+`INCLUDE` and `EXTERNAL_INCLUDE`, because the object lists their folders even when it uses none. It also holds the folder
+of the checkout, with which every path in an object begins. ccache does not store the objects of Jolt there, which use a
+precompiled header, and the clang-cl sub-builds run without ccache.
 
 [`msvc-tools-digest.py`](scripts/msvc-tools-digest.py) says that digest in the developer shell, or why this machine can
 use no object cache, such as a ccache that does not start. `scripts/native-windows-ci.ps1` asks it before it reuses or
@@ -8775,14 +8775,16 @@ cannot be installed is left out of the Windows tools for the same reason.
 [`compare-object-stores.py`](scripts/compare-object-stores.py) compares the objects of the build job, of the world data
 job and of a stored copy wherever two of them hold one key. Only the time of the compile may differ, four bytes of the
 object header at offset 4, or at offset 8 after `/bigobj`. A difference, an entry that cannot be unpacked and stores
-without any common key are failures. A stored copy that shares no key with the run is a warning, because a new option of
-every object does that.
+without any common key are failures. Keys of the run that the stored copy does not hold are counted as new, never as
+equal. A stored copy that shares no key with the run is a warning, because a new option of every object does that.
 
 A fill first runs [`check-msvc-object-cache.py`](scripts/check-msvc-object-cache.py) on the real `cl`. It plants four
 changes that only the object records, each of which must compile again, and an old object that the comparison must find.
 It also checks that `cl` writes the time where the comparison leaves it out. Its table shows what ccache alone does,
-which fails nothing. The lint job runs the same check with Clang in the place of `cl`, so after a new MSVC only a fill
-tells. What a later `cl` records beyond this is found by the comparison alone.
+which fails nothing. When a case fails, the build goes on without ccache and leaves no objects. The names of the cases go
+into `object-fill.json` beside the test results, where the byte check finds them. The lint job runs the same check with
+Clang in the place of `cl`, so after a new MSVC only a fill tells. What a later `cl` records beyond this is found by the
+comparison alone.
 
 The receipt and RID inventory report `reused_objects` from that build's ccache statistics.
 The receipt also reports `cache_misses`, the compiled objects that went into the cache, forced compiles included.
@@ -8795,16 +8797,17 @@ all four RIDs to have been built by the run itself. Gate 3 requires zero in its 
 
 ### Object cache of Product CI
 
-The Linux jobs `Build: native-linux-<arch>` and `Test: native-worlddata-linux-<arch>` of a pull request
+The Linux and Windows jobs `Build: native-<rid>` and `Test: native-worlddata-<rid>` of a pull request
 or merge group restore the objects that `main` saved last and compile with `--objects`. Both jobs of a platform restore
 one store, which holds what both compiled in a library run, since ccache names an entry by its content key.
-The key is `native-objects-v2-<rid>-<hash>-<run id>`, restored by prefix. The hash
-covers the build recipe, the manylinux Dockerfile, its package lists and their install script. The folder is the
+The key is `native-objects-v2-<rid>-<hash>-<run id>`, restored by prefix. On Linux the hash
+covers the build recipe, the manylinux Dockerfile, its package lists and their install script. On Windows it is the
+digest of the Visual C++ tools, which the job reads before the restore. The folder is the
 ignored `native/out/native-objects`. GitHub offers a copy only to a job that names the same path, character for
 character, and a Windows job sees a copy of another system only with `enableCrossOsArchive`. So the save and every
 restore state both alike. Every other event compiles everything, and no pull request or merge group saves.
 
-A restore that finds nothing or breaks compiles everything. `actions/cache` unpacks a copy only after it has all of it,
+A restore that finds nothing or breaks compiles everything, on Windows without ccache. `actions/cache` unpacks a copy only after it has all of it,
 so a copy that is deleted while a job fetches it costs that job a warning and the time of a build or a download from the
 source. An unpacking that breaks, such as on a full disk, can leave half a folder. The jobs empty the object and NuGet
 folders when the restore names no key. The shader stages and the build tool archives carry their own digests.
@@ -8832,14 +8835,23 @@ The producing jobs warn and summarize when an upload, promotion or save fails.
 
 A library run is Product CI dispatched with `native-library`. It builds the native library alone: the four
 `Build: native-<rid>` jobs, the world data jobs, `Package: native`, the Linux package smokes, `Test: secrets`
-and `CI passed`. Linux compiles everything with `--objects DIR --compile-all`. `Test: native-object-bytes-linux-<arch>`
-then compares the library and symbols from nothing byte for byte with those that the landing tested, which can
+and `CI passed`. Linux and Windows compile everything with `--objects DIR --compile-all`.
+`Test: native-object-bytes-linux-<arch>` then compares the library and symbols from nothing byte for byte with those that the landing tested, which can
 hold reused objects. The landing is the newest first-parent commit that changed `native/`, and its runs are the
 pull request and merge group runs whose head is that commit or one of its parents. Every one of them that holds a
 library is compared, and one that differs makes the result `different`. The job writes its finding into the artifact
 `native-object-compare-<rid>`. When all are equal, or no run has such a library, the finding of a run on `main` names
 the key under which the objects of that platform may be saved. When one differs the job is red, and the finding names
 the files and no key. Product CI saves no objects itself, since none of its jobs has a write right.
+
+`Test: native-object-bytes-win-x64` cannot compare libraries, because `cl` and its linker write their time and a new debug
+ID into each. It compares the objects of the build job and of the world data job with each other and with the stored
+copy, apart from the time of the compile. An Ubuntu runner can do that, since an entry of ccache does not depend on the
+system. Its finding is `equal` when stored objects were compared and none differs, and `no-partner` when there is no
+stored copy with a common key. Both name the key for the objects of this run. It is `different` when an object differs or
+a planted case failed, and then it names them. When the two jobs had other Visual C++ tools, or one could use no ccache,
+nothing is compared and the finding names no key, which fails nothing. A job without a record, an entry that cannot be
+unpacked, no common key between any two stores and a stored copy that GitHub lists but did not hand over are `unreadable`.
 
 Another pull request can build the same native inputs, so its run says nothing about the library that landed. It
 stands in only where no run of the landing holds a library, because it built none or its artifact expired after
@@ -8859,15 +8871,14 @@ gh workflow run product-ci.yml --ref main -f native-library=true
 ```
 
 The command compiles all four platforms from nothing. The separate library run started by a push to `main`
-can take over Windows and macOS stages on a Linux runner when a stage exists whose source has the same
-repository tree and native inputs as this commit. The Windows stage requires zero reused objects. A Mac stage
-keeps its verified count, including a positive one, through `Package: native`. A merge group that
+can take over the Mac stage on a Linux runner when a stage exists whose source has the same
+repository tree and native inputs as this commit. The stage keeps its verified count of reused objects, including a
+positive one, through `Package: native`. Windows is always built from nothing, because that fills its store. A merge group that
 reused its pull request run leaves no other stage. A stage of another tree is built again, even with the same
 native inputs. `Scope` looks first at the runs of this commit and of its parents. A search that takes over
 six minutes ends with no stage. The build job checks the tree again, names this commit in the
 inventory entry's `source`, keeps the origin in `taken_over` as its run, attempt and commit, and uploads the stage
-under the usual name. No Mac or Windows machine runs. `Test: native-worlddata-win-x64` then checks that the job of
-that name passed in the run and attempt that made the stage. Without such a stage the job builds as always.
+under the usual name. No Mac runs. Without such a stage the job builds as always.
 
 The library runs of one ref share the concurrency group `product-ci-native-library-<ref>`. A running one is
 never cancelled, and a newer one replaces a waiting one, since it contains the older sources. A rerun joins the
@@ -8917,39 +8928,40 @@ objects and the downloads that `DOWNLOAD_CACHE_PREFIXES` names, which are the Wi
 archives of Linux and macOS. An older copy goes as soon as GitHub lists a newer one, and a copy without a newer one
 stays. `CACHE_KINDS` also lists the former names of a store. Their copies go with the first copy under the present name.
 It trims even when no library is due. A branch that still needs an older download goes on without it. On Windows that
-took about 15 seconds more for NuGet, which starts from the newest copy. A new NuGet copy holds all that the one before
-held, so its name carries a number. Raise it when the copy passes 2 GB, and the next copy starts from an empty folder.
-Windows keeps no copy of its build tools, because its jobs needed 12 to 16 seconds to restore and install them and 5 to
+took about 15 seconds more for NuGet, which starts from the newest copy. On `main` it starts from an empty folder, so the
+copy that `main` saves holds what one restore needs and never grows by what is no longer used. Windows keeps no copy of its build tools, because its jobs needed 12 to 16 seconds to restore and install them and 5 to
 10 to install them straight from their releases.
 An incomplete or failed cache listing
 leaves the copies alone. If the pages disagree, maintenance logs the deferral and exits successfully unless a
 difference purge is due. A failed list request leaves the job red. A copy already removed counts as deleted.
 A due library run also supplies its `native-object-compare-<rid>` artifacts as data. When a `status` says
 `different` it deletes all entries of that platform created at or before the end of that run and opens the switch
-issue, or comments on the open one, with the differing files and every landing since the last good comparison of
-a library run. A comparison is good when the bytes were equal to
-those of the landing and a run of the landing reused objects, since any other says nothing about the cache. It
+issue, or comments on the open one, with the differing files, what was compared with what and every landing since the
+last good comparison of a library run. A comparison is good when the bytes were equal to
+those of the landing and a run of the landing reused objects, since any other says nothing about the cache. On Windows it
+is good when stored objects were compared and were equal. Maintenance
 reports a difference once, also after the issue was closed. A library run that failed for any other reason reports
 no difference. When GitHub lets the job down it leaves no mark, and the next one tries again.
 
-The caches may hold 8 GB at their highest moment, and GitHub's limit is 10 GB. One copy of each comes to 4.4 GB, as
-measured on 2 January 2027: the two Linux stores 1.62 GB, the Mac objects 0.54 GB, the sanitizer objects 0.47 GB, a fresh
-copy of the Windows NuGet packages about 0.6 GB, the build tool archives 0.21 GB, the shader stages 0.12 GB and the other
-caches 0.84 GB. The highest moment is 7.2 GB. Then one Linux store, the Mac objects, the sanitizer objects, NuGet, the
-build tool archives and the shader stages are there twice, because a landing has changed the inputs of all of them and
-maintenance has not run yet. Nothing trims the other caches. GitHub drops a copy of them that no job has used for seven
-days, and a new lint image adds 0.5 GB until then.
+The caches may hold 8 GB at their highest moment, and GitHub's limit is 10 GB. One copy of each comes to 5.1 GB, as
+measured on 2 January 2027: the two Linux stores 1.62 GB, the Windows store 0.71 GB, the Mac objects 0.54 GB, the
+sanitizer objects 0.47 GB, a fresh copy of the Windows NuGet packages about 0.6 GB, the build tool archives 0.21 GB, the
+shader stages 0.12 GB and the other caches 0.84 GB. The highest moment is 7.9 GB. Then the larger Linux store, the Mac
+objects, the sanitizer objects, NuGet, the build tool archives and the shader stages are there twice, because a landing
+has changed the inputs of all of them and maintenance has not run yet. Only one object store is ever there twice.
+A new lint image adds 0.5 GB for up to seven days, which passes the 8 GB when it falls into that moment. Nothing trims the
+other caches, and GitHub drops a copy of them that no job has used for seven days.
 [GitHub evicts archives in order of oldest access](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#usage-limits-and-eviction-policy)
 when the cache exceeds its quota. An evicted archive can cost a rebuild. The same object checks still apply to any
-cache hit. Count the highest moment again before you add a cache. Windows has no object store.
+cache hit. Count the highest moment again before you add a cache.
 
 Three things turn reuse off, and `Scope` reads them in each pull request and merge group run.
 
-- The newest comparison verdict on `main`. Linux reuses only when its byte check in the latest library run succeeded, or was
+- The newest comparison verdict on `main`. Linux and Windows reuse only when their byte check in the latest library run succeeded, or was
   skipped in a run where nothing failed. A red check, a check skipped because a build or a world data job failed,
   and a cancelled run offer no reuse. While a run is being rerun it offers none either, since its verdict is open.
   A run that has not finished its first attempt is passed over, and so is a waiting run that a newer one replaced,
-  which has no job. Without any library run there is no Linux cache, so reuse stays allowed. Mac reuse starts
+  which has no job. Without any library run there is no store, so reuse stays allowed. Mac reuse starts
   once a clean comparison with a partner succeeds and follows the Mac verdict described above.
 - An open issue with the label `native-object-cache-off`, for the platforms its title names, such as `linux-x64`.
   A title that names none turns off every platform. Only people with write access can set the label.
@@ -8964,8 +8976,9 @@ the landing exists, whatever other pull requests build. Reuse then stays off unt
 green comparison. The pull request run of that landing compiled everything, since reuse was off, and ran the same
 compiler commands, so it is an honest partner. Once the artifact of the landing has expired, after seven days, the
 wrong library can no longer be compared. A Linux comparison can then take another run or find no partner and allow
-Linux reuse again. The Mac requires a successful clean comparison with a partner. The issue also holds reuse off until
-someone closes it.
+Linux reuse again. The Mac requires a successful clean comparison with a partner. On Windows the difference deletes the
+stored objects, so the next library run has only its two jobs to compare. The issue also holds reuse off until someone
+closes it.
 
 Let the pull request that repairs the cause close the switch issue (`Closes #<number>`). Reuse then comes back by itself
 with the first green library run after the landing, and every day that the issue stays open longer costs each pull

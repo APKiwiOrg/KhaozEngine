@@ -200,6 +200,13 @@ jobs:
           key: ${{ steps.report.outputs.linux-arm64 }}
           run-id: ${{ steps.due.outputs.run }}
           github-token: ${{ github.token }}
+      - uses: ./.github/actions/native-object-store
+        if: steps.report.outputs.win-x64
+        with:
+          rid: win-x64
+          key: ${{ steps.report.outputs.win-x64 }}
+          run-id: ${{ steps.due.outputs.run }}
+          github-token: ${{ github.token }}
       # A finding that was refused stays refused, so its run is done too. Without the mark the next job tries again.
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: steps.due.outputs.run && steps.report.outputs.done == 'true'

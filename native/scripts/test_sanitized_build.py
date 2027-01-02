@@ -1,6 +1,9 @@
 """A build reuses an object only while a fresh compile would give the same one."""
 
+from contextlib import redirect_stdout
 from importlib import import_module
+import io
+import json
 import os
 from pathlib import Path
 import shutil
@@ -204,16 +207,17 @@ class WindowsObjectStores(unittest.TestCase):
 
     def test_each_pair_of_stores_is_counted_and_a_difference_names_its_object(self):
         same, old, new = windows_object("D:\\same.obj"), windows_object("D:\\x\\a.obj", code=b"1"), windows_object("D:\\x\\a.obj")
-        for stores, counts in ((({"a": new}, {"a": old}), (0, 0, 1, 1)),
-                               (({"a": new, "b": same, "c": same}, {"b": same}, {"a": old, "c": same}), (2, 1, 1, 0)),
-                               (({"b": same}, {"a": new, "b": same}, {"a": old, "d": same}), (1, 1, 1, 0))):
+        # The last count is of the keys that are new beside the stored copy. None of them may pass for an equal one.
+        for stores, counts in ((({"a": new}, {"a": old}), (0, 0, 1, 1, 1)),
+                               (({"a": new, "b": same, "c": same}, {"b": same}, {"a": old, "c": same}), (2, 1, 1, 0, 1)),
+                               (({"b": same, "e": same}, {"a": new, "b": same}, {"a": old, "d": same}), (1, 1, 1, 0, 2))):
             with self.subTest(counts):
                 self.assertEqual((*counts, ["D:/x/a.obj"], False), self.compare(*stores))
 
     def test_a_stored_copy_without_a_common_key_is_said_and_passes(self):
         same = windows_object("D:\\same.obj")
         found = self.compare({"a": same}, {"a": same}, {"b": same})
-        self.assertEqual((0, 0, 1, 0, [], True), found)
+        self.assertEqual((0, 0, 1, 0, 1, [], True), found)
         self.assertIn("**No object of the stored copy was compared", STORES.report(found))
 
     def test_what_cannot_be_compared_is_a_failure(self):
@@ -233,9 +237,9 @@ class WindowsObjectStores(unittest.TestCase):
         script(tools / "cl.exe", "exit 1")
         good = script(self.root / "good", f"echo ccache version {version}")
         other = script(self.root / "other", "echo ccache version 4.1")
-        spaced = self.root / "with space/native"
+        elsewhere, spaced = self.root / "checkout/native", self.root / "with space/native"
         for part in ("scripts", "ci"):
-            shutil.copytree(NATIVE / part, spaced / part, ignore=shutil.ignore_patterns("__pycache__"))
+            shutil.copytree(NATIVE / part, elsewhere / part, ignore=shutil.ignore_patterns("__pycache__"))
 
         def answer(ccache=good, path=f"{tools}{os.pathsep}{os.environ['PATH']}", native=NATIVE, **variables):
             return subprocess.run([sys.executable, "-B", native / "scripts/msvc-tools-digest.py", "--ccache", ccache],
@@ -243,13 +247,35 @@ class WindowsObjectStores(unittest.TestCase):
 
         first = answer()
         self.assertRegex(first.stdout, r"\A[0-9a-f]{64}\n\Z", first.stderr)
-        self.assertNotEqual(first.stdout, answer(INCLUDE="C:\\another SDK").stdout)
+        digests = [first, answer(INCLUDE="C:\\another SDK"), answer(native=elsewhere)]
+        self.assertEqual(3, len({digest.stdout for digest in digests}), "an include folder or the folder of the checkout is missing")
+        elsewhere.parent.rename(spaced.parent)
         for reason, refused in (("no cl", answer(path=os.environ["PATH"])), ("no ccache", answer("")),
                                 ("a ccache that does not start", answer(self.root / "absent")),
                                 ("another ccache", answer(other)), ("a path with a space", answer(native=spaced))):
             with self.subTest(reason):
                 self.assertEqual((True, ""), (refused.returncode != 0, refused.stdout))
                 self.assertEqual(1, len(refused.stderr.splitlines()), refused.stderr)
+
+    def test_the_record_of_a_fill_tells_a_doubt_from_a_case_that_failed(self):
+        version = read_recipe()["shipping"]["win-x64"]["build_tools"]["ccache"]["version"]
+        tools, record = self.root / "tools", self.root / "record.json"
+        tools.mkdir()
+        script(tools / "cl.exe", "exit 1")
+        script(self.root / "good", f"echo ccache version {version}")
+        for case, ccache, failed, code, expected in (
+                ("nothing failed", "good", [], 0, (True, [], False)),
+                ("a planted case failed", "good", ["A case"], 1, (True, ["A case"], False)),
+                # The real cases need a compiler, and this one fails.
+                ("the cases could not run", "good", None, 1, (True, [], True)),
+                ("no ccache", "absent", [], 1, (False, [], False))):
+            with (self.subTest(case), mock.patch.dict(os.environ, PATH=f"{tools}{os.pathsep}{os.environ['PATH']}"),
+                  mock.patch.object(sys, "argv", ["check", "--ccache", str(self.root / ccache), "--record", str(record)]),
+                  mock.patch.object(PLANTED, "plant", PLANTED.plant if failed is None else lambda _: failed),
+                  redirect_stdout(io.StringIO())):
+                self.assertEqual(code, PLANTED.main())
+                written = json.loads(record.read_text())
+                self.assertEqual(expected, (bool(written["tools"]), written["failed"], bool(written["error"])))
 
 
 if __name__ == "__main__":

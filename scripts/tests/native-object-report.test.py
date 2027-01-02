@@ -262,19 +262,21 @@ if args[:1] == ['api']:
                 self.assertEqual(deleted or set(), self.trim(name, code=int(deleted is None)))
 
     def publish_objects(self, *expired, run=900, missing=()):
-        for rid in LINUX:
+        for rid in policy.STORED_RIDS:
             for name in policy.store_artifacts(rid):
                 listed = [] if name in missing else [{"name": name, "expired": name in expired}]
                 self.answer(f"actions/runs/{run}/artifacts?name={name}&per_page=100", {"artifacts": listed})
 
     def test_it_hands_on_the_keys_of_the_run_that_is_due(self):
-        x64, arm64 = (policy.store_key(rid, "c" * 64, 900) for rid in LINUX)
+        x64, arm64, windows = (policy.store_key(rid, "c" * 64, 900) for rid in policy.STORED_RIDS)
         kept = dict(self.cache(950, policy.cache_prefix(RID), 0), key=x64)
         both = policy.store_artifacts(RID)
         for case, changes, expected in (
             ("both are equal", {}, {"linux-x64": x64, "linux-arm64": arm64}),
             ("one has no partner", {"status": "no-partner", "partner": None}, {"linux-x64": x64, "linux-arm64": arm64}),
             ("one names no key", {"key": None}, {"linux-arm64": arm64}),
+            ("Windows, after its first landing", {"key": None, "windows": (None, 0, 607)}, {"linux-arm64": arm64, "win-x64": windows}),
+            ("Windows, beside a stored copy", {"key": None, "windows": (870, 9, 607)}, {"linux-arm64": arm64, "win-x64": windows}),
             ("GitHub lists one already", {"listed": [kept]}, {"linux-arm64": arm64}),
             ("one artifact of the two is gone", {"expired": both[1:]}, {"linux-arm64": arm64}),
             ("one artifact was never there", {"missing": both[:1]}, {"linux-arm64": arm64}),
@@ -283,6 +285,11 @@ if args[:1] == ['api']:
                 changes = dict(changes)
                 self.list_caches([*self.entries, *changes.pop("listed", [])])
                 self.publish_objects(*changes.pop("expired", ()), missing=changes.pop("missing", ()))
+                if compared := changes.pop("windows", None):
+                    partner = dict(zip(("stored", "stored_objects", "job_objects"), compared))
+                    self.finding(policy.WINDOWS_RID, status="equal" if compared[0] else "no-partner", partner=partner, key=windows)
+                else:
+                    shutil.rmtree(self.findings / f"native-object-compare-{policy.WINDOWS_RID}", ignore_errors=True)
                 self.finding(**{"status": "equal", "key": x64, **changes})
                 self.finding("linux-arm64", status="equal", key=arm64)
                 self.report(stores=expected)
@@ -382,6 +389,45 @@ if args[:1] == ['api']:
         self.assertEqual(self.OLDER | {201}, deleted)
         issue, = self.opened(calls)
         self.assertEqual({rid}, policy.switched_off([{"title": issue[issue.index("--title") + 1]}]))
+
+    def test_a_windows_difference_deletes_its_store_and_says_what_was_compared(self):
+        rid, name = policy.WINDOWS_RID, "src/CMakeFiles/core.dir/ground.cpp.obj"
+        self.answer(policy.LIBRARY_RUNS, {"workflow_runs": []})
+        stored = {"stored": 870, "stored_objects": 1202, "job_objects": 607}
+        for case, differences, partner, said in (
+            ("a stored object", [f"objects/{rid}/{name}"], stored, (name, "1202", "607", "actions/runs/870")),
+            ("the two jobs", [f"objects/{rid}/{name}"], {**stored, "stored": None, "stored_objects": 0}, (name, "607")),
+            ("a planted case", ["planted/A comment in a header"], None, ("A comment in a header", "real cl")),
+        ):
+            with self.subTest(case):
+                self.list_caches([*self.entries, self.cache(301, policy.cache_prefix(rid), 2), self.cache(302, policy.cache_prefix(rid), 1)])
+                self.finding(rid, differences=differences, partner=partner)
+                calls, deleted = self.report()
+                self.assertEqual(self.OLDER | {301, 302}, deleted)
+                issue, = self.opened(calls)
+                self.assertEqual({rid}, policy.switched_off([{"title": issue[issue.index("--title") + 1]}]))
+                for expected in (*said, "actions/runs/900"):
+                    self.assertIn(expected, issue[-1])
+
+    def test_a_windows_finding_that_is_not_what_the_check_writes_is_refused(self):
+        rid, objects = policy.WINDOWS_RID, ["objects/win-x64/a.cpp.obj"]
+        key = policy.store_key(rid, "c" * 64, 900)
+        stored = {"stored": 870, "stored_objects": 2, "job_objects": 1}
+        for case, changes in (
+            ("the partner of a library", {"status": "equal"}),
+            ("a difference without a comparison", {"differences": objects, "partner": None}),
+            ("a file of the library", {"differences": ["lib/win-x64/khaoz_native.dll"], "partner": stored}),
+            ("markup in a planted case", {"differences": ["planted/`@everyone`"], "partner": None}),
+            ("equal without a comparison", {"status": "equal", "partner": None}),
+            ("equal without a stored copy", {"status": "equal", "partner": {"stored": None, "stored_objects": 0, "job_objects": 1}}),
+            ("nothing was compared", {"status": "no-partner", "partner": {**stored, "stored_objects": 0, "job_objects": 0}, "key": key}),
+            ("a key without a comparison", {"status": "no-partner", "partner": None, "key": key}),
+            ("a run that is no number", {"status": "equal", "partner": {**stored, "stored": "7; x"}}),
+        ):
+            with self.subTest(case):
+                self.finding(rid, **changes)
+                calls, deleted = self.report(code=1, done=True)
+                self.assertEqual(([], self.OLDER), (self.opened(calls), deleted))
 
     def test_a_difference_is_reported_once(self):
         self.finding()

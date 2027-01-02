@@ -111,8 +111,9 @@ auto accepted_documents() {
     return accepted;
 }
 
-// Together they compare every family, and one of them a window over a placed building and crossed floors without paint.
-constexpr std::array<std::uint32_t, 5> ordinary_mixes{58, 67, 94, 169, 233};
+// Together they compare every family. One has a window over a placed building and crossed floors without paint, and in
+// one the floors below a linked roof lie apart.
+constexpr std::array<std::uint32_t, 5> ordinary_mixes{67, 94, 169, 233, 247};
 // Borders nearer to zero than an exact number can be, and a plant over two floors of equal height.
 constexpr std::string_view rooms_on_tiny_cells = "rooms NotRepresentable";
 constexpr std::string_view ordinary_mix_refusals = "plants Ambiguous in 8, scene NotRepresentable in 4";

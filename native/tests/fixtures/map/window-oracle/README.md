@@ -224,7 +224,7 @@ reasons for it, and both are counted in a group of their own, with the roof and 
 
 | Reason | Where it comes from |
 |---|---|
-| A room past its ground | One of three made houses is scaled until its room reaches 4 cm past the ground of the map |
+| A room past its ground | One of three made houses is scaled until its room reaches 4 cm past the ground of the map. The side room of a split ceiling reaches past its yard, which matters in a mix with a roof |
 | Rooms over each other | A mix lays several maps over each other |
 
 Such a refusal is accepted only when the whole map refuses its rooms too. The roof is then still compared, without the rule.
@@ -278,7 +278,8 @@ separated. Only maps listed in the C# receipt contribute pair coverage. The host
 makes gaps and rejected maps fail the run.
 
 The ordinary run compares the fixed seeds of `ordinary_mixes`. Together they hold every family, and one of them has a
-window over a placed building and crossed floors. A family that none of them compares makes the run red, so choose the
+window over a placed building and crossed floors. In another one the floors below a linked roof lie apart, so its cells are
+drawn. A family that none of them compares makes the run red, so choose the
 seeds again after a new family, which changes what each seed holds. Every mix prints its families, also with
 `KE_MAP_WINDOW_ORACLE_EXPORT_ONLY=1`. `KE_MAP_WINDOW_ORACLE_MIX_SEEDS` takes a row of seeds instead of the list.
 

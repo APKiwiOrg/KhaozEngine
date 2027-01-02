@@ -37,7 +37,7 @@ import native_break_csharp as csharp
 from native_break_faults import CONTROL, ROOT, ControlFailure, Fault, Record, read_faults
 from native_break_runs import end_tree
 from native_break_work import contents, private_folder, run_folder
-from object_store_folder import held
+from native_gate.object_store_folder import held
 
 def kind_of(fault):
     return "C#" if fault.is_csharp else "own build" if cpp.wants_own_build(fault) else "guard"

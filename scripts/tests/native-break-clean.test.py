@@ -10,7 +10,7 @@ from native_break_cpp_fixture import BUILD, FIRST, CppFixture, fault
 
 sys.path.insert(0, str(ROOT / "scripts"))
 import native_break_clean
-from object_store_folder import LAUNCHER_RECORD
+from native_gate.object_store_folder import LAUNCHER_RECORD
 
 # The compiler gives the same code for it, so only a build that is not what its commands give now can fail with it.
 HARMLESS = fault("stored-is-a-sum", "stored.h", "value * 2", "value + value", "rows.kept", own_build=True)

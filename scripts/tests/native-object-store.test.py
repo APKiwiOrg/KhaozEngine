@@ -19,8 +19,8 @@ from native_gate import object_store, object_store_check
 from native_gate.children import Children, group_exists
 from native_gate.gate import Gate
 from native_gate.object_store import LAUNCHER, ObjectStore, StoreUnusable, empty_store
+from native_gate.object_store_folder import LAUNCHER_RECORD, emptied, held
 from native_gate.tools import Tools
-from object_store_folder import LAUNCHER_RECORD, emptied, held
 
 ROOT = Path(__file__).resolve().parents[2]
 PATHS = ROOT / "native/scripts/check-worktree-paths.py"
@@ -295,7 +295,7 @@ class RealToolchain(unittest.TestCase):
         before = header.stat().st_mtime_ns
         for _ in range(2):
             self.assertTrue(emptied(built.build))
-            subprocess.run([sys.executable, "-B", ROOT / "scripts/object_store_folder.py", built.build], check=True, capture_output=True)
+            subprocess.run([sys.executable, "-B", ROOT / "scripts/native_gate/object_store_folder.py", built.build], check=True, capture_output=True)
             self.assertFalse(emptied(built.build))
             shutil.rmtree(objects)
             objects.mkdir()

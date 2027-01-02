@@ -14,6 +14,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "scripts")]
+from native_gate import compiler_answers
 from native_gate.compiler_answers import THREADS, WORKS, CompilerAnswers
 from native_gate.configure_probes import CAPTURE, OVERRIDES, ProbeAnswers, apple_toolchain, seed_rows
 
@@ -283,6 +284,7 @@ class CompilerDetection(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(self.root / "cache")}))
+        self.which = self.enterContext(mock.patch.object(compiler_answers.shutil, "which", return_value=None))
 
     def answers(self, toolchain="one"):
         return CompilerAnswers(toolchain, "presets", ["gpu"], self.root)
@@ -296,7 +298,7 @@ class CompilerDetection(unittest.TestCase):
         for language, text in files.items():
             (made / f"CMake{language}Compiler.cmake").write_text(text)
         (made / "CMakeSystem.cmake").write_text("set(CMAKE_SYSTEM_LOADED 1)\n")
-        (folder / "CMakeCache.txt").write_text(f"//Test\n{THREADS}:INTERNAL={threads}\n")
+        (folder / "CMakeCache.txt").write_text(f"//Test\n{THREADS}:INTERNAL={threads}\n//Path\nCMAKE_OBJCOPY:FILEPATH=CMAKE_OBJCOPY-NOTFOUND\n")
         self.answers().publish(folder)
         return self.loaded()
 
@@ -318,6 +320,30 @@ class CompilerDetection(unittest.TestCase):
         record = self.answers().record
         record.write_text(record.read_text().replace("COMPILER_ID_RUN 1", "COMPILER_ID_RUN 2"))
         self.assertFalse(self.answers().load(self.root / "other"))
+
+    def test_a_tool_that_turned_up_since_is_found_out_anew(self):
+        self.assertTrue(self.publish()[0])
+        self.which.side_effect = lambda name: "/opt/objcopy" if name == "llvm-objcopy" else None
+        self.assertFalse(self.answers().load(self.root / "other"))
+
+    @unittest.skipUnless(sys.platform == "darwin", "The gate keeps the answers of Apple's compilers")
+    def test_cmake_has_the_same_cache_with_the_kept_answers(self):
+        source = self.root / "source"
+        source.mkdir()
+        (source / "CMakeLists.txt").write_text("cmake_minimum_required(VERSION 3.28)\nproject(one LANGUAGES C CXX OBJC OBJCXX)\n"
+                                               "find_package(Threads REQUIRED)\n")
+        answers = CompilerAnswers("one", "presets", ["gpu"], source)
+
+        def cache(name, *options):
+            folder = self.root / name
+            subprocess.run(["cmake", "-S", source, "-B", folder, "-G", "Ninja", *options], check=True, capture_output=True)
+            return (folder / "CMakeCache.txt").read_text().replace(str(folder), "")
+
+        found = cache("found")
+        answers.publish(self.root / "found")
+        kept = answers.load(self.root / "kept")
+        self.assertTrue(kept)
+        self.assertEqual(cache("kept", *kept), found)
 
 
 if __name__ == "__main__":

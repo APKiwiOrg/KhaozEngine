@@ -586,8 +586,9 @@ build folder. The gate starts a fresh unseeded configure if the same folder late
 
 Under the same conditions the gate keeps what CMake found out about the four compilers and about threads, in
 `compiler-answers` beside them. The key is the compiler, the SDK, the version of CMake, the presets and the domains. It
-keeps a detection only when every answer was yes, so a no is always found out anew. These answers leave other variables
-in CMake's cache than a detection does, so each toolchain has two keys of SDL answers, and each of them fills once.
+keeps a detection only when every answer was yes, so a no is always found out anew. When a tool that CMake missed is there
+by now, it detects again as well. CMake's cache is the same either way. A detection also leaves variables of its own that
+no cache holds, so each toolchain has two keys of SDL answers, and each of them fills once.
 
 The native build takes objects that another worktree compiled from the same input. The
 [object store](../native/README.md#object-store) says what makes an object equal, where the objects lie and how to empty

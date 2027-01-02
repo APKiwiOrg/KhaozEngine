@@ -9,9 +9,8 @@ import shutil
 import subprocess
 import time
 
-from object_store_folder import lock
-
 from .configure_probes import OVERRIDES, apple_toolchain
+from .object_store_folder import lock
 from .receipts import read_json, write_json
 from .tools import result_environment
 from .tree import GateError, digest

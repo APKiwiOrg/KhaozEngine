@@ -62,7 +62,6 @@ class Suites(GateCase):
             return [step.name for part in self.fixture.plan().parts for step in part.steps if step.name.startswith("Vulkan renderer ")]
 
         self.cache(suite, usual)
-        self.cache(f"recent/{suite}", {})
         before = parts(*[usual] * 5)
         self.assertCountEqual(parts(slow), before)
         self.assertEqual(read_json(self.fixture.times / suite), usual, "a gate of an older branch reads this file")

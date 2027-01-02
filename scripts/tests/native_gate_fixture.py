@@ -45,6 +45,7 @@ TOOLING_VERIFY_DEPENDENCY = "tools/ScriptProbe.Support"
 COPIED = ("scripts/ci-product-build.py", "scripts/world_data_projects.py", "scripts/build-release-tests.sh",
           "scripts/resolve-release-test-stage.sh", "build/WorldDataTestStage.targets",
           "scripts/check_conventions.py", "scripts/required_test_lists.py", "scripts/csharp_test_source.py", "scripts/managed_test_index.py",
+          "scripts/object_store_folder.py",
           "native/scripts/tidy-source.py", "native/scripts/lint_header.py")
 # Questions a run asks over and over are answered without starting Python.
 TOOL = """#!/bin/sh
@@ -507,6 +508,9 @@ class GateCase(unittest.TestCase):
         self.addCleanup(self.fixture.restore, self.fixture.git("rev-parse", "HEAD"))
 
     def cache(self, name, value):
+        if name.startswith(("classes/", "timings")):
+            # The middle of the last times would hide the value.
+            self.cache(f"recent/{name}", {})
         file = self.fixture.times / name
         if file.exists():
             self.addCleanup(file.write_bytes, file.read_bytes())

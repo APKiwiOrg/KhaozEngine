@@ -321,6 +321,10 @@ class CompilerDetection(unittest.TestCase):
         record.write_text(record.read_text().replace("COMPILER_ID_RUN 1", "COMPILER_ID_RUN 2"))
         self.assertFalse(self.answers().load(self.root / "other"))
 
+    def test_a_cache_folder_that_takes_no_file_is_no_reason_to_fail(self):
+        (self.root / "cache").write_text("")
+        self.assertFalse(self.publish()[0])
+
     def test_a_tool_that_turned_up_since_is_found_out_anew(self):
         self.assertTrue(self.publish()[0])
         self.which.side_effect = lambda name: "/opt/objcopy" if name == "llvm-objcopy" else None

@@ -5,8 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 
-from .children import AT_ONCE, end_groups
-from .object_store import LAUNCHER, SOCKET, StoreUnusable, answers
+from .object_store import LAUNCHER, StoreUnusable
 
 HIT, MISS = "compile job cache hit", "compile job cache miss"
 FILES = {
@@ -71,16 +70,11 @@ class _Folder:
 
 
 @contextlib.contextmanager
-def _daemon(store, socket, objects):
-    process = subprocess.Popen(store.daemon_command(socket, objects), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                               stderr=subprocess.DEVNULL, start_new_session=True)
-    try:
-        if not answers(socket, process):
+def _daemon(store, children, socket, objects):
+    with store.daemon(children, socket, objects) as scan:
+        if not scan:
             raise StoreUnusable("its scan daemon does not start")
-        yield {SOCKET: str(socket)}
-    finally:
-        end_groups([process.pid], AT_ONCE, process.poll)
-        process.wait()
+        yield scan
 
 
 def _expect(what, holds):
@@ -88,7 +82,7 @@ def _expect(what, holds):
         raise StoreUnusable(f"its check failed. {what}")
 
 
-def check(store, scratch):
+def check(store, children, scratch):
     """Raise StoreUnusable unless the cache of this toolchain holds what the gate relies on."""
     scratch = Path(os.path.realpath(scratch)) / "store-check"
     objects, other = scratch / "objects", scratch / "other"
@@ -96,10 +90,10 @@ def check(store, scratch):
     daemons = iter(range(100))
 
     def compiled(folder, *extra, into=objects):
-        with _daemon(store, scratch / f"s{next(daemons)}", into) as scan:
+        with _daemon(store, children, scratch / f"s{next(daemons)}", into) as scan:
             return folder.compile(into, scan, *extra)
 
-    with _daemon(store, scratch / "old", objects) as old:
+    with _daemon(store, children, scratch / "old", objects) as old:
         filled = first.compile(objects, old)
         taken, fresh = compiled(second), compiled(second, into=other)
         _expect("A second folder does not get the object of the first one", (filled[0], taken[0], fresh[0]) == (MISS, HIT, MISS))

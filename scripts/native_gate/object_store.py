@@ -99,19 +99,18 @@ class ObjectStore:
         return [f"-DCMAKE_PROJECT_khaoz_native_INCLUDE={root / HOOK}", f"-DKHAOZ_OBJECT_STORE={self.objects}",
                 f"-DKHAOZ_OBJECT_TOOLS={self.tools}", f"-DKHAOZ_OBJECT_SDK={self.sdk}"]
 
-    def prepare(self, scratch):
+    def prepare(self, children, scratch):
         """Make room, and let a toolchain that is new here prove itself before anything of it is used."""
         from .object_store_check import check
 
-        self._make_room()
-        self.objects.mkdir(parents=True, exist_ok=True)
-        if (read_json(self.checked) or {}).get("format") == FORMAT:
-            return
         try:
-            check(self, scratch)
+            self._make_room()
+            self.objects.mkdir(parents=True, exist_ok=True)
+            if (read_json(self.checked) or {}).get("format") != FORMAT:
+                check(self, children, scratch)
+                write_json(self.checked, {"format": FORMAT})
         except (OSError, subprocess.SubprocessError) as error:
-            raise StoreUnusable(f"its check could not run. {error}") from error
-        write_json(self.checked, {"format": FORMAT})
+            raise StoreUnusable(f"it could not be prepared. {error}") from error
 
     def _make_room(self):
         with lock(self.root, fcntl.LOCK_EX) as held:
@@ -123,19 +122,22 @@ class ObjectStore:
             if _size(self.objects) > FULL or shutil.disk_usage(self.root).free < ROOM:
                 shutil.rmtree(self.objects, ignore_errors=True)
 
-    def daemon_command(self, socket, objects=None):
-        """The process that reads each header once for all compiles of a build. It never looks at a file again."""
-        return [str(self.tools / "clang"), "-cc1depscand", "-serve", str(socket), "-cas-args", "-fcas-path", str(objects or self.objects)]
+    @contextlib.contextmanager
+    def daemon(self, children, socket, objects=None, **options):
+        """What lets the compiles inside share the process that reads each header once. It never looks at a file again."""
+        command = [str(self.tools / "clang"), "-cc1depscand", "-serve", str(socket), "-cas-args", "-fcas-path", str(objects or self.objects)]
+        with children.run(command, daemon=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                          **options) as process:
+            yield {SOCKET: str(socket)} if answers(socket, process) else {}
 
     @contextlib.contextmanager
     def session(self, children, scratch):
-        """The environment for one Ninja call, whose compiles share a scan daemon that ends with it."""
+        """The environment for one Ninja call, whose scan daemon ends with it."""
         socket = Path(scratch) / f"scan-{time.monotonic_ns()}"
         with lock(self.root, fcntl.LOCK_SH) as held:
-            # It holds the lock as long as it lives, so nobody empties the store under a compile.
-            with children.run(self.daemon_command(socket), daemon=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                              stderr=subprocess.DEVNULL, pass_fds=[held.fileno()]) as process:
-                yield {SOCKET: str(socket)} if answers(socket, process) else {}
+            # The daemon holds the lock as long as it lives, so nobody empties the store under a compile.
+            with self.daemon(children, socket, pass_fds=[held.fileno()]) as environment:
+                yield environment
 
 
 def answers(socket, process):

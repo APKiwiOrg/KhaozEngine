@@ -1,5 +1,6 @@
 """Share what CMake finds out about Apple's compilers between the configures of this host."""
 
+import contextlib
 import re
 import shutil
 
@@ -73,6 +74,11 @@ class CompilerAnswers:
 
     def publish(self, folder):
         """Keep the answers of a configure that succeeded, unless one of them was no or names the checkout."""
+        # The build is done without them, so a cache folder that takes no file is no reason to fail.
+        with contextlib.suppress(OSError):
+            self._publish(folder)
+
+    def _publish(self, folder):
         cache = (folder / "CMakeCache.txt").read_text(encoding="utf-8")
         if not re.search(rf"^{THREADS}:INTERNAL=1$", cache, re.M):
             return

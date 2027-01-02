@@ -110,7 +110,7 @@ class NativeCompile(Step):
         store, why = self.gate.object_store
         try:
             if store:
-                store.prepare(self.gate.temporary)
+                store.prepare(self.gate.children, self.gate.temporary)
         except StoreUnusable as error:
             return None, str(error)
         return store, why

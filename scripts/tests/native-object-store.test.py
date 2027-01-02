@@ -25,8 +25,14 @@ from native_gate.tools import Tools
 ROOT = Path(__file__).resolve().parents[2]
 PATHS = ROOT / "native/scripts/check-worktree-paths.py"
 TOOL = "#!/bin/sh\necho \"$0 $*\" >> {calls}\n{rest}\n"
-# A daemon that listens and never ends by itself.
-DAEMON = f"#!{sys.executable}\nimport pathlib, sys, time\npathlib.Path(sys.argv[3] + '.sock').touch()\ntime.sleep(60)\n"
+# A daemon that listens, says which process it is and never ends by itself.
+DAEMON = f"""#!{sys.executable}
+import os, pathlib, sys, time
+made = pathlib.Path(sys.argv[3] + ".new")
+made.write_text(str(os.getpid()))
+made.rename(sys.argv[3] + ".sock")
+time.sleep(60)
+"""
 
 
 def script(path, text):
@@ -35,10 +41,19 @@ def script(path, text):
     path.chmod(0o755)
 
 
+def fake_toolchain(folder, version="one"):
+    clang = folder / "toolchain/clang"
+    if not clang.exists():
+        script(clang, DAEMON)
+    return {name: version for name in object_store.TOOLCHAIN} | {"toolchain": [["", str(clang)]]}
+
+
 def fake_store(folder, version="one"):
-    tools = folder / "toolchain"
-    script(tools / "clang", DAEMON)
-    return ObjectStore({name: version for name in object_store.TOOLCHAIN} | {"toolchain": [["", str(tools / "clang")]]})
+    return ObjectStore(fake_toolchain(folder, version))
+
+
+def started_children(test, folder):
+    return test.enterContext(Children(test.enterContext(open(Path(folder, "part"), "w", encoding="utf-8"))))
 
 
 class Launcher(unittest.TestCase):
@@ -82,12 +97,13 @@ class Room(unittest.TestCase):
         self.enterContext(mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(self.folder)}))
         self.enterContext(mock.patch.object(object_store_check, "check"))
         self.free = self.enterContext(mock.patch("shutil.disk_usage", return_value=SimpleNamespace(free=object_store.ROOM)))
+        self.children = started_children(self, self.folder)
         self.store = fake_store(self.folder)
         self.object = self.store.objects / "object"
         script(self.object, "x" * 100_000)
 
     def left(self):
-        self.store.prepare(self.folder)
+        self.store.prepare(self.children, self.folder)
         return self.object.exists()
 
     def test_it_is_emptied_when_it_is_full_or_the_disk_is(self):
@@ -102,12 +118,12 @@ class Room(unittest.TestCase):
     def test_it_keeps_the_objects_of_one_toolchain(self):
         later = fake_store(self.folder, "two")
         self.assertNotEqual(later.key, self.store.key)
-        later.prepare(self.folder)
+        later.prepare(self.children, self.folder)
         self.assertFalse(self.store.folder.exists())
 
     def test_nobody_empties_it_under_a_build(self):
-        with mock.patch.object(object_store, "FULL", 0), open(self.folder / "part", "w", encoding="utf-8") as lock, Children(lock) as children:
-            with self.store.session(children, self.folder) as environment:
+        with mock.patch.object(object_store, "FULL", 0):
+            with self.store.session(self.children, self.folder) as environment:
                 self.assertTrue(Path(f"{environment[object_store.SOCKET]}.sock").exists())
                 self.assertTrue(self.left())
                 self.assertIsNone(empty_store())
@@ -117,29 +133,40 @@ class Room(unittest.TestCase):
         self.assertFalse(self.object.exists())
 
     def test_a_build_takes_no_daemon_that_still_lives(self):
-        with open(self.folder / "part", "w", encoding="utf-8") as lock, Children(lock) as children:
-            with self.store.session(children, self.folder) as old, self.store.session(children, self.folder) as new:
-                self.assertTrue(Path(f"{new[object_store.SOCKET]}.sock").exists())
-                self.assertNotEqual(old, new)
+        with self.store.session(self.children, self.folder) as old, self.store.session(self.children, self.folder) as new:
+            self.assertTrue(Path(f"{new[object_store.SOCKET]}.sock").exists())
+            self.assertNotEqual(old, new)
 
-    def test_the_daemon_ends_with_its_build_and_with_a_part_that_was_killed(self):
-        pid = self.folder / "pid"
-        with open(self.folder / "part", "w", encoding="utf-8") as lock, Children(lock) as children:
-            with children.run([self.store.tools / "clang", "", "", self.folder / "own"], daemon=True) as process:
-                self.assertTrue(object_store.answers(self.folder / "own", process))
-            self.assertFalse(group_exists(process.pid))
+    def test_a_cache_folder_that_takes_no_file_leaves_a_plain_build(self):
+        file = self.folder / "file"
+        file.touch()
+        with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(file)}), self.assertRaises(StoreUnusable):
+            fake_store(self.folder).prepare(self.children, self.folder)
+
+    def test_a_daemon_ends_with_its_compiles_and_with_a_part_that_was_killed(self):
+        own, left, ready = (self.folder / name for name in ("own", "left", "ready"))
+        with object_store_check._daemon(self.store, self.children, own, self.store.objects):
+            daemon = int(Path(f"{own}.sock").read_text())
+            self.assertTrue(group_exists(daemon))
+        self.assertFalse(group_exists(daemon))
         # A command that takes its time to end must not keep the daemon alive.
-        part = subprocess.Popen([sys.executable, "-B", "-c", (
-            "import sys, time\nfrom pathlib import Path\nfrom native_gate.children import Children\n"
-            f"with open({str(self.folder / 'part')!r}, 'w') as lock, Children(lock) as children:\n"
-            f"    with (children.run([{str(self.store.tools / 'clang')!r}, '', '', {str(self.folder / 'left')!r}], daemon=True) as daemon,\n"
-            "          children.run([sys.executable, '-c', 'import signal, time; signal.signal(signal.SIGINT, signal.SIG_IGN); time.sleep(9)'])):\n"
-            f"        Path({str(pid)!r}).write_text(str(daemon.pid))\n        time.sleep(60)")], cwd=ROOT / "scripts", stderr=subprocess.DEVNULL)
+        slow = "import signal, time; signal.signal(signal.SIGINT, signal.SIG_IGN); time.sleep(9)"
+        part = subprocess.Popen([sys.executable, "-B", "-c", f"""
+import pathlib, sys, time
+from native_gate.children import Children
+from native_gate.object_store import ObjectStore
+from native_gate.object_store_check import _daemon
+store = ObjectStore({fake_toolchain(self.folder)!r})
+with open({str(self.folder / "other")!r}, "w") as lock, Children(lock) as children:
+    with _daemon(store, children, pathlib.Path({str(left)!r}), store.objects), children.run([sys.executable, "-c", {slow!r}]):
+        pathlib.Path({str(ready)!r}).touch()
+        time.sleep(60)
+"""], cwd=ROOT / "scripts", stderr=subprocess.DEVNULL)
         self.addCleanup(part.wait)
         self.addCleanup(part.kill)
-        self.wait(lambda: pid.exists() and pid.read_text())
+        self.wait(ready.exists)
         part.kill()
-        self.wait(lambda: not group_exists(int(pid.read_text())), 5)
+        self.wait(lambda: not group_exists(int(Path(f"{left}.sock").read_text())), 5)
 
     def wait(self, condition, seconds=60):
         deadline = object_store.time.monotonic() + seconds
@@ -263,26 +290,27 @@ class RealToolchain(unittest.TestCase):
         if self.store is None:
             self.skipTest(why)
         self.folder = self.enterContext(tempfile.TemporaryDirectory(prefix="ke-gate-"))
+        self.children = started_children(self, self.folder)
 
     def test_this_toolchain_passes(self):
-        object_store_check.check(self.store, self.folder)
+        object_store_check.check(self.store, self.children, self.folder)
 
     def test_a_daemon_of_an_earlier_build_is_noticed(self):
         one = object_store_check._daemon
         living = []
 
         @contextlib.contextmanager
-        def reused(store, socket, objects):
+        def reused(store, children, socket, objects):
             if living and objects.name == "objects":
                 yield living[0]
                 return
-            with one(store, socket, objects) as scan:
+            with one(store, children, socket, objects) as scan:
                 if objects.name == "objects":
                     living.append(scan)
                 yield scan
 
         with mock.patch.object(object_store_check, "_daemon", reused), self.assertRaises(StoreUnusable):
-            object_store_check.check(self.store, self.folder)
+            object_store_check.check(self.store, self.children, self.folder)
 
     def test_an_emptied_store_gets_the_headers_of_a_build_back(self):
         objects = Path(self.folder, "key/objects")
@@ -310,7 +338,7 @@ class RealToolchain(unittest.TestCase):
         launcher = Path(self.folder, "launcher.sh")
         script(launcher, LAUNCHER.read_text().replace("LLVM_CACHE_PREFIX_MAPS=", "UNUSED="))
         with mock.patch.object(object_store_check, "LAUNCHER", launcher), self.assertRaisesRegex(StoreUnusable, "second folder"):
-            object_store_check.check(self.store, self.folder)
+            object_store_check.check(self.store, self.children, self.folder)
 
 
 if __name__ == "__main__":

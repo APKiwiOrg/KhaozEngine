@@ -221,6 +221,9 @@ path of the checkout. A program that needs one reads it when it runs, as the glT
 [`check-worktree-paths.py`](scripts/check-worktree-paths.py) looks for the path of a checkout in the definitions of every
 command and in every program.
 
+A file that assembler code takes in with `.incbin` is in no such comparison, and Ninja does not see it either. So no source
+may use it.
+
 **The scan daemon never looks at a file twice**, so a header that changed while it lives would bring back the old object.
 Each Ninja call gets a daemon of its own, behind a socket in the part's own temporary folder, which no earlier daemon can
 have. It ends with the call, also after an abort or a kill. An edit below `native/` during the build ends the run anyway.

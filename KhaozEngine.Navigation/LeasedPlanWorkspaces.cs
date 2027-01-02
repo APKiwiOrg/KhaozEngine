@@ -62,6 +62,32 @@ internal abstract class LeasedPlanWorkspaces : PathPlanWorkspaces
     /// <summary>Who may search in a tick, in a pool whose movers take turns.</summary>
     internal virtual PlanningTurns? Turns => null;
 
+    /// <summary>Whether a mover may begin its search now. One that may not waits in its row until then.</summary>
+    internal bool HasTurn(PlanningTurn turn)
+    {
+        using var call = new PoolCall(this);
+        if (_disposed) Turns!.Leave(turn);
+        ThrowIfDisposed();
+        AskFor(turn);
+        return turn.Searches;
+    }
+
+    /// <summary>Ends the wait of a mover that has no request.</summary>
+    internal void LeaveTurn(PlanningTurn turn)
+    {
+        using var call = new PoolCall(this);
+        Turns!.Leave(turn);
+    }
+
+    /// <summary>What the search of a mover may spend now. Counts a mover that begins to wait.</summary>
+    private protected int AskFor(PlanningTurn turn)
+    {
+        bool waited = turn.Waits == PlanningWait.Turn;
+        int work = Turns!.Ask(turn);
+        if (!waited && turn.Waits == PlanningWait.Turn) CountWait();
+        return work;
+    }
+
     /// <summary>The request that holds each slot.</summary>
     private protected LeasedPathRequest?[] Owners => _owners;
 

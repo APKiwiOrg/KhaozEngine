@@ -28,7 +28,7 @@ public sealed partial class MoveToRange
         if (next == WayBackTry.NewRoute)
         {
             _gaveUp = (waypoint, _follower.WaypointsPassed);
-            _follower.Reset<TPlanning>();
+            _follower.PlanAnew<TPlanning>();
         }
         else if (refused && next != WayBackTry.NewRouteLater) FallBackToRawRoute<TPlanning>();
         return steering;

@@ -24,12 +24,9 @@ internal sealed class GroundTurnWorkspaces(PathQueryBudget largestBudget)
     internal override int Admit(LeasedPathRequest request, int limit)
     {
         ThrowIfDisposed();
-        PlanningTurn turn = request.Turn!;
-        bool waited = turn.Waits == PlanningWait.Turn;
-        int work = Turns.Ask(turn);
-        if (!waited && turn.Waits == PlanningWait.Turn) CountWait();
+        int work = AskFor(request.Turn!);
         if (work == 0) return 0;
-        if (request.Slot < 0) Grant(request, turn.Place);
+        if (request.Slot < 0) Grant(request, request.Turn!.Place);
         return Math.Min(work, limit);
     }
 
@@ -53,7 +50,7 @@ internal sealed class GroundTurnWorkspaces(PathQueryBudget largestBudget)
     internal override void Release(LeasedPathRequest request)
     {
         if (request.Slot >= 0) Owners[request.Slot] = null;
-        Turns.Leave(request.Turn!);
+        if (request.Turn is { } turn) Turns.Leave(turn);
     }
 
     private protected override void RequireProfile(GroundNavigation navigation)

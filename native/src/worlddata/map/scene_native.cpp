@@ -1,10 +1,12 @@
 #include "scene_native.hpp"
 
+#include "acquisition_facts.hpp"
 #include "answer_errors.hpp"
 #include "effective_source_geometry.hpp"
 #include "map_text.hpp"
 #include "scene_dependency_store.hpp"
 #include "scene_foliage_metadata.hpp"
+#include "scene_lone_records.hpp"
 #include "scene_metadata_bytes.hpp"
 #include "scene_reach.hpp"
 #include "scene_slots.hpp"
@@ -44,20 +46,7 @@ space_scope key_scope(patch_key_view key, const ground_frame& lattice, const spa
     require(world_of({key.slot_x * slot_cells_per_side, key.slot_z * slot_cells_per_side,
                       (key.slot_x + 1) * slot_cells_per_side, (key.slot_z + 1) * slot_cells_per_side},
                      lattice, rect));
-    const fp::FpScope fp;
-    const auto min_x = rect.minimum.x.to_double(fp);
-    const auto min_z = rect.minimum.z.to_double(fp);
-    const membership_frame frame{nearest(static_cast<float>(min_x)), nearest(static_cast<float>(min_z))};
-    const double ax = frame.x * frame_grid, az = frame.z * frame_grid;
-    return {frame,
-            {foliage_outward(min_x - ax, true), foliage_outward(min_z - az, true)},
-            {foliage_outward(rect.maximum.x.to_double(fp) - ax, false),
-             foliage_outward(rect.maximum.z.to_double(fp) - az, false)},
-            {},
-            {},
-            native_roles,
-            {},
-            limits};
+    return scope_around(rect, limits);
 }
 
 scoped_acquisition_result acquire_key(const std::shared_ptr<const stored_ground>& ground, const map_surface& surface,
@@ -66,8 +55,8 @@ scoped_acquisition_result acquire_key(const std::shared_ptr<const stored_ground>
                                       surface_payload_observer payloads) {
     const auto* floor = &surface;
     // Scene admission looks up only the selected descriptor before entering discovery.
-    auto opened =
-        ground->open(scope, {.floors = std::span(&floor, 1), .scene_admission = shared, .payloads = payloads});
+    auto opened = ground->open(
+        scope, {.floors = std::span(&floor, 1), .scene_admission = shared, .payloads = payloads, .around_patch = true});
     if (auto* failure = std::get_if<refusal>(&opened))
         return std::move(*failure);
     return scoped_acquisition::acquire(*std::get<std::unique_ptr<acquisition_source>>(opened),
@@ -125,6 +114,23 @@ void take_held(scene_native_patch& patch, const map_effective_view& view, const 
 
 } // namespace
 
+space_scope scope_around(const membership_rect& rect, const space_query_limits& limits) {
+    const fp::FpScope fp;
+    const auto min_x = rect.minimum.x.to_double(fp);
+    const auto min_z = rect.minimum.z.to_double(fp);
+    const membership_frame frame{nearest(static_cast<float>(min_x)), nearest(static_cast<float>(min_z))};
+    const double ax = frame.x * frame_grid, az = frame.z * frame_grid;
+    return {frame,
+            {foliage_outward(min_x - ax, true), foliage_outward(min_z - az, true)},
+            {foliage_outward(rect.maximum.x.to_double(fp) - ax, false),
+             foliage_outward(rect.maximum.z.to_double(fp) - az, false)},
+            {},
+            {},
+            native_roles,
+            {},
+            limits};
+}
+
 scene_native_result acquire_scene_native(std::shared_ptr<const stored_ground> ground, const map_root& root,
                                          std::span<const patch_key_view> needed, const scene_native_limits& limits,
                                          scene_native_work& work, scene_acquisition_admission* shared,
@@ -160,19 +166,84 @@ scene_native_result acquire_scene_native(std::shared_ptr<const stored_ground> gr
             const auto at = present.find(key);
             return at != present.end() && !at->second.held;
         };
+        scene_lone_records lone_records(scene, result.ground, limits.query);
+        const auto holds = [&](const record_ref& reference) {
+            const auto at = present.find(reference.anchor);
+            return at != present.end() && record_counts(at->second.held ? &*at->second.held : nullptr, reference.id);
+        };
+        using patch_owners = std::vector<std::shared_ptr<const scene_acquisition_admission::retention>>;
+        const auto take_in = [&](const scoped_acquisition& window, bool alone, patch_owners* owners) {
+            for (const auto& descriptor : window.view().surfaces) {
+                const auto* pinned = result.ground->surface(descriptor.ground.id);
+                if (descriptors.insert(pinned->ground.id).second) {
+                    if (workspace)
+                        workspace->reserve(56);
+                    result.surfaces.push_back(pinned);
+                    if (slots)
+                        slots->known(pinned->ground.id);
+                }
+            }
+            for (const auto& read : window.view().reads) {
+                if (read.status != surface_patch_status::present)
+                    continue;
+                if (const auto prior = present.find(read.key); prior != present.end()) {
+                    take_held(prior->second, window.view(), read, false, workspace);
+                    if (owners && prior->second.ownership)
+                        owners->push_back(prior->second.ownership);
+                    continue;
+                }
+                if (workspace)
+                    workspace->reserve(64);
+                auto patch = window.patch_owner(read.key);
+                const auto retained_key = patch->data().key;
+                auto hold = shared ? shared->retain_patch(root, *patch) : scene_acquisition_admission::patch_hold{};
+                result.retained_payload_bytes += hold.charged_bytes;
+                if (owners && hold.ownership)
+                    owners->push_back(hold.ownership);
+                auto& fresh = present
+                                  .emplace(retained_key, scene_native_patch{std::move(hold.ownership), std::move(patch),
+                                                                            std::string(read.digest)})
+                                  .first->second;
+                take_held(fresh, window.view(), read, true, workspace);
+                fresh.alone = alone;
+                if (slots)
+                    slots->known(fresh.payload->data());
+            }
+        };
         bool needed_whole = false;
+        const auto next_key = [&] {
+            const auto reached = std::ranges::find_if(present, [&](const auto& row) {
+                return reach && row.second.held && !row.second.alone && reach->counts(row.second.payload->data());
+            });
+            needed_whole = reached != present.end();
+            auto further = needed_whole ? std::optional(reached->first) : reach ? reach->next_near() : std::nullopt;
+            if (!further && slots)
+                further = slots->next([&](patch_key_view key) { return present.contains(key); });
+            return further;
+        };
         for (std::size_t next = 0;; ++next) {
             // No map that the engine accepts gets here, because a double tells the borders of each patch apart.
             if (needed_whole && !whole(keys[next - 1]))
                 return scene_native_failure{scene_native_status::not_representable, {}};
             if (next == keys.size()) {
-                const auto reached = std::ranges::find_if(present, [&](const auto& row) {
-                    return reach && row.second.held && reach->counts(row.second.payload->data());
-                });
-                needed_whole = reached != present.end();
-                auto further = needed_whole ? std::optional(reached->first) : reach ? reach->next_near() : std::nullopt;
-                if (!further && slots)
-                    further = slots->next([&](patch_key_view key) { return present.contains(key); });
+                auto further = next_key();
+                while (!further) {
+                    std::optional<scene_acquisition_admission::workspace> query;
+                    if (shared)
+                        query.emplace(shared->begin());
+                    auto answer = lone_records.next(holds, shared, query ? &*query : nullptr);
+                    if (!answer)
+                        break;
+                    if (auto* failure = std::get_if<refusal>(&*answer))
+                        return std::move(*failure);
+                    const auto& window = *std::get<std::shared_ptr<const scoped_acquisition>>(*answer);
+                    if (window.view().status != space_acquire_status::complete)
+                        return failure_of(window);
+                    if (dependencies)
+                        dependencies->record_lone(lone_records.read());
+                    take_in(window, true, nullptr);
+                    further = next_key();
+                }
                 if (!further)
                     break;
                 keys.push_back(*further);
@@ -221,7 +292,7 @@ scene_native_result acquire_scene_native(std::shared_ptr<const stored_ground> gr
             if (dependencies)
                 dependencies->record_query(key);
             const auto& window = *kept;
-            std::optional<std::vector<std::shared_ptr<const scene_acquisition_admission::retention>>> cached_patches;
+            std::optional<patch_owners> cached_patches;
             if (payloads && query) {
                 std::size_t count = 0;
                 bool can_keep = true;
@@ -238,41 +309,7 @@ scene_native_result acquire_scene_native(std::shared_ptr<const stored_ground> gr
                     cached_patches->reserve(count);
                 }
             }
-            for (const auto& descriptor : window.view().surfaces) {
-                const auto* pinned = result.ground->surface(descriptor.ground.id);
-                if (descriptors.insert(pinned->ground.id).second) {
-                    if (workspace)
-                        workspace->reserve(56);
-                    result.surfaces.push_back(pinned);
-                    if (slots)
-                        slots->known(pinned->ground.id);
-                }
-            }
-            for (const auto& read : window.view().reads) {
-                if (read.status != surface_patch_status::present)
-                    continue;
-                if (const auto prior = present.find(read.key); prior != present.end()) {
-                    take_held(prior->second, window.view(), read, false, workspace);
-                    if (cached_patches && prior->second.ownership)
-                        cached_patches->push_back(prior->second.ownership);
-                    continue;
-                }
-                if (workspace)
-                    workspace->reserve(64);
-                auto patch = window.patch_owner(read.key);
-                const auto retained_key = patch->data().key;
-                auto hold = shared ? shared->retain_patch(root, *patch) : scene_acquisition_admission::patch_hold{};
-                result.retained_payload_bytes += hold.charged_bytes;
-                if (cached_patches && hold.ownership)
-                    cached_patches->push_back(hold.ownership);
-                auto& fresh = present
-                                  .emplace(retained_key, scene_native_patch{std::move(hold.ownership), std::move(patch),
-                                                                            std::string(read.digest)})
-                                  .first->second;
-                take_held(fresh, window.view(), read, true, workspace);
-                if (slots)
-                    slots->known(fresh.payload->data());
-            }
+            take_in(window, false, cached_patches ? &*cached_patches : nullptr);
             if (dependencies && payloads)
                 dependencies->remember_query(key, profile, kept, kept->retained_bytes(), *payloads,
                                              std::move(cached_patches));

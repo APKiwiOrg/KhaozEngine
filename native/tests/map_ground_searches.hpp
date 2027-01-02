@@ -49,11 +49,13 @@ class noted_ground final : public stored_ground {
     [[nodiscard]] std::string_view root_sha256() const noexcept override { return ground_->root_sha256(); }
     [[nodiscard]] std::string_view folder() const noexcept override { return ground_->folder(); }
     [[nodiscard]] const map_surface* surface(std::string_view id) const override { return ground_->surface(id); }
+    [[nodiscard]] lattice_result<std::vector<record_ref>> over(const membership_rect& window) const noexcept override {
+        return ground_->over(window);
+    }
     [[nodiscard]] ground_session open(const space_scope& scope, const ground_options& options) const noexcept override {
         auto inner = ground_->open(scope, options);
         auto* session = std::get_if<std::unique_ptr<acquisition_source>>(&inner);
-        // A look at the finished ground shares the budget of its window, and a search around a patch has its own.
-        if (session == nullptr || options.shared_budget)
+        if (session == nullptr || !options.around_patch)
             return inner;
         std::set<patch_place>* read = nullptr;
         note([&] { read = &searches_[searched(scope, options.floors.front()->ground)]; });
@@ -115,6 +117,7 @@ struct window_searches {
     /// The patches that the window reads, and those of them that it holds whole.
     std::set<patch_place> seen;
     std::set<patch_place> whole;
+    std::set<std::string> records;
     std::set<std::string> required;
 };
 
@@ -129,7 +132,10 @@ inline window_searches searches_of(const scene_manifest& manifest, const std::sh
                           answer.work.patch_scopes - static_cast<std::int32_t>(answer.work.native_queries),
                           {},
                           {},
+                          {},
                           {}};
+    for (const auto& record : answer.scene->surface_view().records)
+        found.records.emplace(record.reference.id);
     for (const auto& read : answer.scene->surface_view().reads)
         if (read.status == surface_patch_status::present) {
             found.seen.insert(place_of_patch(read.key));

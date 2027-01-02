@@ -3,6 +3,7 @@
 #include "scene_acquisition_admission.hpp"
 #include "surface_pages.hpp"
 #include "surface_payload_stamps.hpp"
+#include "surface_records.hpp"
 
 #include <array>
 #include <map>
@@ -77,6 +78,8 @@ class scene_dependency_store {
                    std::shared_ptr<const scoped_acquisition> view, std::uint64_t bytes, payload_capture& capture,
                    std::optional<std::vector<std::shared_ptr<const scene_acquisition_admission::retention>>> patches);
     void record_query(patch_key_view key);
+    /// Notes records that a pass has read without a search, whose names live as long as the generation.
+    void record_lone(std::span<const record_ref> records);
 
     [[nodiscard]] bool same_resolution(std::span<const std::string_view> owners,
                                        std::span<const std::string_view> declared, const scene_query_profile& limits);
@@ -103,6 +106,7 @@ class scene_dependency_store {
         std::vector<std::string_view> owners;
         std::vector<std::string_view> declared;
         std::vector<patch_key_view> queries;
+        std::vector<record_ref> lone;
         scene_query_profile limits;
     };
     struct cached_product {
@@ -121,6 +125,7 @@ class scene_dependency_store {
     scene_dependency_work work_;
     std::map<query_key, cached_query, query_order> native_;
     std::vector<patch_key_view> queries_;
+    std::vector<record_ref> lone_;
     std::optional<resolution_key> previous_;
     std::optional<cached_product> product_;
     scene_acquisition_admission::optional_workspace cache_;

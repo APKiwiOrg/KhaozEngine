@@ -81,7 +81,8 @@ scene_effective_input make_scene_effective_input(const std::shared_ptr<const sce
         const auto* held = patch.held ? &*patch.held : nullptr;
         backing->geometry->patches.push_back({patch.payload.get(), foliage::parse_digest(patch.digest), held});
         for (const auto& record : patch.payload->data().records)
-            append_pose({"Record", record.id});
+            if (!patch.alone || record_counts(held, record.id))
+                append_pose({"Record", record.id});
     }
     effective_enumeration_options options;
     options.root_digest = owners.root_digest;

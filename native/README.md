@@ -7796,12 +7796,14 @@ logging to print a specific underlying render stream.
 | `folder_page_sources`, `folder_buildings` | what a row of another square can ask for: poses, floors, chains, the records that a link names, the owners of lights, and what a building brings after its own changes |
 | `folder_child_links` | every name that a child of a building or of a model holds |
 | `folder_areas`, `folder_reach` | the squares and the box in centimetres that a thing touches, and the rows of all that reaches into another square |
+| `folder_wide_records` | the warning of a save and of the converter for a record over more than 256 squares |
 | `folder_reach_sources`, `folder_plant_links`, `folder_back_links` | plant rectangles, reverse dependencies and external roof references from effective scene owners |
 | `folder_homes` | the square of every name and number, and the names that a square uses from another one |
 | `folder_page_set` | `write_pages`, which makes every page from the pieces, the start page last |
 | `folder_digests`, `thing_digests`, `model_digests` | every digest of the format, from rows that are already checked |
 | `folder_scene_source`, `folder_scene_loads` | a map folder as the source of one window, and the one place that reads for it |
 | `folder_scene_rows`, `folder_ground` | the answers out of the squares that are loaded, and the ground of a window |
+| `folder_standing_records` | the records whose real shape touches a window, whatever ground lies there |
 | `folder_scene_owners`, `folder_square_capture` | the answers about objects, buildings, lights, markers, water and roofs, and the part that is captured out of each square |
 | `folder_reading`, `folder_read_files` | the only way of a window to a square, with the list of all that it has read, and every file behind it with its hash |
 
@@ -8036,6 +8038,14 @@ and further out only the rows of turned floors, which have a mark. The rule itse
 the squares that these slots cover, and for a moved floor in its home square. They count like all squares of the window,
 so a damaged one ends it. The capture of a square does not know whether the floor above a room of a building is ground of
 the map. It keeps every name that no building of the square has, and `scene_slots` leaves out those that are not.
+`stored_ground::over` names the records that touch a window in metres of the world, also where no ground lies or only
+ground that they do not touch. Format 9 names none. A folder takes the records of the squares under the window and those
+that a row names there, and then the shape decides: a wall by the box around its lines, stairs by the box of each thing
+that carries them, an opening and the cells of a room by each cell, and a ring by its outline with its transform. Every
+view asks it. Before that the scene asks it once for each of its windows, and `scene_lone_records` reads what no patch of
+the scene holds, with everything that it names and for its own sake alone: its patch is no ground of the scene, brings no
+other record, and nobody searches around it. Every session asks, unless it is opened with `around_patch`. Such a search
+covers the whole slot of one patch and is no window.
 Every file goes through that class, and it ends a window in one place: a damaged file is `corrupt`, a save that ran is
 `stale`, too little room is `capacity_exceeded` with `MaxFolderBytes`, and no memory is `out_of_memory`. From then on
 every question gets the same end, because something can have been kept in part. After `end_reading` every load is

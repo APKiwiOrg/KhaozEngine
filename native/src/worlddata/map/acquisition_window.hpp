@@ -21,6 +21,10 @@ class acquisition_window {
     [[nodiscard]] virtual const held_record_ids* held(patch_key_view) const noexcept { return nullptr; }
     /// False for a patch that a scene has not read, or has read for some of its records alone.
     [[nodiscard]] virtual bool holds_whole(patch_key_view) const noexcept { return true; }
+    /// False for a record that a scene has not read.
+    [[nodiscard]] virtual bool holds(const record_ref&) const noexcept { return true; }
+    /// Whether a record of a patch beside the window lies over it, or nothing when its shape decides.
+    [[nodiscard]] virtual std::optional<bool> lies_over(const record_ref&) const noexcept { return std::nullopt; }
 };
 
 } // namespace khaoz::worlddata::map

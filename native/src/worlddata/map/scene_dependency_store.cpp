@@ -151,7 +151,10 @@ void scene_dependency_store::forget_cached_resolution() noexcept {
     }
 }
 
-void scene_dependency_store::begin_native_pass() { queries_.clear(); }
+void scene_dependency_store::begin_native_pass() {
+    queries_.clear();
+    lone_.clear();
+}
 
 std::shared_ptr<const scoped_acquisition>
 scene_dependency_store::borrow_query(patch_key_view key, const scene_query_profile& limits,
@@ -201,14 +204,20 @@ void scene_dependency_store::remember_query(
 
 void scene_dependency_store::record_query(patch_key_view key) { queries_.push_back(pinned(key)); }
 
+void scene_dependency_store::record_lone(std::span<const record_ref> records) {
+    lone_.insert(lone_.end(), records.begin(), records.end());
+}
+
 bool scene_dependency_store::same_resolution(std::span<const std::string_view> owners,
                                              std::span<const std::string_view> declared,
                                              const scene_query_profile& limits) {
+    const auto is_same = [](const record_ref& a, const record_ref& b) { return compare_record_ref(a, b) == 0; };
     if (previous_ && previous_->limits == limits && std::ranges::equal(previous_->owners, owners) &&
-        std::ranges::equal(previous_->declared, declared) && std::ranges::equal(previous_->queries, queries_))
+        std::ranges::equal(previous_->declared, declared) && std::ranges::equal(previous_->queries, queries_) &&
+        std::ranges::equal(previous_->lone, lone_, is_same))
         return true;
     forget_cached_resolution();
-    resolution_key key{{owners.begin(), owners.end()}, {}, queries_, limits};
+    resolution_key key{{owners.begin(), owners.end()}, {}, queries_, lone_, limits};
     key.declared.reserve(declared.size());
     for (const auto id : declared)
         key.declared.push_back(pinned({id, 0, 0}).surface_id);
@@ -252,7 +261,8 @@ void scene_dependency_store::remember_resolution(std::shared_ptr<const effective
 
 std::uint64_t scene_dependency_store::resolution_metadata() const noexcept {
     if (const auto& key = previous_; key)
-        return 192U + 16U * (key->owners.size() + key->declared.size()) + 32U * key->queries.size();
+        return 192U + 16U * (key->owners.size() + key->declared.size()) + 32U * key->queries.size() +
+               sizeof(record_ref) * key->lone.size();
     return 0;
 }
 

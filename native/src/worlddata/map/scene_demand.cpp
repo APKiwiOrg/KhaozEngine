@@ -138,6 +138,7 @@ class scene_discovery {
         seat_limits_ = scope.surfaces.limits;
         main_searched_ = !foliage || static_cast<std::uint8_t>(scope.channels) != 0;
         const scene_ground_search main(capture_, scope.surfaces, placed_);
+        result_.searches_ground = main_searched_;
         discover_ground(main, main_searched_);
         if (foliage)
             for (const auto& window : foliage->seats) {

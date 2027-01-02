@@ -243,8 +243,13 @@ class reach_finder {
             return;
         // Format 9 names no prism at a patch because of a border that both share.
         const bool inside = std::holds_alternative<prism_domain>(record.value);
-        add({thing_kind::record, text.at("id"), anchor}, inside ? area_of(parts) : with_borders(area_of(parts)),
-            [&] { return digests_->record(row, digest_sources()); });
+        const auto area = inside ? area_of(parts) : with_borders(area_of(parts));
+        add({thing_kind::record, text.at("id"), anchor}, area, [&] { return digests_->record(row, digest_sources()); });
+        if (auto wide = wide_record_of(text.at("id"), area)) {
+            if (!budget_.charge(3 * sizeof(wide_record) + wide->id.capacity()))
+                throw budget_exceeded{};
+            found_.wide.push_back(*std::move(wide));
+        }
     }
 
     void add_ends(floor_points& floors, const chain_row& named) {
@@ -331,6 +336,9 @@ reach_rows find_reach(const fp::FpScope& scope, const map_pieces& pieces, const 
     std::uint64_t kept = found.rows.capacity() * sizeof(reach_entry) + (extra != nullptr ? extra->held() - held : 0);
     for (const auto& text : found.texts)
         kept += listed_text + text.capacity() + 1;
+    kept += found.wide.capacity() * sizeof(wide_record);
+    for (const auto& record : found.wide)
+        kept += record.id.capacity();
     charged.keep(kept);
     return found;
 }

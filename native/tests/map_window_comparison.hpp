@@ -112,6 +112,9 @@ struct tally {
     /// it, or one reads it for something else.
     std::size_t unseen_walls = 0;
     std::size_t passed_walls = 0;
+    /// The other records that lie over a window and that format 9 misses there, because the window does not read their
+    /// patch: they touch no ground of it or only that of another patch, or they are the lines of such a wall.
+    std::size_t over_no_ground = 0;
     /// The patches beside a window that only format 9 searches around, for the line of a wall.
     std::size_t for_lines = 0;
     /// The patches of moved floors that only format 9 searches around, because a search of the folder reads them for a
@@ -127,6 +130,7 @@ struct tally {
         by_place += other.by_place;
         unseen_walls += other.unseen_walls;
         passed_walls += other.passed_walls;
+        over_no_ground += other.over_no_ground;
         for_lines += other.for_lines;
         read_along += other.read_along;
         for (const auto& [cause, many] : other.otherwise)
@@ -361,8 +365,8 @@ class window_comparison {
                 more.push_back(place);
         if (fewer.empty() && more.empty() && std::ranges::includes(old.required, made.required))
             return false;
-        const map_walls walls(corrected_->world(), plain);
-        const auto missed = walls.missed(scope, {made.whole, old.seen, read});
+        const map_walls walls(corrected_->world(), map_.nine);
+        const auto missed = walls.missed(scope, {made.whole, old.seen, read, old.records});
         const auto beside = walls.lines_beside(scope, read);
         std::size_t read_along = 0;
         for (const auto& place : fewer) {
@@ -391,10 +395,39 @@ class window_comparison {
         counts_.by_place += by_place ? 1 : 0;
         counts_.unseen_walls += missed.unseen;
         counts_.passed_walls += missed.passed;
+        counts_.over_no_ground += missed.over_no_ground;
         auto wanted = product_of(old_map, plain, scope, acquire_scene(old_map, plain, scope, {})).lines;
         auto found = product_of(no_map, folder, scope, acquire_scene(no_map, folder, scope, {})).lines;
-        if (!missed.patches.empty())
-            std::erase_if(found, [&](const std::string& line) { return names_wall(line, wanted, missed, walls); });
+        if (!missed.patches.empty()) {
+            const std::set<std::string_view> here(wanted.begin(), wanted.end());
+            std::set<std::string> in_missed_rooms, points;
+            bool has_missed = false;
+            std::erase_if(found, [&](const std::string& line) {
+                if (here.contains(line) || !names_wall(line, wanted, missed, walls))
+                    return false;
+                has_missed |= line.starts_with("required ");
+                if (line.starts_with("point ")) {
+                    in_missed_rooms.insert(place_of_point(line));
+                    points.insert(line);
+                }
+                return true;
+            });
+            // Without the room the point lies in the room around it.
+            std::erase_if(wanted, [&](const std::string& line) {
+                return line.starts_with("point ") && in_missed_rooms.contains(place_of_point(line));
+            });
+            // The window is not the witness of its own rooms. Format 9 finds them all in the whole map.
+            std::set<std::string> in_whole_map;
+            if (!points.empty())
+                for (const auto& line : points_of(*corrected_->world(), scope.surfaces).lines)
+                    if (line.starts_with("point ") && in_missed_rooms.contains(place_of_point(line)))
+                        in_whole_map.insert(line);
+            const std::vector<std::string> there(in_whole_map.begin(), in_whole_map.end());
+            CHECK(difference(there, {points.begin(), points.end()}) == "");
+            // A window says that it is empty only when it holds nothing at all.
+            if (has_missed)
+                std::erase_if(wanted, [](const std::string& line) { return line.starts_with("known empty Scene "); });
+        }
         // A window lists its floors in the order in which its searches met them.
         if (read_along > 0) {
             const auto here = moved_floors_of(wanted), there = moved_floors_of(found);
@@ -404,6 +437,14 @@ class window_comparison {
         return !more.empty() || !missed.patches.empty();
     }
 
+    /// The word for a point and its three numbers.
+    static std::string place_of_point(const std::string& line) {
+        std::size_t end = 0;
+        for (int word = 0; word < 4; ++word)
+            end = line.find(' ', end) + 1;
+        return line.substr(0, end);
+    }
+
     /// Whether a line stands in a window for a missed wall alone: it names a patch of such a wall, a record in one or a
     /// floor that the window does not have without it.
     static bool names_wall(const std::string& line, const std::vector<std::string>& wanted,
@@ -411,6 +452,15 @@ class window_comparison {
         const auto has = [&](const std::string& part) {
             return (" " + line).find(" " + part + " ") != line.npos || line.find(" " + part + "/") != line.npos;
         };
+        if (std::ranges::any_of(missed.records, [&](std::string_view record) { return has(std::string(record)); }))
+            return true;
+        const auto of_patch = std::ranges::any_of(std::array{"patch ", "required ", "present "},
+                                                  [&](const char* word) { return line.starts_with(word); });
+        if (!of_patch && std::ranges::any_of(missed.floors, [&](std::string_view floor) {
+                return std::ranges::find(wanted, "surface " + std::string(floor) + " ") == wanted.end() &&
+                       has(std::string(floor));
+            }))
+            return true;
         return std::ranges::any_of(missed.patches, [&](const patch_place& place) {
             const auto slot = std::to_string(place.x) + " " + std::to_string(place.z);
             const auto records = walls.records_of(place);

@@ -151,6 +151,7 @@ class composed_session final : public acquisition_source {
     std::vector<std::unique_ptr<acquisition_source>> native_;
     std::unique_ptr<acquisition_source> generated_;
     acquisition_reservations reserved_;
+    std::vector<surface_incident_record> over_;
     std::int32_t pages_ = 0;
 };
 
@@ -254,10 +255,23 @@ composed_session::incidents(patch_key_view key) noexcept {
     return std::optional<std::span<const surface_incident_record>>{};
 }
 
-// The window is the one of the world. A native session of format 9 has nothing to add.
+// The window is the one of the world, and the session of each place has metres of its own. So the ground itself
+// answers.
 lattice_result<std::span<const surface_incident_record>>
 composed_session::over(const membership_rect& window) noexcept {
-    return generated_ ? generated_->over(window) : std::span<const surface_incident_record>{};
+    using rows = std::span<const surface_incident_record>;
+    return guarded_compose<rows>([&]() -> rows {
+        const auto built = generated_ ? lattice_value(generated_->over(window)) : rows();
+        const auto stored = lattice_value(data_->ground->over(window));
+        if (stored.empty())
+            return built;
+        over_.assign(built.begin(), built.end());
+        over_.reserve(built.size() + stored.size());
+        for (const auto& record : stored)
+            over_.push_back({std::string(record.id),
+                             {std::string(record.anchor.surface_id), record.anchor.slot_x, record.anchor.slot_z}});
+        return over_;
+    });
 }
 
 lattice_result<bool> composed_session::meets(const surface_patch& patch) noexcept {

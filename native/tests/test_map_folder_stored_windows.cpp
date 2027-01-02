@@ -164,8 +164,9 @@ TEST_CASE("the windows that the tests of format 9 store are equal in a map folde
     }
     MESSAGE(counts.products << " products, " << counts.by_place << " with a patch more because of a moved floor, "
                             << counts.unseen_walls << " missed walls, " << counts.passed_walls
-                            << " that only a search passes, " << counts.for_lines << " patches for the line of a wall, "
-                            << counts.read_along << " that another search of the folder reads, " << counts.held_text());
+                            << " that only a search passes, " << counts.over_no_ground << " records over no ground, "
+                            << counts.for_lines << " patches for the line of a wall, " << counts.read_along
+                            << " that another search of the folder reads, " << counts.held_text());
     counts.require_every_kind();
     CHECK(counts.by_place > 0);
     CHECK(counts.for_lines > 0);

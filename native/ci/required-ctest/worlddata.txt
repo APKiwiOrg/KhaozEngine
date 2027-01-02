@@ -328,6 +328,7 @@ worlddata.MapFolderPlants
 worlddata.MapFolderClearing
 worlddata.MapFolderEnds
 worlddata.MapFolderWalls
+worlddata.MapFolderOverNoGround
 worlddata.MapFolderStoredWindows
 worlddata.MapReachRowsMemory
 worlddata.MapReachRowsSeeds

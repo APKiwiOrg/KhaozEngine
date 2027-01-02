@@ -31,6 +31,18 @@ membership_rect effective_cells_extent(const fp::FpScope& scope, const ground_fr
     return bounds;
 }
 
+std::array<std::int32_t, 4> corner_cells(std::span<const std::int32_t> cells) noexcept {
+    constexpr auto side = static_cast<std::int32_t>(slot_cells_per_side);
+    std::int32_t west = side, east = 0, first = side, last = 0;
+    for (const auto cell : cells) {
+        west = std::min(west, cell % side);
+        east = std::max(east, cell % side);
+        first = std::min(first, cell / side);
+        last = std::max(last, cell / side);
+    }
+    return {first * side + west, first * side + east, last * side + west, last * side + east};
+}
+
 surface_slot_rect effective_slots_around(const fp::FpScope& scope, const effective_surface& surface,
                                          const membership_rect& rectangle) {
     const auto pose = surface.pose ? std::optional(pose_of(*surface.pose)) : std::nullopt;

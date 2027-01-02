@@ -71,6 +71,8 @@ struct scene_demand_result {
     std::vector<std::string_view> native_surfaces;
     /// The ground of every window that the scene opens, the main one first.
     std::vector<membership_rect> windows;
+    /// False for plants that read no ground. Their window only says where they stand.
+    bool searches_ground = true;
     /// The footprints of the chosen buildings that end at ground of the map.
     std::vector<const scene_built_footprint*> footprints;
     std::optional<scene_merge_result> merged;

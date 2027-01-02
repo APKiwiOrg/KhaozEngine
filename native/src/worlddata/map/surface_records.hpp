@@ -177,6 +177,26 @@ template <typename Visit> void visit_carriers(const topology_record& record, con
     }
 }
 
+/// Visits the floor of each point and each cell of a shape.
+template <typename Visit> void visit_shape_floors(const topology_record& record, const Visit& visit) {
+    if (const auto* chain = std::get_if<boundary_chain>(&record.value)) {
+        for (const auto& row : chain->vertices)
+            visit(row.vertex.surface_id);
+    } else if (const auto* seam = std::get_if<surface_seam>(&record.value)) {
+        for (const auto* side : {&seam->first, &seam->second}) {
+            visit(side->from.surface_id);
+            visit(side->to.surface_id);
+        }
+    } else if (const auto* portal = std::get_if<cave_portal>(&record.value)) {
+        for (const auto& vertex : portal->interval)
+            visit(vertex.surface_id);
+    } else if (const auto* footprint = std::get_if<space_footprint>(&record.value)) {
+        visit(footprint->lattice.surface_id);
+    } else if (const auto* opening = std::get_if<horizontal_opening>(&record.value)) {
+        visit(opening->patch.surface_id);
+    }
+}
+
 /// True when a record that is stored in the patch covers cells of that patch alone.
 [[nodiscard]] inline bool covers_cells_of(patch_key_view patch, const topology_record& record) noexcept {
     if (const auto* footprint = std::get_if<space_footprint>(&record.value))

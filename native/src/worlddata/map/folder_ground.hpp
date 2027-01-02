@@ -5,6 +5,7 @@
 
 #include <memory>
 #include <utility>
+#include <vector>
 
 namespace khaoz::worlddata::map {
 
@@ -18,6 +19,7 @@ class folder_ground final : public stored_ground {
     /// What a window has read never changes, so nobody has to look at a file again.
     [[nodiscard]] std::string_view folder() const noexcept override { return {}; }
     [[nodiscard]] const map_surface* surface(std::string_view id) const override;
+    [[nodiscard]] lattice_result<std::vector<record_ref>> over(const membership_rect& window) const noexcept override;
     [[nodiscard]] ground_session open(const space_scope& scope, const ground_options& options) const noexcept override;
 
   private:

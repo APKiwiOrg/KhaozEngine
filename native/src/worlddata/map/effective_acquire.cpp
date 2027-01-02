@@ -54,6 +54,11 @@ class posed_window final : public acquisition_window {
         return row && !row->held;
     }
 
+    bool holds(const record_ref& reference) const noexcept override {
+        const auto* row = row_of(reference.anchor);
+        return !patches_.of_scene || (row != nullptr && record_counts(row->held, reference.id));
+    }
+
   private:
     const effective_patch_input* row_of(patch_key_view key) const noexcept {
         const auto at = std::ranges::lower_bound(patches_.rows, key, surface_detail::key_less{},

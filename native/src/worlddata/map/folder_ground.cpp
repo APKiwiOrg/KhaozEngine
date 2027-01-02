@@ -36,6 +36,34 @@ std::uint64_t row_bytes(patch_key_view key) noexcept {
     return sizeof(surface_page_key) + sizeof(std::vector<surface_incident_record>) + 64 + key.surface_id.size();
 }
 
+refusal out_of_room(folder_scene_loads& loads) noexcept {
+    try {
+        return loads.no_room();
+    } catch (...) {
+        return refusal(reason::out_of_memory);
+    }
+}
+
+/// Every way in which a question can end.
+template <typename Result, typename Work>
+lattice_result<Result> answer_of(folder_scene_loads& loads, const Work& work) noexcept {
+    try {
+        return work();
+    } catch (const limit_reached& reached) {
+        return reached.detail;
+    } catch (const not_exact& error) {
+        return error.status;
+    } catch (const refusal_error& error) {
+        return error.detail;
+    } catch (const scene_refused& ended) {
+        return ended.detail.value_or(refusal(reason::storage_read_changed));
+    } catch (const budget_exceeded&) {
+        return out_of_room(loads);
+    } catch (...) {
+        return refusal(reason::out_of_memory);
+    }
+}
+
 class folder_session final : public acquisition_source {
   public:
     folder_session(std::shared_ptr<folder_scene_loads> loads, const space_scope& scope, const ground_options& options,
@@ -44,7 +72,8 @@ class folder_session final : public acquisition_source {
           floors_(options.floors.begin(), options.floors.end()),
           budget_(options.shared_budget ? options.shared_budget
                                         : std::make_shared<surface_page_budget>(scope.limits.page_reads)),
-          admission_(options.scene_admission), scope_digest_(std::move(digest)), kept_(loads_->budget()) {
+          admission_(options.scene_admission), around_patch_(options.around_patch), scope_digest_(std::move(digest)),
+          kept_(loads_->budget()) {
         scope_.roles = roles_;
     }
 
@@ -59,33 +88,12 @@ class folder_session final : public acquisition_source {
     lattice_result<std::optional<effective_surface>> surface(std::string_view id) noexcept override;
     lattice_result<std::optional<std::span<const surface_incident_record>>>
     incidents(patch_key_view key) noexcept override;
+    lattice_result<std::span<const surface_incident_record>> over(const membership_rect& window) noexcept override;
     lattice_result<bool> meets(const surface_patch& patch) noexcept override;
 
   private:
-    /// Every way in which a question can end.
     template <typename Result, typename Work> lattice_result<Result> answered(const Work& work) noexcept {
-        try {
-            return work();
-        } catch (const limit_reached& reached) {
-            return reached.detail;
-        } catch (const not_exact& error) {
-            return error.status;
-        } catch (const refusal_error& error) {
-            return error.detail;
-        } catch (const scene_refused& ended) {
-            return ended.detail.value_or(refusal(reason::storage_read_changed));
-        } catch (const budget_exceeded&) {
-            return out_of_room();
-        } catch (...) {
-            return refusal(reason::out_of_memory);
-        }
-    }
-    [[nodiscard]] refusal out_of_room() const noexcept {
-        try {
-            return loads_->no_room();
-        } catch (...) {
-            return refusal(reason::out_of_memory);
-        }
+        return answer_of<Result>(*loads_, work);
     }
 
     using candidates = std::map<patch_key_view, const folder_patch*, surface_detail::key_less>;
@@ -120,11 +128,13 @@ class folder_session final : public acquisition_source {
     std::vector<const map_surface*> floors_;
     std::shared_ptr<surface_page_budget> budget_;
     scene_acquisition_admission* admission_;
+    bool around_patch_;
     std::string scope_digest_;
     acquisition_reservations reserved_;
     /// The patches that were given, and what touches each of them once somebody has asked.
     std::map<surface_page_key, const folder_patch*, surface_detail::key_less> served_;
     std::map<surface_page_key, std::vector<surface_incident_record>, surface_detail::key_less> touching_;
+    std::vector<surface_incident_record> over_;
     growing_room kept_;
 };
 
@@ -323,6 +333,26 @@ lattice_result<bool> folder_session::meets(const surface_patch& patch) noexcept 
     return answered<bool>([&] { return under_window(patch); });
 }
 
+lattice_result<std::span<const surface_incident_record>> folder_session::over(const membership_rect& window) noexcept {
+    using rows = std::span<const surface_incident_record>;
+    return answered<rows>([&]() -> rows {
+        over_.clear();
+        if (around_patch_)
+            return over_;
+        // The window of moved floors has the metres of their place, and nobody knows where it lies in the world.
+        if (!floors_.empty() && loads_->rows().places().of(floors_.front()->ground.id) != 0)
+            reject(refusal(reason::acquisition_contract_mismatch).operation("FolderGround").field_path("Window"));
+        const auto found = loads_->settled([&](folder_scene_rows&) { return loads_->records().over(window); });
+        const budget_room names(loads_->budget(), found.capacity() * sizeof(record_ref));
+        for (const auto& record : found) {
+            kept_.charge(3 * sizeof(surface_incident_record) + record.id.size() + record.anchor.surface_id.size() + 2);
+            over_.push_back({std::string(record.id),
+                             {std::string(record.anchor.surface_id), record.anchor.slot_x, record.anchor.slot_z}});
+        }
+        return over_;
+    });
+}
+
 void folder_session::find_touching(const surface_page_key& wanted) {
     const auto is_asked = [&](const surface_page_key& name, const surface_patch& patch) {
         return !touching_.contains(name) && (name == wanted || under_window(patch));
@@ -416,6 +446,11 @@ folder_session::incidents(patch_key_view key) noexcept {
 }
 
 } // namespace
+
+lattice_result<std::vector<record_ref>> folder_ground::over(const membership_rect& window) const noexcept {
+    return answer_of<std::vector<record_ref>>(
+        *loads_, [&] { return loads_->settled([&](folder_scene_rows&) { return loads_->records().over(window); }); });
+}
 
 const map_surface* folder_ground::surface(std::string_view id) const {
     try {

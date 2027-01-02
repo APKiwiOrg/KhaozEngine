@@ -51,6 +51,10 @@ struct window_product {
                                         const std::shared_ptr<const scene_source>& source, const scene_scope& scope,
                                         const scene_acquisition_result& answer);
 
+/// The lines for the room and the roofs at points in a window, on its borders and just inside of them. The scene may
+/// hold more than the window.
+[[nodiscard]] window_product points_of(const scoped_scene& scene, const space_scope& window);
+
 /// The first lines that differ, with what only one of them has before what only stands in another order.
 [[nodiscard]] std::string difference(const std::vector<std::string>& left, const std::vector<std::string>& right);
 

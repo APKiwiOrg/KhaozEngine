@@ -40,6 +40,8 @@ struct scene_native_ground {
     std::span<const std::string_view> declared{};
     /// The footprints of buildings that end at ground of the map.
     std::span<const scene_built_footprint* const> built{};
+    /// False when no window looks for ground.
+    bool searched = true;
 };
 
 enum class scene_native_status : std::uint8_t { incomplete, missing, corrupt, capacity_exceeded, not_representable };
@@ -55,6 +57,8 @@ struct scene_native_patch {
     std::string digest;
     /// The records that count, when no window has held all of them. The names stand in the payload.
     std::optional<held_record_ids> held{};
+    /// No search had read the patch when those records came. Nobody searches around it, and it brings nothing else.
+    bool alone = false;
 };
 
 struct scene_native_input {

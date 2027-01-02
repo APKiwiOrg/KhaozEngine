@@ -29,8 +29,8 @@ namespace khaoz::worlddata::map::test_folder {
 class map_walls {
   public:
     /// The scene holds every patch of the map.
-    map_walls(std::shared_ptr<const scoped_scene> world, std::shared_ptr<const scene_source> source)
-        : world_(std::move(world)), source_(std::move(source)) {
+    map_walls(std::shared_ptr<const scoped_scene> world, std::shared_ptr<const scene_generation> source)
+        : world_(std::move(world)), source_(std::move(source)), every_(*source_) {
         for (const auto& floor : world_->surface_view().surfaces)
             floors_.emplace(floor.ground.id, &floor);
         for (const auto& row : world_->patches())
@@ -42,20 +42,27 @@ class map_walls {
         std::set<patch_place> whole;
         std::set<patch_place> read;
         std::set<patch_place> searched;
+        /// What the other window holds.
+        std::set<std::string> records;
     };
-    /// The walls by whether a search has read their patch for something else.
+    /// The walls at the ground of a window by whether a search has read their patch for something else, and all other
+    /// records that lie over the window.
     struct brought {
         std::size_t unseen = 0;
         std::size_t passed = 0;
+        std::size_t over_no_ground = 0;
         std::set<patch_place> patches;
+        /// The records themselves and everything that they name, and the floors on which all of that stands.
+        std::set<std::string_view> records;
+        std::set<std::string_view> floors;
     };
 
-    /// The walls and links that lie over a window or over a patch that it holds whole, although the other window has
-    /// not read the patch that stores them. With each comes its patch and the patches that it names.
+    /// The walls and links that lie over a patch that a window holds whole, although the other window has not read the
+    /// patch that stores them, and every record that really lies over the window and that the other window lacks.
     [[nodiscard]] brought missed(const scene_scope& scope, const read_ground& given) const {
         const fp::FpScope fp;
         const auto places = all_places();
-        std::vector ground{scene_ground_search(*source_, scope.surfaces, false).extent()};
+        std::vector<membership_rect> ground;
         for (const auto& place : given.whole) {
             const auto& floor = *floors_.at(place.floor);
             ground.push_back(patch_extent(fp, floor.ground.frame, floor.pose, *patches_.at(place)));
@@ -63,14 +70,20 @@ class map_walls {
         const auto met = [&](const auto& extent) {
             return std::ranges::any_of(ground, [&](const auto& held) { return held.touches(extent); });
         };
+        std::set<std::string_view> over;
+        for (const auto& record : every_.over(scene_ground_search(*source_, scope.surfaces, false).extent()))
+            over.insert(record.id);
         brought found;
         for (const auto& [place, patch] : patches_)
-            for (const auto& record : patch->records)
-                if (!given.read.contains(place) && is_wall(record) && record_lies_over(fp, record, places, met)) {
+            for (const auto& record : patch->records) {
+                if (!given.read.contains(place) && is_wall(record) && record_lies_over(fp, record, places, met))
                     ++(given.searched.contains(place) ? found.passed : found.unseen);
-                    found.patches.insert(place);
-                    visit_lines(record, [&](patch_key_view key) { found.patches.insert(place_of_patch(key)); });
-                }
+                else if (over.contains(record.id) && !given.records.contains(std::string(record.id)))
+                    ++found.over_no_ground;
+                else
+                    continue;
+                add_named(found, {record.id, patch->key});
+            }
         return found;
     }
 
@@ -100,6 +113,52 @@ class map_walls {
     }
 
   private:
+    /// Adds a record and everything that it names, with the patches in which all of it stands.
+    void add_named(brought& found, const record_ref& reference) const {
+        const auto* record = stored(reference);
+        if (record == nullptr || !found.records.insert(record->id).second)
+            return;
+        found.patches.insert(place_of_patch(reference.anchor));
+        visit_shape_floors(*record, [&](std::string_view id) { found.floors.insert(id); });
+        visit_named(record->value, [&](const record_ref& named) { add_named(found, named); });
+        if (const auto* chain = std::get_if<boundary_chain>(&record->value); chain != nullptr && chain->source_patch)
+            found.patches.insert(place_of_patch(*chain->source_patch));
+        if (const auto* opening = std::get_if<horizontal_opening>(&record->value))
+            found.patches.insert(place_of_patch(opening->patch));
+        // A room brings its ring out of its own patch.
+        if (std::holds_alternative<space_record>(record->value))
+            for (const auto& other : patches_.at(place_of_patch(reference.anchor))->records)
+                if (const auto* ring = std::get_if<prism_domain>(&other.value); ring != nullptr)
+                    if (ring->space.id == record->id)
+                        add_named(found, {other.id, reference.anchor});
+    }
+
+    template <typename Visit> static void visit_named(const record_payload& payload, const Visit& visit) {
+        const auto each = [&](const auto&... names) {
+            const auto one = [&](const std::optional<record_ref>& name) {
+                if (name)
+                    visit(*name);
+            };
+            (one(names), ...);
+        };
+        if (const auto* wall = std::get_if<wall_strip>(&payload)) {
+            each(wall->lower_chain, wall->upper_chain);
+        } else if (const auto* portal = std::get_if<cave_portal>(&payload)) {
+            each(portal->from_space, portal->to_space, portal->band_bottom, portal->band_top);
+        } else if (const auto* link = std::get_if<vertical_link>(&payload)) {
+            each(link->upper_space, link->lower_space);
+            for (const auto list : carriers_of(*link))
+                for (const auto& carrier : list)
+                    visit(carrier);
+        } else if (const auto* space = std::get_if<space_record>(&payload)) {
+            each(space->parent, space->alias_of);
+        } else if (const auto* ring = std::get_if<prism_domain>(&payload)) {
+            each(ring->space, ring->parent);
+        } else if (const auto* footprint = std::get_if<space_footprint>(&payload)) {
+            each(footprint->space, footprint->lower.opening, footprint->upper.opening);
+        }
+    }
+
     static bool is_wall(const topology_record& record) noexcept {
         return std::holds_alternative<wall_strip>(record.value) || std::holds_alternative<vertical_link>(record.value);
     }
@@ -135,7 +194,8 @@ class map_walls {
     }
 
     std::shared_ptr<const scoped_scene> world_;
-    std::shared_ptr<const scene_source> source_;
+    std::shared_ptr<const scene_generation> source_;
+    every_record every_;
     std::map<std::string_view, const effective_surface*> floors_;
     std::map<patch_place, const surface_patch_view*> patches_;
 };

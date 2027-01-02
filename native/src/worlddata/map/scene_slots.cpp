@@ -15,22 +15,6 @@
 #include <variant>
 
 namespace khaoz::worlddata::map {
-namespace {
-
-/// The corners of the smallest box around the cells. A corner of the slot itself can lie where no exact value does.
-std::array<std::int32_t, 4> corners(std::span<const std::int32_t> cells) noexcept {
-    constexpr auto side = static_cast<std::int32_t>(slot_cells_per_side);
-    std::int32_t west = side, east = 0, first = side, last = 0;
-    for (const auto cell : cells) {
-        west = std::min(west, cell % side);
-        east = std::max(east, cell % side);
-        first = std::min(first, cell / side);
-        last = std::max(last, cell / side);
-    }
-    return {first * side + west, first * side + east, last * side + west, last * side + east};
-}
-
-} // namespace
 
 scene_slots::scene_slots(const scene_native_ground& scene, const stored_ground& ground)
     : scene_(&scene), ground_(&ground), floors_(scene.declared.begin(), scene.declared.end()),
@@ -108,7 +92,7 @@ void scene_slots::bounds(const fp::FpScope& scope, const effective_surface& latt
     const auto extent = [&](std::span<const std::int32_t> part) {
         return effective_cells_extent(scope, lattice.ground.frame, pose ? &*pose : nullptr, slot, part);
     };
-    if (!touched(extent(corners(cells))))
+    if (!touched(extent(corner_cells(cells))))
         return;
     std::vector<membership_rect> places;
     for (const auto& cell : cells)

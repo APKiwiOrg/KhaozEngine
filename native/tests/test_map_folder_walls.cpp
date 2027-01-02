@@ -149,13 +149,25 @@ TEST_CASE("the comparison takes a wall for missed only over the ground of its wi
     const auto over = scope_of({0.25, 0.75, 0.75, 1.25}, scene_channels::all);
     const auto away = scope_of({0.25, 40, 0.75, 40.5}, scene_channels::all);
     // The patch with the wall stores none of its lines.
-    const patch_place holder{"patch-q", -2, 0};
-    const auto found = walls.missed(over, {});
+    const patch_place holder{"patch-q", -2, 0}, ground{"base", 0, 0};
+    const std::set<patch_place> brought{holder, {"patch-r", -4, 0}};
+    map_walls::read_ground given{.whole = {ground}, .read = {ground}, .searched = {}, .records = {"window-footprint"}};
+    const auto found = walls.missed(over, given);
     CHECK(found.unseen == 1);
-    CHECK(found.patches == std::set<patch_place>{holder, {"patch-r", -4, 0}});
-    CHECK(walls.missed(over, {{}, {}, {holder}}).passed == 1);
-    CHECK(walls.missed(over, {{}, {holder}, {holder}}).patches.empty());
-    CHECK(walls.missed(away, {}).patches.empty());
+    // Its two lines lie over the window too.
+    CHECK(found.over_no_ground == 2);
+    CHECK(found.patches == brought);
+    given.searched = {holder};
+    CHECK(walls.missed(over, given).passed == 1);
+    given.searched = {};
+    given.whole = {};
+    const auto over_nothing = walls.missed(over, given);
+    CHECK(over_nothing.unseen + over_nothing.passed == 0);
+    CHECK(over_nothing.over_no_ground == 3);
+    CHECK(over_nothing.patches == brought);
+    given.records.insert({"wall-two", "second-high", "second-low"});
+    CHECK(walls.missed(over, given).patches.empty());
+    CHECK(walls.missed(away, {.whole = {}, .read = {}, .searched = {}, .records = {}}).patches.empty());
 }
 
 TEST_CASE("only format 9 searches around a patch for the line of a wall alone") {

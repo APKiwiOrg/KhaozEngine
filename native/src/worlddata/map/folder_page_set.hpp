@@ -3,6 +3,7 @@
 #include "folder_answers.hpp"
 #include "folder_budget.hpp"
 #include "folder_page_sources.hpp"
+#include "folder_wide_records.hpp"
 
 #include <memory>
 #include <optional>
@@ -20,6 +21,8 @@ struct written_pages {
     std::vector<written_file> files;
     std::optional<plant_fanout> largest_fanout;
     std::optional<plant_rule_work> largest_rule_work;
+    /// The records that whoever saves the map should hear of, in the order of their squares.
+    std::vector<wide_record> wide_records;
 };
 
 /// Makes every page of a map from its pieces, the start page last. The squares are sorted by z and then x, the plants

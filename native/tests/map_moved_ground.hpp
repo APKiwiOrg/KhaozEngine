@@ -1,10 +1,12 @@
 #pragma once
 
+#include "map_every_record.hpp"
 #include "map_folder_rows.hpp"
 #include "map_wide_ground.hpp"
 
 #include "worlddata/map/floor_places.hpp"
 #include "worlddata/map/leased_ground.hpp"
+#include "worlddata/map/refusal_error.hpp"
 #include "worlddata/map/scene_generation.hpp"
 #include "worlddata/map/surface_incidence.hpp"
 
@@ -42,6 +44,8 @@ struct ground_strip {
     level_cells cells{28, 8};
     /// Whole rows of other records.
     std::vector<std::string> records{};
+    /// Whole rows of the transforms of its records, in the order of their names over all strips.
+    std::vector<std::string> transforms{};
 };
 
 /// The shortest text that reads back equal, as both formats write a number.
@@ -49,6 +53,13 @@ inline std::string json_number(double value) {
     std::array<char, 64> text{};
     const auto end = std::to_chars(text.data(), text.data() + text.size(), value, std::chars_format::fixed).ptr;
     return {text.data(), end};
+}
+
+inline std::string transform_row(std::string_view kind, std::string_view id, const effective_transform& pose) {
+    return R"({"kind":")" + std::string(kind) + R"(","ownerId":")" + std::string(id) + R"(","transform":{"x":)" +
+           json_number(pose.x) + R"(,"y":0,"z":)" + json_number(pose.z) + R"(,"yawRadians":)" +
+           json_number(pose.yaw_radians) + R"(,"scale":)" + json_number(pose.scale) + R"(},"sourceDigest":")" +
+           std::string(64, '0') + "\"}";
 }
 
 /// How many cells of a floor lie on a metre of its lattice.
@@ -77,18 +88,28 @@ class moved_ground {
         if (!storey.empty())
             settings.insert(settings.size() - 1, R"(,"buildingIntent":{"payloadVersion":1})");
         const auto moved = with_cells(changed(plain, {R"("id":"floor")", R"("id":"moved")"}), cells.moved);
-        const auto number = [](double value) { return json_number(value); };
-        const auto transform = R"({"kind":"Surface","ownerId":"moved","transform":{"x":)" + number(pose.x) +
-                               R"(,"y":0,"z":)" + number(pose.z) + R"(,"yawRadians":)" + number(pose.yaw_radians) +
-                               R"(,"scale":)" + number(pose.scale) + R"(},"sourceDigest":")" + std::string(64, '0') +
-                               "\"}";
         const auto square = [](std::int64_t x, std::int64_t z) {
             return std::to_string(x) + "\t" + std::to_string(z) + "\t";
         };
         const auto home =
             square(std::llround(std::floor(pose.x / square_metres)), std::llround(std::floor(pose.z / square_metres)));
-        std::vector<std::string> lines{"settings\t" + settings, "thing\t" + home + "surface\t" + moved,
-                                       "thing\t" + home + "transform\t" + transform};
+        // The rows of a floor run to the south, so its slots count the other way round.
+        const auto stands = [&](const ground_strip& strip) {
+            return strip.floor == "moved"
+                       ? home
+                       : square(std::llround(std::floor(static_cast<double>(strip.slot_x) / cells.floor)),
+                                std::llround(std::floor(static_cast<double>(-1 - strip.slot_z) / cells.floor)));
+        };
+        std::vector<std::string> lines{"settings\t" + settings, "thing\t" + home + "surface\t" + moved};
+        std::string transforms;
+        for (const auto& strip : strips)
+            for (const auto& row : strip.transforms) {
+                lines.push_back("thing\t" + stands(strip) + "transform\t" + row);
+                transforms.append(row).append(",");
+            }
+        const auto of_floor = transform_row("Surface", "moved", pose);
+        lines.push_back("thing\t" + home + "transform\t" + of_floor);
+        transforms.append(of_floor);
         if (!storey.empty())
             lines.push_back("thing\t" + square(0, 0) + "storey\t" + storey_row);
         std::string patches("[");
@@ -101,12 +122,13 @@ class moved_ground {
                 records.push_back(chain(id, key, {{x, -32}, {x + 1, -32}}));
             for (const auto& [id, from, to] : strip.free_lines)
                 records.push_back(chain(id, key, {from, to}));
+            std::ranges::sort(records, ordinal_less{}, [](const std::string& record) {
+                const auto id = value_of(record, "id");
+                return id.substr(0, id.size() - 1);
+            });
             const auto row = patch_text(key, strip.cells, records);
             patches.append(patches.size() == 1 ? "" : ",").append(row);
-            // The rows of a floor run to the south, so its slots count the other way round.
-            const auto stands = square(std::llround(std::floor(static_cast<double>(strip.slot_x) / cells.floor)),
-                                       std::llround(std::floor(static_cast<double>(-1 - strip.slot_z) / cells.floor)));
-            lines.push_back("patch\t" + (strip.floor == "moved" ? home : stands) + row);
+            lines.push_back("patch\t" + stands(strip) + row);
         }
         const std::vector<std::string_view> rows(lines.begin(), lines.end());
         write_rows(copy_, rows);
@@ -127,7 +149,7 @@ class moved_ground {
         const auto second = with_cells(changed(unsigned_floor, {R"("id":"floor")", R"("id":"moved")"}), cells.moved);
         whole = changed(whole, {value_of(whole, "surfaces"), "[" + first + "," + second + "]"});
         whole = changed(
-            whole, {R"("supportRecipe":)", R"("nativeResourceTransforms":[)" + transform + R"(],"supportRecipe":)"});
+            whole, {R"("supportRecipe":)", R"("nativeResourceTransforms":[)" + transforms + R"(],"supportRecipe":)"});
         if (!storey.empty())
             whole = changed(
                 whole,
@@ -160,6 +182,9 @@ class passing_session : public acquisition_source {
     incidents(patch_key_view key) noexcept override {
         return inner_->incidents(key);
     }
+    lattice_result<std::span<const surface_incident_record>> over(const membership_rect& window) noexcept override {
+        return inner_->over(window);
+    }
     lattice_result<bool> meets(const surface_patch& patch) noexcept override { return inner_->meets(patch); }
     const acquisition_reservations& reserved() const noexcept override { return inner_->reserved(); }
     std::int32_t pages_read() const noexcept override { return inner_->pages_read(); }
@@ -169,12 +194,13 @@ class passing_session : public acquisition_source {
     std::unique_ptr<acquisition_source> inner_;
 };
 
-/// The ground of format 9 with lists that know where each floor really stands, as a map folder answers them.
+/// The ground of format 9 with lists that know where each floor really stands, and with the records over a window, as a
+/// map folder answers them.
 class corrected_ground final : public stored_ground {
   public:
     explicit corrected_ground(const scene_generation& nine)
         : ground_(nine.ground()), places_(places_of(*nine.root())),
-          records_(nine.root()->patches(), floors_of(nine.lease().picture().surfaces)) {
+          records_(nine.root()->patches(), floors_of(nine.lease().picture().surfaces)), every_(nine) {
         const auto patches = records_.patches();
         for (const auto& list : incident_rows(records_, {}, places_)) {
             auto& named = lists_.emplace_back();
@@ -192,6 +218,15 @@ class corrected_ground final : public stored_ground {
     [[nodiscard]] std::string_view root_sha256() const noexcept override { return ground_->root_sha256(); }
     [[nodiscard]] std::string_view folder() const noexcept override { return ground_->folder(); }
     [[nodiscard]] const map_surface* surface(std::string_view id) const override { return ground_->surface(id); }
+    [[nodiscard]] lattice_result<std::vector<record_ref>> over(const membership_rect& window) const noexcept override {
+        try {
+            return every_.over(window);
+        } catch (const refusal_error& error) {
+            return error.detail;
+        } catch (...) {
+            return refusal(refusal_reason::out_of_memory);
+        }
+    }
     [[nodiscard]] ground_session open(const space_scope& scope, const ground_options& options) const noexcept override {
         auto inner = ground_->open(scope, options);
         if (auto* session = std::get_if<std::unique_ptr<acquisition_source>>(&inner))
@@ -251,6 +286,7 @@ class corrected_ground final : public stored_ground {
     resident_records records_;
     /// What touches each patch, in the order of the patches.
     std::vector<std::vector<surface_incident_record>> lists_;
+    every_record every_;
 };
 
 /// Format 9 with another ground.

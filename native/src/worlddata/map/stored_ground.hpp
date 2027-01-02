@@ -6,6 +6,7 @@
 #include <span>
 #include <string_view>
 #include <variant>
+#include <vector>
 
 namespace khaoz::worlddata::map {
 
@@ -17,6 +18,8 @@ struct ground_options {
     std::shared_ptr<surface_page_budget> shared_budget{};
     scene_acquisition_admission* scene_admission = nullptr;
     surface_payload_observer payloads{};
+    /// Whether this is a search around one patch and no window. Then nobody asks which records lie over its scope.
+    bool around_patch = false;
 };
 
 using ground_session = std::variant<std::unique_ptr<acquisition_source>, refusal>;
@@ -36,6 +39,10 @@ class stored_ground {
     [[nodiscard]] virtual std::string_view folder() const noexcept = 0;
     /// Null for a floor that the map does not have.
     [[nodiscard]] virtual const map_surface* surface(std::string_view id) const = 0;
+    /// The records that lie over a window in metres of the world, whatever ground is under them, in the order of their
+    /// patches and names. None from a ground that finds records only by the patches that they touch.
+    [[nodiscard]] virtual lattice_result<std::vector<record_ref>>
+    over(const membership_rect& window) const noexcept = 0;
     /// The session keeps what it needs of this ground alive.
     [[nodiscard]] virtual ground_session open(const space_scope& scope,
                                               const ground_options& options) const noexcept = 0;

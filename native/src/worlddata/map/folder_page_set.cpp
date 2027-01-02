@@ -67,7 +67,7 @@ class page_writer {
         write_regions();
         write_names();
         add({folder_kind::world}, write_start(start_, budget_));
-        return {std::move(files_), extensions_.largest(), extensions_.largest_rule_work()};
+        return {std::move(files_), extensions_.largest(), extensions_.largest_rule_work(), std::move(reach_.wide)};
     }
 
   private:

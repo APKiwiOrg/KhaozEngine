@@ -1592,7 +1592,7 @@ add_subdirectory(math)
 
 target_sources(khaoz_native_worlddata_objects PRIVATE
     map/acquisition_facts.cpp map/native_bound_slots.cpp map/scoped_acquisition.cpp map/scene_native.cpp
-    map/window_expansion.cpp map/room_rings.cpp map/scene_reach.cpp map/scene_slots.cpp
+    map/window_expansion.cpp map/room_rings.cpp map/scene_lone_records.cpp map/scene_reach.cpp map/scene_slots.cpp
     map/stored_records.cpp)
 set_property(SOURCE map/scoped_acquisition.cpp map/scene_native.cpp map/window_expansion.cpp map/scene_reach.cpp
     map/scene_slots.cpp APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
@@ -2096,7 +2096,7 @@ target_sources(khaoz_native_worlddata_objects PRIVATE
     map/plant_ledger.cpp map/scene_plant_area.cpp map/scene_plant_chunk.cpp map/scene_plant_input.cpp
     map/folder_density.cpp map/folder_ground.cpp map/folder_plant_chunks.cpp map/folder_plant_rows.cpp map/folder_plants.cpp map/folder_read_files.cpp map/folder_reading.cpp map/folder_root.cpp map/folder_scene_loads.cpp
     map/folder_scene_owners.cpp map/folder_scene_rows.cpp map/folder_scene_source.cpp map/folder_square_ground.cpp
-    map/folder_square_capture.cpp
+    map/folder_square_capture.cpp map/folder_standing_records.cpp map/room_outline.cpp
     map/scene_manifest.cpp map/window_inputs.cpp map/window_owner.cpp map/window_plants.cpp map/window_preparation.cpp
     map/plant_chunk_summary.cpp map/plant_row_bounds.cpp
     map/flat_array_digest.cpp)
@@ -2158,20 +2158,20 @@ target_sources(khaoz_native_worlddata_objects PRIVATE
     map/folder_reach_forms.cpp map/folder_reach_sources.cpp map/folder_paint_reach.cpp)
 set_property(SOURCE map/folder_convert.cpp map/folder_check.cpp map/folder_links.cpp APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 
-target_sources(khaoz_native_worlddata_objects PRIVATE map/canonical_text.cpp map/folder_answers.cpp map/folder_areas.cpp map/folder_buildings.cpp map/folder_child_links.cpp map/folder_homes.cpp map/folder_page_set.cpp map/folder_page_sources.cpp map/folder_reach.cpp map/folder_refusal.cpp
+target_sources(khaoz_native_worlddata_objects PRIVATE map/canonical_text.cpp map/folder_answers.cpp map/folder_areas.cpp map/folder_buildings.cpp map/folder_child_links.cpp map/folder_homes.cpp map/folder_page_set.cpp map/folder_page_sources.cpp map/folder_reach.cpp map/folder_wide_records.cpp map/folder_refusal.cpp
     map/folder_digests.cpp map/folder_lines.cpp map/folder_name_pages.cpp map/folder_names.cpp map/folder_pages.cpp map/folder_pieces.cpp map/folder_row_form.cpp map/folder_settings.cpp
     map/folder_shapes.cpp map/folder_source.cpp map/folder_squares.cpp map/folder_writing.cpp map/map_folder.cpp map/model_digests.cpp map/thing_digests.cpp
     map/folder_library.cpp map/folder_square_plants.cpp map/folder_window_reach.cpp
     map/opened_folder.cpp map/reach_rows.cpp map/shared_pieces.cpp map/square_store.cpp)
 set_property(SOURCE map/folder_lines.cpp map/folder_name_pages.cpp map/folder_row_form.cpp map/folder_settings.cpp map/folder_writing.cpp
-        map/folder_buildings.cpp map/folder_page_set.cpp map/folder_pages.cpp map/folder_plant_rows.cpp map/folder_square_capture.cpp map/folder_scene_owners.cpp map/folder_scene_rows.cpp map/floor_places.cpp map/map_folder.cpp
+        map/folder_buildings.cpp map/folder_page_set.cpp map/folder_pages.cpp map/folder_plant_rows.cpp map/folder_square_capture.cpp map/folder_scene_owners.cpp map/folder_scene_rows.cpp map/folder_standing_records.cpp map/floor_places.cpp map/map_folder.cpp
     APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 if(BUILD_TESTING)
     target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_folder_digests.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_border.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_damage.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_dense.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_names.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_window_plants.cpp" "${PROJECT_SOURCE_DIR}/tests/map_window_product.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_clearing.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/test_map_folder_walls.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_folder_walls.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_over_no_ground.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_stored_windows.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_ends.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_owners.cpp"
@@ -2241,6 +2241,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapFolderPlants 12 --test-suite=map_folder_plants)
     khaoz_add_doctest(worlddata.MapFolderClearing 6 --test-suite=map_folder_clearing)
     khaoz_add_doctest(worlddata.MapFolderWalls 4 --test-suite=map_folder_walls)
+    khaoz_add_doctest(worlddata.MapFolderOverNoGround 11 --test-suite=map_folder_over_no_ground)
     khaoz_add_doctest(worlddata.MapFolderStoredWindows 2 --test-suite=map_folder_stored_windows)
     khaoz_add_doctest(worlddata.MapFolderSharing 8 --test-suite=map_folder_sharing)
     khaoz_add_doctest(worlddata.MapFolderWindow 31 --test-suite=map_folder_window)
@@ -2256,7 +2257,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapFolderConvertAllocations 4 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_folder_convert_allocations)
     set_tests_properties(worlddata.MapFolderConvertAllocations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    khaoz_add_doctest(worlddata.MapFolderMemory 25 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapFolderMemory 26 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_folder_memory)
     khaoz_add_doctest(worlddata.MapFolderLibraryMemory 7 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_folder_library_memory)
@@ -2264,7 +2265,7 @@ if(BUILD_TESTING)
         --test-suite=map_reach_rows_memory)
     set_tests_properties(worlddata.MapFolderLibraryMemory worlddata.MapReachRowsMemory PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     set_tests_properties(worlddata.MapFolderDigests worlddata.MapFolderRead worlddata.MapFolderLibrary worlddata.MapFolderDamage
-        worlddata.MapFolderSquares worlddata.MapFolderWriting worlddata.MapFolderConvert worlddata.MapFolderPages worlddata.MapFolderBorder worlddata.MapFolderDense worlddata.MapFolderNames worlddata.MapFolderEnds worlddata.MapFolderOwners worlddata.MapFolderPlants worlddata.MapFolderClearing worlddata.MapFolderWalls worlddata.MapFolderStoredWindows worlddata.MapFolderSharing worlddata.MapFolderWindow worlddata.MapFolderMemory PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+        worlddata.MapFolderSquares worlddata.MapFolderWriting worlddata.MapFolderConvert worlddata.MapFolderPages worlddata.MapFolderBorder worlddata.MapFolderDense worlddata.MapFolderNames worlddata.MapFolderEnds worlddata.MapFolderOwners worlddata.MapFolderPlants worlddata.MapFolderClearing worlddata.MapFolderWalls worlddata.MapFolderOverNoGround worlddata.MapFolderStoredWindows worlddata.MapFolderSharing worlddata.MapFolderWindow worlddata.MapFolderMemory PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/unpacked-marker.tsv"
         "${PROJECT_BINARY_DIR}/fixtures/map/unpacked-marker.tsv" COPYONLY)
     configure_file("${PROJECT_SOURCE_DIR}/../docs/design/MAP-FOLDER-FORMAT.md"

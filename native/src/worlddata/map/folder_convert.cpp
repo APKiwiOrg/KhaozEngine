@@ -370,7 +370,7 @@ class converted_files {
         auto made = std::get<written_pages>(std::move(pages));
         for (auto& file : made.files)
             add(file.name, std::move(file.text));
-        return {std::move(files_), made.largest_fanout, made.largest_rule_work};
+        return {std::move(files_), made.largest_fanout, made.largest_rule_work, std::move(made.wide_records)};
     }
 
   private:

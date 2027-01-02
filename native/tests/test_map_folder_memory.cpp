@@ -596,6 +596,67 @@ TEST_CASE("the tables that say what touches a patch charge what they take") {
     CHECK(full->budget().view() == "MaxFolderBytes");
 }
 
+/// Puts ground into the square 1 alone, which stores records that lie 136 m further east, over no ground.
+void store_over_nothing(const map_copy& made, const std::vector<std::string>& records) {
+    const auto settings = "settings\t" + canonical_line(made.read("map.json"));
+    const auto ground = "patch\t1\t0\t" + patch_text(patch_key("floor", 1, -1), {28, 8}, records);
+    write_with_pages(made, std::array<std::string_view, 2>{settings, ground});
+}
+
+TEST_CASE("the records that lie over a window without ground charge what they take") {
+    // The lines lie in another square than their patch, or beside its ground in the same one.
+    std::int32_t metres = 200, south = 32;
+    SUBCASE("a row names them in the square under the window") {}
+    SUBCASE("the square under the window stores them") {
+        metres = 100;
+        south = 10;
+    }
+    CAPTURE(metres);
+    const auto square = metres / square_metres;
+    // So many lines that their lists are more than small change.
+    constexpr int last = 3000, first_line = 1000;
+    std::vector<std::string> lines;
+    lines.reserve(last - first_line);
+    for (int line = first_line; line < last; ++line)
+        lines.push_back(
+            chain("line-" + std::to_string(line), patch_key("floor", 1, -1), {{metres, -south}, {metres + 1, -south}}));
+    const map_copy copy("river");
+    store_over_nothing(copy, lines);
+    const auto loads = std::make_shared<folder_scene_loads>(copy.place(), models_of("river"), 1ULL << 40U);
+    const folder_ground ground(loads);
+    // The ground and the rows are read before, so that no file pays for the lists.
+    bool read = false;
+    REQUIRE(loads->settled([&](folder_scene_rows& rows) -> row_answer<const square_ground*> {
+        if (!std::exchange(read, true))
+            return not_loaded{.squares = {{1, 0}}, .reach = {{square, 0}}};
+        return rows.ground({1, 0});
+    }) != nullptr);
+    constexpr std::array roles{surface_role::support_floor};
+    const auto x = static_cast<float>(metres), z = static_cast<float>(south);
+    const space_scope scope{{0, 0}, {x - 1, z - 1}, {x + 2, z + 1}, {}, {}, roles, {}, {}};
+    membership_rect window;
+    REQUIRE_FALSE(scope_rectangle(scope, window));
+    const auto lines_found = [&](const auto& answer) {
+        using list = std::variant_alternative_t<0, std::remove_cvref_t<decltype(answer)>>;
+        REQUIRE(std::holds_alternative<list>(answer));
+        CHECK(std::get<list>(answer).size() == lines.size());
+    };
+    {
+        const charge_watch watch(loads->budget());
+        const auto found = ground.over(window);
+        lines_found(found);
+        // The caller keeps the answer.
+        const auto kept = std::get<std::vector<record_ref>>(found).capacity() * sizeof(record_ref);
+        CHECK(watch.uncharged() <= small_change + static_cast<std::ptrdiff_t>(kept));
+    }
+    const std::array floors{ground.surface("floor")};
+    auto opened = ground.open(scope, {.floors = floors});
+    REQUIRE(std::holds_alternative<std::unique_ptr<acquisition_source>>(opened));
+    const charge_watch watch(loads->budget());
+    lines_found(std::get<std::unique_ptr<acquisition_source>>(opened)->over(window));
+    CHECK(watch.uncharged() <= small_change);
+}
+
 TEST_CASE("the buildings and objects of a window charge what they take") {
     const map_trace::scratch_folder made;
     const dense_world world(made.path, {2, 2, 600});
@@ -1013,18 +1074,25 @@ TEST_CASE("what plants make room for is charged with its masks, its owners and i
 
 TEST_CASE("a window of a map folder reports every failed allocation") {
     struct asked_window {
-        std::string_view map;
+        std::string folder;
+        std::string_view models;
         ground_box box;
         scene_channels channels;
         /// Every place counts, and a step that grows keeps the test short.
         std::size_t step;
     };
-    // The floors of the second window are turned and moved, and stand in a square.
-    for (const auto& [name, box, channels, step] :
-         {asked_window{"river", {-8, -8, 16, 12}, scene_channels::terrain, 64},
-          asked_window{"yard", {0, -32, 48, 0}, scene_channels::all, 12}}) {
-        CAPTURE(name);
-        const auto folder = std::string("fixtures/map/format-10/").append(name);
+    const auto store = patch_key("floor", 1, -1);
+    const map_copy wall("river");
+    store_over_nothing(wall,
+                       {chain("foot", store, {{200, -32}, {204, -32}}), chain("head", store, {{200, -36}, {204, -36}}),
+                        R"({"type":"strip","id":"wall","lowerChain":{"id":"foot","anchor":)" + store +
+                            R"(},"upperChain":{"id":"head","anchor":)" + store + R"(},"facing":2,"materialId":1})"});
+    // The floors of the second window are turned and moved, and stand in a square. The third one has no ground.
+    for (const auto& [folder, name, box, channels, step] :
+         {asked_window{"fixtures/map/format-10/river", "river", {-8, -8, 16, 12}, scene_channels::terrain, 64},
+          asked_window{"fixtures/map/format-10/yard", "yard", {0, -32, 48, 0}, scene_channels::all, 12},
+          asked_window{wall.place(), "river", {201, 33, 202, 34}, scene_channels::all, 64}}) {
+        CAPTURE(folder);
         const auto models = models_of(name);
         const auto scope = scope_of(box, channels);
         const auto present = [&](const std::shared_ptr<const folder_scene_source>& source) {
@@ -1032,6 +1100,9 @@ TEST_CASE("a window of a map folder reports every failed allocation") {
             std::vector<std::string> rows{"status " + std::to_string(static_cast<int>(scene.status))};
             for (const auto& row : scene.witness.present)
                 rows.push_back(row.kind + " " + row.id);
+            if (scene.scene)
+                for (const auto& row : scene.scene->surface_view().records)
+                    rows.push_back("holds " + std::string(row.reference.id));
             return rows;
         };
         const auto opened_source = [&] {

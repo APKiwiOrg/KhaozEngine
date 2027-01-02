@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <iterator>
 #include <map>
 #include <set>
 #include <span>
@@ -43,6 +44,12 @@ std::array<float, 5> along(float from, float to) {
     return {from, std::nextafter(from, to), (from + to) / 2, std::nextafter(to, from), to};
 }
 
+template <typename... Parts> std::string joined(const Parts&... parts) {
+    std::ostringstream out;
+    ((out << parts << ' '), ...);
+    return out.str();
+}
+
 class product_writer {
   public:
     product_writer(const scene_manifest& manifest, const std::shared_ptr<const scene_source>& source,
@@ -63,11 +70,7 @@ class product_writer {
 
   private:
     void count(compared kind, std::size_t many = 1) { product_.counts.at(static_cast<std::size_t>(kind)) += many; }
-    template <typename... Parts> void line(const Parts&... parts) {
-        std::ostringstream out;
-        ((out << parts << ' '), ...);
-        product_.lines.push_back(out.str());
-    }
+    template <typename... Parts> void line(const Parts&... parts) { product_.lines.push_back(joined(parts...)); }
 
     /// Every effective object, where it stands, on what and under which roof.
     void objects() {
@@ -150,31 +153,11 @@ class product_writer {
         rows("not there", witness.unavailable);
     }
 
-    /// The room and the roofs at points in the window, on its borders and just inside of them.
     void points() {
-        const auto view = scene_.surface_view();
-        const auto prepared = roof_evaluation_buffer::prepare({view, scene_.product().roofs().intent, {}, true, false});
-        line("rooms", static_cast<int>(prepared.status()));
-        if (!prepared.buffer)
-            return;
-        roof_evaluation_scratch scratch(*prepared.buffer);
-        const auto& window = scope_.surfaces;
-        for (const float x : along(window.minimum.x, window.maximum.x))
-            for (const float z : along(window.minimum.z, window.maximum.z))
-                for (const float y : {-1.0F, 1.0F, 2.0F, 4.0F, 8.0F}) {
-                    const auto given =
-                        prepared.buffer->evaluate({window.frame, x, y, z}, roof_mode::automatic, scratch);
-                    check::fact_values roofs;
-                    for (const auto& row : given.rows)
-                        roofs.add(row.roof)
-                            .add(row.colour_visible)
-                            .add(row.cast_shadows)
-                            .add(row.camera_boom_blocks)
-                            .add(row.sky_picking_blocks);
-                    line("point", x, y, z, static_cast<int>(given.status), given.space.value_or("outside"),
-                         digest_of(roofs));
-                    count(compared::point_in_room, given.space ? 1 : 0);
-                }
+        auto found = points_of(scene_, scope_.surfaces);
+        std::ranges::move(found.lines, std::back_inserter(product_.lines));
+        constexpr auto kind = static_cast<std::size_t>(compared::point_in_room);
+        product_.counts.at(kind) += found.counts.at(kind);
     }
 
     /// The ground that is drawn and walked on.
@@ -299,6 +282,34 @@ window_product product_of(const scene_manifest& manifest, const std::shared_ptr<
                           const scene_scope& scope, const scene_acquisition_result& answer) {
     REQUIRE(answer.scene);
     return product_writer(manifest, source, scope, answer).write();
+}
+
+window_product points_of(const scoped_scene& scene, const space_scope& window) {
+    window_product found;
+    auto& lines = found.lines;
+    auto& in_rooms = found.counts.at(static_cast<std::size_t>(compared::point_in_room));
+    const auto view = scene.surface_view();
+    const auto prepared = roof_evaluation_buffer::prepare({view, scene.product().roofs().intent, {}, true, false});
+    lines.push_back(joined("rooms", static_cast<int>(prepared.status())));
+    if (!prepared.buffer)
+        return found;
+    roof_evaluation_scratch scratch(*prepared.buffer);
+    for (const float x : along(window.minimum.x, window.maximum.x))
+        for (const float z : along(window.minimum.z, window.maximum.z))
+            for (const float y : {-1.0F, 1.0F, 2.0F, 4.0F, 8.0F}) {
+                const auto given = prepared.buffer->evaluate({window.frame, x, y, z}, roof_mode::automatic, scratch);
+                check::fact_values roofs;
+                for (const auto& row : given.rows)
+                    roofs.add(row.roof)
+                        .add(row.colour_visible)
+                        .add(row.cast_shadows)
+                        .add(row.camera_boom_blocks)
+                        .add(row.sky_picking_blocks);
+                lines.push_back(joined("point", x, y, z, static_cast<int>(given.status),
+                                       given.space.value_or("outside"), digest_of(roofs)));
+                in_rooms += given.space ? 1 : 0;
+            }
+    return found;
 }
 
 std::string difference(const std::vector<std::string>& left, const std::vector<std::string>& right) {

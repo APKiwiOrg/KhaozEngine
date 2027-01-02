@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -25,6 +26,8 @@ namespace khaoz::worlddata::map::test_folder {
 struct level_cells {
     std::size_t min_z;
     std::size_t depth;
+    /// A cell without ground, counted over the rows of the strip.
+    std::optional<std::size_t> hole{};
 };
 
 inline std::string patch_key(std::string_view floor, std::int32_t x, std::int32_t z) {
@@ -35,11 +38,13 @@ inline std::string patch_key(std::string_view floor, std::int32_t x, std::int32_
 inline std::string patch_text(const std::string& key, level_cells shape, const std::vector<std::string>& records) {
     const auto cells = shape.depth * square_metres, corners = (shape.depth + 1) * (square_metres + 1);
     const auto text = [](const std::vector<std::byte>& bytes) { return "\"" + encode_base64(bytes) + "\""; };
+    std::vector<std::byte> presence(cells / 8, std::byte{0xff});
+    if (shape.hole)
+        presence.at(*shape.hole / 8) ^= std::byte{1} << (*shape.hole % 8);
     auto row = "{\"key\":" + key + R"(,"cellMinX":0,"cellMinZ":)" + std::to_string(shape.min_z) +
                R"(,"width":64,"depth":)" + std::to_string(shape.depth) +
                ",\"heights\":" + text(std::vector<std::byte>(corners * 4)) +
-               ",\"cells\":" + text(std::vector<std::byte>(cells * 8)) +
-               ",\"presence\":" + text(std::vector<std::byte>(cells / 8, std::byte{0xff})) +
+               ",\"cells\":" + text(std::vector<std::byte>(cells * 8)) + ",\"presence\":" + text(presence) +
                R"(,"cornerDependencies":[],"edgeSubdivisions":[],"records":[)";
     for (const auto& record : records)
         row.append(row.back() == '[' ? "" : ",").append(record);

@@ -33,16 +33,6 @@ template <typename Value> row_answer<Value> settled(Value value, not_loaded miss
     return value;
 }
 
-/// Whether the box of a row, in whole centimetres, touches a box. A scene widens the box of a thing by one step and one
-/// rounding, which a row of something that nothing has moved does not.
-bool reaches(const std::array<std::int64_t, 4>& row, const scene_box& box) noexcept {
-    constexpr double margin = 2.0 / pose_quantum;
-    const auto metres = [](std::int64_t value) { return static_cast<double>(value) / 100; };
-    const auto& [min_x, min_z, max_x, max_z] = row;
-    return metres(min_x) - margin <= box.max_x && metres(min_z) - margin <= box.max_z &&
-           metres(max_x) + margin >= box.min_x && metres(max_z) + margin >= box.min_z;
-}
-
 /// Whether a thing of this kind can bring anything that one of these channels shows. An object and a building can bring
 /// floors, lights and walls too. A record of the map is found with the patch that it touches.
 bool shown(const reach_entry& thing, scene_channels channels) {
@@ -61,26 +51,6 @@ bool shown(const reach_entry& thing, scene_channels channels) {
         return any_of(scene_channels::water);
     default:
         return false;
-    }
-}
-
-/// Visits the floor of each point and each cell of a shape.
-template <typename Visit> void each_shape_floor(const topology_record& record, const Visit& visit) {
-    if (const auto* chain = std::get_if<boundary_chain>(&record.value)) {
-        for (const auto& row : chain->vertices)
-            visit(row.vertex.surface_id);
-    } else if (const auto* seam = std::get_if<surface_seam>(&record.value)) {
-        for (const auto* side : {&seam->first, &seam->second}) {
-            visit(side->from.surface_id);
-            visit(side->to.surface_id);
-        }
-    } else if (const auto* portal = std::get_if<cave_portal>(&record.value)) {
-        for (const auto& vertex : portal->interval)
-            visit(vertex.surface_id);
-    } else if (const auto* footprint = std::get_if<space_footprint>(&record.value)) {
-        visit(footprint->lattice.surface_id);
-    } else if (const auto* opening = std::get_if<horizontal_opening>(&record.value)) {
-        visit(opening->patch.surface_id);
     }
 }
 
@@ -131,6 +101,14 @@ square_window squares_under(const scene_box& patch, double scale) noexcept {
     const auto high = [&](double metres) { return square(std::ceil((metres + wider) / square_metres) - 1); };
     const square_place first{low(patch.min_x), low(patch.min_z)};
     return {first, {std::max(first.x, high(patch.max_x)), std::max(first.z, high(patch.max_z))}};
+}
+
+bool reaches(const reach_entry& row, const scene_box& box) noexcept {
+    constexpr double margin = 2.0 / pose_quantum;
+    const auto metres = [](std::int64_t value) { return static_cast<double>(value) / 100; };
+    const auto& [min_x, min_z, max_x, max_z] = row.box;
+    return metres(min_x) - margin <= box.max_x && metres(min_z) - margin <= box.max_z &&
+           metres(max_x) + margin >= box.min_x && metres(max_z) + margin >= box.min_z;
 }
 
 void not_in_this_step(std::string_view question) {
@@ -504,7 +482,7 @@ row_answer<std::vector<square_place>> folder_scene_rows::reached(const scene_box
             continue;
         }
         for (const auto& thing : things)
-            if (shown(thing, channels) && reaches(thing.box, box))
+            if (shown(thing, channels) && reaches(thing, box))
                 (reading_.state(thing.owner) == square_state::not_loaded ? missing.squares : wanted)
                     .push_back(thing.owner);
     }
@@ -552,7 +530,7 @@ row_answer<std::vector<square_place>> folder_scene_rows::turned_beside(const sce
             return;
         }
         for (const auto& thing : things)
-            if (thing.turned && reaches(thing.box, wide))
+            if (thing.turned && reaches(thing, wide))
                 (reading_.state(thing.owner) == square_state::not_loaded ? missing.squares : wanted)
                     .push_back(thing.owner);
     });
@@ -719,7 +697,7 @@ row_answer<std::vector<const folder_patch*>> folder_scene_rows::around(std::span
     std::string_view known_floor;
     for (const auto* patch : found)
         for (const auto& record : patch->patch.data().records)
-            each_shape_floor(record, [&](std::string_view floor) {
+            visit_shape_floors(record, [&](std::string_view floor) {
                 if (floor == known_floor)
                     return;
                 known_floor = floor;

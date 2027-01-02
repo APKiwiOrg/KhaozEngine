@@ -58,6 +58,10 @@ template <typename Value> using row_answer = std::variant<Value, not_loaded>;
 /// one of them or has a row there.
 [[nodiscard]] square_window squares_under(const scene_box& patch, double scale) noexcept;
 
+/// Whether the box of a row touches a box. A scene widens the box of a thing by one step and one rounding, which a row
+/// of something that nothing has moved does not.
+[[nodiscard]] bool reaches(const reach_entry& row, const scene_box& box) noexcept;
+
 /// The answers of a map folder to the questions of a scene about the ground of the map, out of the squares that are
 /// loaded. It loads nothing.
 class folder_scene_rows {

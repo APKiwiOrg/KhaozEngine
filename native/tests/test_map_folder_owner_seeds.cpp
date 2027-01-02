@@ -44,7 +44,8 @@ TEST_CASE("windows of random map folders take the buildings and objects of forma
                  << counts.products << " products, " << counts.by_place
                  << " with a patch more because of a moved floor, " << counts.unseen_walls
                  << " walls that format 9 misses and " << counts.passed_walls << " that only a search passes, "
-                 << counts.read_along << " patches that another search of the folder reads, " << counts.held_text());
+                 << counts.read_along << " patches that another search of the folder reads, " << counts.over_no_ground
+                 << " records over no ground, " << counts.held_text());
     CHECK(maps >= 6);
     CHECK(counts.with_buildings > 0);
     CHECK(counts.products > 0);

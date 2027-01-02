@@ -31,7 +31,7 @@ folder_scene_loads::folder_scene_loads(std::shared_ptr<const folder_library> lib
     : budget_(limit), library_(std::move(library)), opened_(open_window(library_, budget_)), map_(opened_->map()),
       revision_room_(std::in_place, budget_, map_.start().revision.bytes),
       squares_(*opened_, library_->squares(), budget_), reading_(squares_, budget_),
-      rows_(map_, *opened_->root(), reading_, budget_),
+      rows_(map_, *opened_->root(), reading_, budget_), records_(rows_, reading_, budget_),
       chunks_(map_, *opened_->root(), opened_->models()->graph(), reading_, budget_),
       owners_(rows_, chunks_, reading_, opened_->root(), opened_->models(), opened_->world_digest(), budget_),
       plants_(rows_, owners_, chunks_, reading_, budget_) {}

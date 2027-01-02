@@ -157,10 +157,10 @@ void observe_view(scene_witness_inventory& witness, const scoped_acquisition& ac
 
 std::shared_ptr<const scoped_acquisition> acquire_view(const std::shared_ptr<const effective_product>& product,
                                                        const space_scope& scope, scene_surface_admission& admission,
-                                                       scene_workspace* workspace) {
+                                                       scene_workspace* workspace, bool ground_alone) {
     admission.before_scope(scope);
     const std::array hashes{product->context().source().digest};
-    const acquisition_request request{scope, hashes, 2, 2, workspace, product};
+    const acquisition_request request{scope, hashes, 2, 2, workspace, product, ground_alone};
     auto acquired = std::visit(
         [&](const auto& source) { return acquire_effective(source, request, {.scene_admission = admission.shared()}); },
         product->source());
@@ -283,7 +283,7 @@ class acquisition {
                 dependencies_->remember_resolution(product, *payloads);
         }
         input_work.reset();
-        auto main = acquire_view(product, scope_.surfaces, admission, work_of(workspace_));
+        auto main = acquire_view(product, scope_.surfaces, admission, work_of(workspace_), !demand.searches_ground);
         observe_view(witness_, *main);
         std::vector<std::shared_ptr<const scene_acquisition_admission::retention>> view_patches;
         const auto source = product->context().source();
@@ -307,9 +307,9 @@ class acquisition {
                 seat.limits = scope_.surfaces.limits;
                 if (shared_) {
                     auto seat_work = shared_->begin();
-                    observe_view(witness_, *acquire_view(product, seat, admission, &seat_work));
+                    observe_view(witness_, *acquire_view(product, seat, admission, &seat_work, false));
                 } else {
-                    observe_view(witness_, *acquire_view(product, seat, admission, nullptr));
+                    observe_view(witness_, *acquire_view(product, seat, admission, nullptr, false));
                 }
             }
         witness_.finish(value.scope_digest);
@@ -368,10 +368,11 @@ class acquisition {
     scene_native_input acquire_native(const scene_demand_result& demand, bool placed,
                                       scene_acquisition_admission::workspace* workspace) {
         scene_native_work counters;
-        auto native = acquire_scene_native(
-            generation_->ground(), *generation_->root(), demand.native_patches,
-            {scope_.surfaces.limits, limits_.patch_scopes}, counters, shared_, workspace, dependencies_,
-            {demand.windows, placed, generation_.get(), demand.native_surfaces, demand.footprints});
+        auto native = acquire_scene_native(generation_->ground(), *generation_->root(), demand.native_patches,
+                                           {scope_.surfaces.limits, limits_.patch_scopes}, counters, shared_, workspace,
+                                           dependencies_,
+                                           {demand.windows, placed, generation_.get(), demand.native_surfaces,
+                                            demand.footprints, demand.searches_ground});
         result_.work.patch_scopes = counters.patch_scopes;
         result_.work.native_queries = counters.queries_opened;
         if (const auto* error = std::get_if<scene_native_failure>(&native))

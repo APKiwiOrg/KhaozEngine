@@ -154,6 +154,11 @@ void window_expansion::run() {
 void window_expansion::take_over(record_ref reference) {
     if (facts_.has_record(reference) || scheduled_.contains(reference))
         return;
+    // A window wider than its scene can lie over a record that the scene knows nothing of.
+    if (!window_.holds(reference)) {
+        facts_.unavailable(reference.id, reference.anchor, surface_patch_status::unloaded);
+        return;
+    }
     if (!facts_.read_at(reference.anchor))
         read_bound(reference.anchor);
     // The patch of a ring has told whether it lies over the window.
@@ -289,9 +294,10 @@ void window_expansion::beside(patch_key_view key, std::int64_t depth) {
         if (covers_cells_of(key, *record))
             continue;
         const record_ref reference{record->id, key};
-        if (lies_over(*record))
+        const auto listed = window_.lies_over(reference);
+        if (listed.has_value() ? *listed : lies_over(*record))
             give(reference, *record, depth);
-        else
+        else if (!listed.has_value() || std::holds_alternative<prism_domain>(record->value))
             follow({depth + 1, reference}, *record);
     }
     settle(key);

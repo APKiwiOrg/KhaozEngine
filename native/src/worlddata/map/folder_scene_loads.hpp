@@ -4,6 +4,7 @@
 #include "folder_plant_rows.hpp"
 #include "folder_read_files.hpp"
 #include "folder_scene_owners.hpp"
+#include "folder_standing_records.hpp"
 #include "refusal_error.hpp"
 #include "scene_capture_checks.hpp"
 
@@ -61,6 +62,7 @@ class folder_scene_loads {
     [[nodiscard]] const std::shared_ptr<const map_root>& root() const noexcept { return opened_->root(); }
     [[nodiscard]] const std::shared_ptr<const verified_assets>& assets() const noexcept { return opened_->models(); }
     [[nodiscard]] folder_scene_rows& rows() noexcept { return rows_; }
+    [[nodiscard]] folder_standing_records& records() noexcept { return records_; }
     [[nodiscard]] folder_scene_owners& owners() noexcept { return owners_; }
     [[nodiscard]] folder_plant_chunks& chunks() noexcept { return chunks_; }
     [[nodiscard]] folder_plant_rows& plants() noexcept { return plants_; }
@@ -117,6 +119,7 @@ class folder_scene_loads {
     folder_squares squares_;
     folder_reading reading_;
     folder_scene_rows rows_;
+    folder_standing_records records_;
     folder_plant_chunks chunks_;
     folder_scene_owners owners_;
     folder_plant_rows plants_;

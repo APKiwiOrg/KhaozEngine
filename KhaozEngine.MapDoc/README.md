@@ -306,8 +306,9 @@ find such a link between its portals. Stairs whose only owner is a ring come lik
 read for another reason. The list of a placed building always finds them. A chain's `SourcePatch` and an opening's
 `Patch` are read for their heights alone. Reading those heights does not extend the window along connected ground,
 rooms, walls or stairs. Reading an unread record anchor still checks `MaxRecordDepth`. When a record reference
-brings a patch into the window, its records start at depth zero. Parents outside the window continue at the incoming
-depth, one patch for each level of spaces inside each other.
+brings a patch into the window, its records start at depth zero. The queue follows depth order, so starting at zero
+also brings those records forward. Parents outside the window continue at the incoming depth, one patch for each
+level of spaces inside each other.
 
 The payload of a patch that was read for a record is whole. Whoever serves the patch decides what counts toward
 `MaxWindowRecords`: the source of the placed buildings counts all stored records of a patch when it is first read, and

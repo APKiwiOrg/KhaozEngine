@@ -21,6 +21,7 @@ public sealed class MapScopedAcquisitionTraceTests
     {
         ["ground"] = () => MapSurfaceIncidenceCase.Text(WindowGroundFixtures.Document()),
         ["parted"] = () => MapSurfaceIncidenceCase.Text(WindowGroundFixtures.Document(WindowGroundFixtures.Parted())),
+        ["smallest"] = () => MapSurfaceIncidenceCase.Text(WindowGroundFixtures.Document(WindowGroundFixtures.SmallestCells())),
     };
     static readonly string[] Assets = [new('a', 64), new('0', 64), new('a', 64)];
 
@@ -75,6 +76,7 @@ public sealed class MapScopedAcquisitionTraceTests
         yield return new("ground-filtered", "ground-file", new([0, 0], [2560.25f, 0.25f, 2562.75f, 0.75f], null, null, [0], null, [256, 4096, 64, 32, 64, 8], null));
         foreach (var (name, x) in new[] { ("neither", 0.25f), ("room", 258.25f), ("ring", 513.25f) })
             yield return new("parted-" + name, "parted-file", new([0, 0], [x, 0.25f, x + 0.5f, 0.75f], null, null, [0], null, [256, 4096, 64, 32, 64, 8], null));
+        yield return new("smallest-cells", "smallest-file", new([0, 0], [5.25f, 0.25f, 5.75f, 0.75f], null, null, [1], null, [256, 4096, 64, 32, 64, 8], null));
         int index = 0;
         foreach (string row in File.ReadLines(MapPageTrace.Fixture("session-questions.tsv")).Take(10))
         {

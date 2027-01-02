@@ -28,6 +28,8 @@ internal static class MapRenderPlanReuse
         ReferenceEquals(accepted.Policy, proposed.Policy) &&
         accepted.DecodeLimits == proposed.DecodeLimits &&
         accepted.AssetLimits == proposed.AssetLimits &&
+        accepted.MaxPreparedBytes == proposed.MaxPreparedBytes &&
+        accepted.MaxPreparedFaces == proposed.MaxPreparedFaces &&
         proposed.Source.Data is { Directory: null, Surfaces: MapDocumentSurfaceSource } &&
         proposed.Source.Data.FoliageStorage?.IsPartial != true;
 

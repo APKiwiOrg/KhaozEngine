@@ -30,8 +30,10 @@ public sealed class NativeMapWaterResidencyInventoryTests
         long canonical = cells.Sum(c => 256L + c.Regions.Sum(r => 128L + 144L * r.Triangles.Count));
         long source = state.Source.Data.CaptureWork.RetainedBytes + state.Extents.MetadataBytes +
             state.Closure.CapturedResources.Sum(r => (long)r.ByteLength);
-        // The fixture has one 2x2 footprint shared by all windows, including a cache and distinct window controls.
-        long preparation = NativeMembershipResidencyInventory.Preparation(plans, cells: 4);
+        // The fixture has a footprint but no roof, so no window prepares it.
+        Assert.Contains(plans[0].Scene.SurfaceView.Witness.Records, record => record.Id == "wet-footprint");
+        long preparation = NativeMembershipResidencyInventory.Preparation(plans);
+        Assert.All(plans.SelectMany(p => p.Resources), resource => Assert.IsType<MapWaterResource>(resource.Payload));
         long uploads = 100L * device.Live.Count;
         long recording = 512L + 512L * plans.Sum(p => p.Resources.Count);
         Assert.Equal(source + 512 + preparation + canonical + uploads + recording,

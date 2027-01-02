@@ -10,6 +10,8 @@ import time
 # An interrupted build keeps what is finished. What a command that ended left behind gets no such time.
 INTERRUPT = ((signal.SIGINT, 20), (signal.SIGKILL, 10))
 CLEAR = ((signal.SIGTERM, 3), (signal.SIGKILL, 10))
+# A daemon only serves the other commands, so it has nothing to finish.
+AT_ONCE = ((signal.SIGKILL, 10),)
 
 
 def group_exists(group):
@@ -57,23 +59,27 @@ class Children:
         os.write(self._keeper.stdin.fileno(), f"{action} {group}\n".encode())
 
     @contextlib.contextmanager
-    def run(self, command, **options):
+    def run(self, command, daemon=False, **options):
         process = subprocess.Popen(command, start_new_session=True, **options)
-        self._tell("start", process.pid)
+        self._tell("daemon" if daemon else "start", process.pid)
         try:
             yield process
         finally:
-            end_groups([process.pid], CLEAR if process.poll() is not None else INTERRUPT, process.poll)
+            end_groups([process.pid], AT_ONCE if daemon else CLEAR if process.poll() is not None else INTERRUPT, process.poll)
             process.wait()
             self._tell("end", process.pid)
 
 
 def keep():
-    groups = set()
+    left = {}
     for line in sys.stdin:
         action, group = line.split()
-        (groups.add if action == "start" else groups.discard)(int(group))
-    end_groups(groups, INTERRUPT)
+        if action == "end":
+            left.pop(int(group), None)
+        else:
+            left[int(group)] = action
+    end_groups([group for group, action in left.items() if action == "daemon"], AT_ONCE)
+    end_groups([group for group, action in left.items() if action == "start"], INTERRUPT)
 
 
 if __name__ == "__main__":

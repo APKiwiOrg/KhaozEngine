@@ -18,6 +18,8 @@ public partial class MapEditorScene
     /// <summary>A refused view until one of the newest map is accepted, then what the last save found. Each has its own line, so none pushes another out.</summary>
     internal IReadOnlyList<string> NoticeLines() => _viewport?.NativeRefusal is not { } refusal ? _roofNotice
         : [refusal.RoofPlacementId is { } roof ? MapEditorStrings.Resolve(MapEditorStrings.ViewRefusedRoof, MapRoofFinding.Shown(roof), MapRoofFinding.Shown(refusal.RoofAssetId ?? ""))
+            : refusal.Capacity is { } limit ? MapEditorStrings.Resolve(MapEditorStrings.ViewRefusedLimit, MathF.Round(_viewport.NativeRefusalPlace.X), MathF.Round(_viewport.NativeRefusalPlace.Z),
+                limit.LimitName, limit.Requested, limit.Allowance)
             : MapEditorStrings.Resolve(MapEditorStrings.ViewRefused, refusal.Findings.FirstOrDefault() ?? refusal.Status.ToString()), .. _roofNotice];
 
     /// <summary>The render policy belongs to the game and can change without the map, so a bad roof never refuses the save.</summary>

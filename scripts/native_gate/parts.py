@@ -1,6 +1,7 @@
 """Run the steps of one part under the worktree's lock and keep a receipt of each pass."""
 
 from concurrent.futures import ThreadPoolExecutor
+import os
 import re
 import tempfile
 import threading
@@ -24,6 +25,12 @@ def read_results(run, part):
     """What became of each step of a part, and whether the part came to its end. None when it never started."""
     results = read_json(result_path(run, part)) or {}
     return results.get("steps", {}), results.get("finished")
+
+
+def machine(run):
+    """What a step shared the machine with: its load, and the parts of this run that had not ended."""
+    parts = [read_json(path) or {} for path in (run / "results").glob("*.json")]
+    return {"load": round(os.getloadavg()[0]), "parts": sum(part.get("finished") is False for part in parts)}
 
 
 def failure_text(step, reason, tests=()):
@@ -56,6 +63,7 @@ def run_part(gate, name, part, make_step):
         log = logs / f"{number:02}-{re.sub(r'[^A-Za-z0-9._-]+', '-', step.name)[-80:]}.log"
         result = results[step.name] = {"state": "failed", "log": log.relative_to(gate.root).as_posix(), "seconds": 0}
         started = time.monotonic()
+        before = machine(gate.run)
         tests = ()
         try:
             if receipt := step.receipt():
@@ -80,6 +88,7 @@ def run_part(gate, name, part, make_step):
             result["reason"] = f"{type(error).__name__}: {error}"
         finally:
             result["seconds"] = round(time.monotonic() - started, 1)
+            result["machine"] = [before, machine(gate.run)]
             record()
             if result["state"] == "failed" and "reason" in result:
                 print(failure_text(step.name, result["reason"], tests), end="", flush=True)

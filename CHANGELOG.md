@@ -29,12 +29,28 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   editor view included, shows no ground of a patch that its window does not lie over, and `MapTerrainPhysics.Compile`
   makes no collision there. A wall strip or an opening that takes its heights from another patch now brings that patch,
   where the window refused before. Where only the lines of other walls lead to a wall on a moved floor, it comes as long
-  as that floor lies within one slot of 64 cells of the window. A wall or stairs that stand over the window but
-  over no ground at all come only when something else brings the patch that stores them. The release before showed such a
-  wall by luck, because it read more patches. What a window reads to find a wall counts toward its limits, so one that
-  just kept a limit before can be refused now. The digest of a window (`MapReadWitness.ScopedDigest`) and the dependency
-  digest of its plants change where it got smaller. The engine saves neither. **Breaking** for a tool that reads
-  records, drawn terrain or collision of patches outside of its window.
+  as that floor lies within one slot of 64 cells of the window. A wall or stairs that stand over the window but over no
+  ground at all come only when something else brings the patch that stores them. The release before showed such a wall
+  by luck, because it read more patches. What a window reads to find a wall counts toward its limits, so one that just
+  kept a limit before can be refused now. Three more things count there. A scene opens a window of its own for each
+  patch that it needs and that no earlier window held whole, which counts toward `MaxPatchScopes`. Each window goes once
+  through the list of what placed buildings store, which counts toward `MaxPageMetadataChecks`. And a patch that is the
+  floor or ceiling of a room, and that the window lies over, brings its records and not its ground alone. The digest of
+  a window (`MapReadWitness.ScopedDigest`) and the dependency digest of its plants change where it got smaller. The
+  engine saves neither. **Breaking** for a tool that reads records, drawn terrain or collision of patches outside of its
+  window.
+- A window beside a record that names something missing opens and leaves that record out. The last release refused it
+  with `Missing`. A window that holds the record is still refused.
+- A damaged map whose stairs stand on other stairs no longer ends the process, and no longer opens practically without
+  an end. A long row of such stairs did the first, and a small map whose stairs share many others did the second. No
+  editor stores them, because a save refuses them. Floors that paint each other in a long row no longer end the process
+  either, and a save takes those.
+- Four faults that only builds from `main` had are gone, no release has them. A damaged map whose wall names itself or
+  another wall as its line ended the process. A window beside walls or stairs that rest on the same few patches counted
+  far too many bytes, and could be refused with `MaxPreparedBytes`. A window whose space stands inside several others
+  could be refused with `MaxRecordDepth`, also when most of them lie in one patch. That limit counts patches again, as
+  in the last release, and only on ways through records that the window takes. And a window over rooms on many moved
+  floors counted each room again for each floor, up to `MaxPageMetadataChecks`.
 - `MapQueryLimits.MaxPageReads` is 128 by default. It was 32. A window holds the ground just beside its border whole, so
   it reads more, and over ground with a patch in every square the old default refused nearly every window. The checks
   that follow from this limit, `MaxPageMetadataChecks` and `MaxPageRangeOperations`, grow with it. The digest of a window
@@ -42,6 +58,20 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - A window over ground with a footprint in each patch and another floor beside it opens. It could be refused as
   `Corrupt` with `ReferenceMissing`, although the map is right, because a scene did not ask for the neighbours of a
   patch that it had read before for one record alone.
+- A window of a map that holds no roof is prepared faster and with less memory. It no longer works out its rooms, which
+  only decide whether a roof shows. A failure in that step alone no longer keeps such a window from opening, the limits
+  for reading it still apply. **Breaking.** `MapRenderPlan.RoofEvaluation` is null for it.
+- The view of the map editor has limits of its own, `MapEditorOptions.SessionLimits`, and opens full ground. Before, one
+  full patch of 64 by 64 cells was already too large for it. The limits of a game do not change. When a limit stops the
+  view, the editor names the place and the limit. `MapRenderSourceState` can carry its own `MaxPreparedBytes` and
+  `MaxPreparedFaces`.
+- A window in the middle of full ground is prepared faster. It no longer compiles the ground that it holds but does not
+  draw when the drawn ground has no soft paint. Otherwise it compiles the parts of that ground that the soft edges are
+  made from.
+- An edit in the map editor stops the editor for a shorter time on a map with much ground. It no longer encodes the
+  ground that it leaves alone, and the index of the ground takes cells that lie side by side as one rectangle. Opening,
+  resolving and saving a map use the same index. The surfaces of prefabs, ground with a pose of its own and the ground
+  under plants that an edit works out again are still encoded.
 - A window of a map that ends less than a cell before a patch of ground opens. It was refused as `Corrupt` with
   `ReferenceMissing` when that patch named another floor, because the window finds the patch and the scene had not read
   it. The same refusal met an object or marker that takes its height from the ground beside such a patch, and two
@@ -598,6 +628,35 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   drop are not the ones of the bake, on whole maps too. Such a drop said only `Blocked` before.
 - An exception or a missing answer in the first hold of a slope drop no longer breaks the next tick, on whole maps too.
 - The message of `NavBakeLoadStatus.EngineChanged` says that the map has to be baked again with this engine.
+- Over a path world a walk also ends when the body slides along something and comes ever less nearer to its waypoint. A
+  tick costs time when the body came nearer by less than a hundredth of its own step. Before, only a tick without any
+  gain did, so with `StraightenRoutes` a body at a wall went on long after it had all but stopped.
+- Native ABI 73 tells where a body near an edge can go back to.
+  - The verdict `KHAOZ_NAV_VERDICT_BACK` names a start that only has a way back, with the stand that it leads to. The
+    rule `KHAOZ_NAV_SEGMENT_BACK` checks the steps of that way.
+- A body that is nearer to an edge than its radius, or a little beyond it, finds its way back. `MoveToRange` answered
+  `Unreachable` there on every tick, and the body stayed for good after a push, a `Reset`, a root or a goal that moved
+  during its run for the edge. Its route now begins with the nearest stand that a straight way leads to.
+  - A start that was admitted keeps its route. `AllowsSegment` and `FindStands` keep their answers, and `GroundPursuit`
+    still refuses a charge from there, now with `GroundPursuitDetail.InvalidEntry`.
+  - The way leads to the ground that carries the body. It never goes down by more than a step height at once, also where
+    the floor lies little more than a step below the edge.
+  - It also leads back from over an overhang that ends below the edge.
+  - A ledge that is narrower than the body still answers `Unreachable`. So does a way back whose step is refused or
+    brings the body no nearer, as on a crate that the map does not know.
+  - For such a body `Unreachable` is asked again on every tick and can change. With the legacy controller the first one
+    can be followed by a way back. A caller should give up only when the answer stays for some ticks.
+- A body that runs for an edge goes on with its run when its goal moves and the new route leads over the same edge
+  first. A goal that moved on every tick called it back from each run, so it never left the ledge.
+- Before a body leaves the ground over an edge, or goes onto a slope that it only comes down, `MoveToRange` checks that its
+  route leads to the goal as it is on that tick. With planning in slices a body could go down for a goal that had already
+  gone back up. A goal that walks on below costs no new plan.
+- A body that is pushed while a root holds it at the start of a drop goes back there and runs for the edge when the root
+  ends. It stayed `Blocked`.
+- The movers of a server can take turns to plan over path worlds. At most 16 searches start in a tick, and all of them
+  together spend at most 2,400,000 units of work, so an edit beside 200 movers no longer starts 200 searches at once. A
+  mover that waits walks on along its route, or stands with `WaitingForPath` where it has none. `PlanningPending` is true
+  then. No public type makes such a pool yet, and movers without one plan as before.
 - `PathFollower` gives no direction where it gave one that is not a number: when the point that it follows lies exactly
   above or below the feet, as a waypoint on the next floor or a partial route that ends right below its goal.
 - `GroundPursuitDetail` has two new members at its end, `MapNotLoaded` and `MapChanged`, for maps that are loaded in
@@ -1133,7 +1192,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 72 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 73 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)
@@ -1653,6 +1712,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `LoadSkinnedMesh` or `CreateSkinnedMeshView`.
 - An external glTF image is named by the file its bytes come from. A name with a percent escape and a `..` could take
   the identity of another file, so a model could draw with the picture of a model loaded before it.
+- A `PopupPanel` in a viewport lower than about 177 units no longer throws. `MaxHeightFraction` wins over `MinHeight`
+  there, so the panel stays inside the viewport.
 - A `ChatBox` that stands at its last line stays there when its height changes. When it became lower, it showed older
   lines.
 - Fixed `AutomationHost.Dispose` hanging on macOS 27.3 while its listener waited for a connection. The listener

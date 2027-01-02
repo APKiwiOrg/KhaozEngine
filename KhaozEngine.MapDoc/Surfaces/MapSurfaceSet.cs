@@ -9,6 +9,17 @@ public sealed class MapSurfaceSet
 {
     public List<MapSurfaceRef> Refs { get; } = new();
     public SortedDictionary<MapPatchKey, MapSurfacePatch> Patches { get; } = new();
+    /// <summary>Set for a map that is edited. Every copy of the set shares it.</summary>
+    internal MapPatchMemory? Memory { get; set; }
+    /// <summary>Prepares the set of a map for its edits. It refuses nothing.</summary>
+    internal void Remember()
+    {
+        Memory ??= new();
+        foreach (MapSurfacePatch patch in Patches.Values)
+            try { Memory.Of(patch); }
+            catch (MapDocumentException) { } // The edit that asks for this patch refuses it.
+    }
+    internal string PatchDigest(MapSurfacePatch patch) => Memory?.Of(patch).Semantic ?? MapSurfaceSemantics.PatchDigest(patch);
     public bool IsEmpty => Refs.Count == 0 && Patches.Count == 0;
 
     public MapSurfaceSet Clone()
@@ -16,7 +27,7 @@ public sealed class MapSurfaceSet
         using var preparation = Scene.MapSceneAdmission.Current?.BeginPreparation();
         Scene.MapSceneAdmission.Current?.ReserveBytes(checked(128L + Refs.Sum(s => 128L + 8L * (s.IndoorSpan?.DomainTags.Count ?? 0)) +
             8L * Scene.MapSceneAdmission.CloneCapacity(Refs.Count, true) + 64L * Patches.Count));
-        var copy = new MapSurfaceSet();
+        var copy = new MapSurfaceSet { Memory = Memory };
         foreach (MapSurfaceRef surface in Refs)
             copy.Refs.Add(surface with
             {

@@ -80,6 +80,10 @@ internal sealed class WholeGroundMap : GroundMap
 
     internal override GroundMap For(GroundNavigation view) => new WholeGroundMap(view, this);
 
+    internal override Vector3? WayBack(Vector3 feet) => View.WayBack(feet);
+
+    internal override bool AllowsStepBack(Vector3 from, Vector3 to) => View.AllowsStepBack(from, to);
+
     internal override unsafe bool AllowsSegment(Vector3 from, Vector3 to)
     {
         NavNativeHandle view = View;

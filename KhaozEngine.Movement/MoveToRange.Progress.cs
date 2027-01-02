@@ -20,7 +20,7 @@ public sealed partial class MoveToRange
         switch (advice)
         {
             case WaypointAdvice.PlanAgain:
-                _follower.Reset<TPlanning>();
+                _follower.PlanAnew<TPlanning>();
                 return Hold(RangeMoveStatus.Following);
             case WaypointAdvice.GiveUp:
                 _stalled = true;
@@ -32,8 +32,8 @@ public sealed partial class MoveToRange
 
     private WaypointAdvice Look(in MoveState body, float dt, Vector2 step)
     {
-        // A change or a missing block keeps the answer back, and the body waits for it.
-        if (_progress is null || _follower.HeldByAChange || _follower.Level == NavRouteAnswer.Unknown ||
+        // A change or a missing block keeps the answer back, and others can plan first. The body waits for all three.
+        if (_progress is null || _follower.WaitsForItsTurn || _follower.HeldByAChange || _follower.Level == NavRouteAnswer.Unknown ||
             _follower.ActivePath is not { Stands: { } stands } path) return WaypointAdvice.GoOn;
         var at = new Vector2(body.Position.X, body.Position.Z);
         return _progress.Observe(path, stands, _follower.ActiveWaypointIndex, _follower.WaypointsPassed, at,

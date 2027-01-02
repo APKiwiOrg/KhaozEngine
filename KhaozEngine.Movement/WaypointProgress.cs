@@ -28,6 +28,9 @@ internal sealed class WaypointProgress
     // Less than the way to the next column, so a new plan that leads one on has led to another place.
     private const float SamePlaceInCells = 0.75f;
 
+    // Less of its own step is no way that a body makes.
+    internal const double LeastPartOfAStep = 0.01d;
+
     private bool _looked;
     private int _passed;
     private khaoz_nav_stand _stand;
@@ -60,7 +63,8 @@ internal sealed class WaypointProgress
         bool another = first || stand.x != _stand.x || stand.z != _stand.z || stand.rank != _stand.rank;
         // Too far beside its own step, so something else moved it there.
         bool thrown = !first && BesideTheStep(at - _at) > samePlace;
-        bool passes = !first && passed != _passed;
+        // A new plan can begin with a waypoint right under the body, which passes it anew without a step.
+        bool passes = !first && passed != _passed && Vector2.Distance(at, _idleFrom) >= LeastGain;
         if (thrown || passes) _plannedAgain = null;
         if (another || thrown) _nearest = _nearestEver = distance;
         if (another)
@@ -83,8 +87,9 @@ internal sealed class WaypointProgress
             _idle = 0d;
             _offLevel = 0;
         }
-        // A body that something pushed back is behind its best, but on its way again.
-        else if (distance >= Distance(to, _at))
+        // A body that something pushed back is behind its best, but on its way again. One that slides along something
+        // comes ever less nearer, and never stops doing so.
+        else if (Distance(to, _at) - distance <= LeastPartOfAStep * _step.Length())
         {
             _idle += _dt;
         }

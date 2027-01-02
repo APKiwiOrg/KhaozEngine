@@ -244,9 +244,9 @@ namespace {
 class native_window final : public acquisition_window {
   public:
     std::vector<patch_key_view> bounds(const space_scope& scope, const acquisition_facts& facts,
-                                       const acquisition_keys& reserved,
-                                       const bound_surface_lookup& surface) const override {
-        return collect_native_bound_slots(scope, facts, reserved, surface);
+                                       const acquisition_keys& reserved, const bound_surface_lookup& surface,
+                                       asked_bounds& asked) const override {
+        return collect_native_bound_slots(scope, facts, reserved, surface, asked);
     }
 };
 
@@ -341,6 +341,7 @@ class acquisition_run final : private window_reader {
     const space_query_limits& limits_;
     scene_acquisition_admission::workspace* workspace_;
     acquisition_keys reserved_;
+    asked_bounds asked_bounds_;
     const acquisition_window* window_ = nullptr;
 };
 
@@ -493,8 +494,9 @@ std::vector<patch_key_view> acquisition_run::bounds(const acquisition_keys& for_
         if (!for_lines.empty())
             std::ranges::set_difference(reserved_, for_lines, std::inserter(asked, asked.end()),
                                         surface_detail::key_less{});
-        return window_->bounds(result_.view_.scope, *facts_, for_lines.empty() ? reserved_ : asked,
-                               [&](auto id) -> const effective_surface& { return surface(id); });
+        return window_->bounds(
+            result_.view_.scope, *facts_, for_lines.empty() ? reserved_ : asked,
+            [&](auto id) -> const effective_surface& { return surface(id); }, asked_bounds_);
     } catch (refusal_error& error) {
         if (error.detail.reason == reason::work_capacity_exceeded)
             stop_at_capacity(std::move(error.detail));

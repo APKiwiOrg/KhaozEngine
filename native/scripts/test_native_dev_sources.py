@@ -403,6 +403,7 @@ class DevSourceCheck(unittest.TestCase):
         self.write({"CMakeLists.txt": (self.native / "src/CMakeLists.txt").read_text()
                     + "set_source_files_properties(unit3.cpp loose2.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)\n"})
         self.dev_build()
+        self.assertEqual([], [made for made in self.build.rglob("cmake_pch.hxx") if str(self.native) in made.read_text()])
         taken = {}
         for entry in json.loads((self.build / "compile_commands.json").read_text()):
             header = re.search(r"CMakeFiles/(\w+)[.]dir/cmake_pch[.]hxx[.]pch", entry["command"])

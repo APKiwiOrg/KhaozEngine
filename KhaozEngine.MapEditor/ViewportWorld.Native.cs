@@ -25,6 +25,7 @@ public sealed partial class ViewportWorld
     MapNativeRenderContext? _nativePendingContext;
     MapFrameState _nativeFrame;
     public IMapNativeRenderHost? NativeRenderHost { get; set; }
+    public MapEditSessionLimits SessionLimits { get; set; } = new();
     public string NativeDocumentPath { get; set; } = "";
     public string NativeStyleId { get; set; } = "";
     public Func<MapFramePoint>? NativeObserver { get; set; }
@@ -34,6 +35,8 @@ public sealed partial class ViewportWorld
     internal MapNativeRenderContext? NativeContext => _nativeContext;
     /// <summary>Why the newest map is not there, until a view of it is accepted. The old one or none stays drawn.</summary>
     internal MapRenderTransition? NativeRefusal { get; private set; }
+    /// <summary>The middle of the window that <see cref="NativeRefusal"/> refused.</summary>
+    internal Vector3 NativeRefusalPlace { get; private set; }
     bool _nativeHostRefused;
     bool TryBuildNative(MapDocument document, Vector3 focus)
     {
@@ -47,16 +50,17 @@ public sealed partial class ViewportWorld
         if (NativeObserver is null) throw new MapDocumentException(MapDocumentRefusal.SchemaValueRequired, "NativeObserverRequired") { DocumentId = document.Id, FieldPath = nameof(NativeObserver) };
         _nativeState = NativeState(context, focus);
         _nativeContext = _nativeNewest = context; _doc = document;
-        _nativeView = new(_scene, new(_nativeState, new MapScene3DSink(_scene)));
+        _nativeView = new(_scene, new(_nativeState, new MapScene3DSink(_scene), SessionLimits.Render));
         _nativeFrame = Frame(focus, 0); _built = true; return true;
     }
-    static MapRenderSourceState NativeState(MapNativeRenderContext context, Vector3 focus)
+    MapRenderSourceState NativeState(MapNativeRenderContext context, Vector3 focus)
     {
         const float radius = 32;
         var scope = new MapSceneScope(new(WorldFrame.Origin, new(focus.X - radius, focus.Z - radius), new(focus.X + radius, focus.Z + radius),
-            null, null, Enum.GetValues<MapSurfaceRole>(), null, new()),
+            null, null, Enum.GetValues<MapSurfaceRole>(), null, SessionLimits.Query),
             new(focus.X - radius, -500, focus.Z - radius, focus.X + radius, 500, focus.Z + radius), MapSceneChannels.All, 1);
-        return new(context.Source, context.Closure, context.Extents, context.RenderPolicy, [scope]);
+        return new(context.Source, context.Closure, context.Extents, context.RenderPolicy, [scope])
+        { MaxPreparedBytes = SessionLimits.Render.MaxPlanBytes, MaxPreparedFaces = SessionLimits.MaxPreparedFaces };
     }
     MapFrameState Frame(Vector3 focus, double time) => new(WorldFrame.Origin, NativeObserver!(), NativeRoofMode, time, 0,
         new(WorldFrame.Origin, focus));
@@ -102,7 +106,15 @@ public sealed partial class ViewportWorld
     {
         // Every window shows the newest map, so an accepted one ends the refusal, unless the host has refused a newer map since.
         if (!_nativeHostRefused && transition.Status != MapSceneStatus.Incomplete)
+        {
+            // A refusal is seen again in every frame, and only the first time is its window still the pending one.
+            if (NativeRefusal?.Epoch != transition.Epoch)
+            {
+                var window = (_nativePendingState ?? _nativeState)!.Windows[0].DrawBounds;
+                NativeRefusalPlace = new((float)(window.MinX + window.MaxX) / 2, 0, (float)(window.MinZ + window.MaxZ) / 2);
+            }
             NativeRefusal = transition.Status == MapSceneStatus.CompleteForScope ? null : transition;
+        }
     }
     void AcceptNative(MapRenderReadiness readiness)
     {

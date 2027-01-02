@@ -35,9 +35,13 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
     // No list names the ring of a room, so a ring waits for its room.
     readonly Dictionary<MapRecordRef, List<MapRecordRef>> _rings = new();
     // No list knows a wall by the real place of its lines. So each patch that is read for its own sake has them read too. A patch that was read only for such a line asks only for those near the window, so no row leads on.
-    readonly Dictionary<MapPatchKey, List<Need>> _standing = new();
+    readonly Dictionary<MapPatchKey, OrderedDictionary<MapRecordRef, int>> _standing = new();
     readonly SortedSet<(int Depth, MapPatchKey Key)> _carriers = new();
     readonly HashSet<MapPatchKey> _readForCarriers = new();
+    // The limit counts the changes of patch on the way to a patch. The depth of a need counts the names on its way, and orders the reads.
+    readonly MapPatchWays _ways = new();
+    // A shorter way can come after a longer one, so a patch that is too far waits until no other record leads on.
+    readonly List<Need> _far = new();
     MapRecordShapes? _shapes;
     MapExactRect? _window;
     MapSurfaceRef? _looked;
@@ -47,7 +51,11 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
     MapExactRect Window => _window ??= scope.WorldRectangle();
 
     /// <summary>Takes in a patch that the search has found, or an empty slot that it has covered.</summary>
-    internal void Found(MapPatchKey key) => Whole(key, 0);
+    internal void Found(MapPatchKey key)
+    {
+        _ways.Reach(key, 0);
+        Whole(key, 0);
+    }
 
     internal void Run()
     {
@@ -57,6 +65,7 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
         while (true)
         {
             if (_pending.Count != 0) Record();
+            else if (_far.Count != 0) Nearer();
             else if (bounded != (_footprints, facts.SurfaceCount))
             {
                 IReadOnlyList<MapPatchKey> bounds = reader.Bounds(_readForCarriers);
@@ -74,11 +83,12 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
         if (facts.HasRecord(reference) || _scheduled.Contains(reference)) return;
         if (!facts.HasRead(reference.Anchor)) Bound(reference.Anchor);
         // The patch of a ring has told whether it lies over the window.
-        if (!facts.HasRecord(reference) && facts.Stored(reference) is not MapPrismDomain) Schedule(reference, 1);
+        if (!facts.HasRecord(reference) && facts.Stored(reference) is not MapPrismDomain) Schedule(reference, 1, reference.Anchor);
     }
 
     void Bound(MapPatchKey key)
     {
+        _ways.Reach(key, 0);
         if (facts.HasRead(key))
         {
             Ask(key, 0);
@@ -135,7 +145,12 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
         bool fresh = !facts.HasRead(reference.Anchor);
         if (fresh)
         {
-            reader.CheckDepth(need.Depth);
+            if (_ways[reference.Anchor] > scope.Limits.MaxRecordDepth)
+            {
+                _far.Add(need);
+                return;
+            }
+            reader.CheckDepth(_ways[reference.Anchor]);
             reader.Read(reference.Anchor, recordAnchor: true);
         }
         if ((fresh || facts.IsAside(reference.Anchor)) && facts.OwnedPatch(reference.Anchor) is { } patch)
@@ -169,7 +184,7 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
         Settle(key);
         // Nothing touches an empty slot, and what touches a patch that is not here is not known.
         if (facts.Status(key) != MapPatchStatus.Present) return;
-        foreach (MapRecordRef reference in reader.Incidents(key) ?? []) Schedule(reference, depth + 1);
+        foreach (MapRecordRef reference in reader.Incidents(key) ?? []) Schedule(reference, depth + 1, key);
     }
 
     /// <summary>True for a patch that the window meets and that its scene did not read whole.</summary>
@@ -193,7 +208,7 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
     {
         if (record is MapPrismDomain { Space: var room })
         {
-            if (facts.HasRecord(room)) Schedule(need.Reference, need.Depth);
+            if (facts.HasRecord(room)) Schedule(need.Reference, need.Depth, need.Reference.Anchor);
             else
             {
                 Scene.MapSceneAdmission.Current?.ReserveBytes(96);
@@ -201,15 +216,16 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
                 else _rings.Add(room, [need.Reference]);
             }
         }
-        else if (LiesOver(record)) Schedule(need.Reference, need.Depth);
+        else if (LiesOver(record)) Schedule(need.Reference, need.Depth, need.Reference.Anchor);
         else
             foreach (MapPatchKey key in Shapes.Elsewhere(record))
             {
+                _ways.Lead(need.Reference.Anchor, key, 1);
                 if (!_readForCarriers.Contains(need.Reference.Anchor) || Shapes.IsNear(key, Window.Touches)) _carriers.Add((need.Depth, key));
-                if (!_standing.TryGetValue(key, out var standing)) _standing.Add(key, standing = []);
-                else if (standing[^1].Reference == need.Reference) continue;
+                if (!_standing.TryGetValue(key, out var standing)) _standing.Add(key, standing = new());
+                if (standing.ContainsKey(need.Reference)) continue;
                 Scene.MapSceneAdmission.Current?.ReserveBytes(96);
-                standing.Add(need);
+                standing.Add(need.Reference, need.Depth);
             }
     }
 
@@ -217,7 +233,7 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
     void Settle(MapPatchKey key)
     {
         if (_standing.Remove(key, out var standing))
-            foreach (Need need in standing) Follow(need, facts.Stored(need.Reference)!);
+            foreach (var (reference, depth) in standing) Follow(new(reference, depth), facts.Stored(reference)!);
     }
 
     bool LiesOver(MapTopologyRecord record) => Shapes.LiesOver(record, Window.Touches);
@@ -232,26 +248,37 @@ internal sealed class MapWindowExpansion(MapAcquiredFacts facts, MapSurfaceScope
         foreach (string id in MapSurfaceReferences.Surfaces(record)) reader.Surface(id);
         foreach (MapRecordRef named in record is MapSpaceDoc space
             ? new[] { space.Parent, space.AliasOf }.OfType<MapRecordRef>() : MapSurfaceReferences.Records(record))
-            Schedule(named, depth + 1);
+            Schedule(named, depth + 1, reference.Anchor);
         if (((record as MapBoundaryChain)?.SourcePatch ?? (record as MapHorizontalOpening)?.Patch) is { } heights &&
             (!facts.HasRead(heights) || _readForCarriers.Contains(heights)))
         {
             Scene.MapSceneAdmission.Current?.ReserveBytes(64);
             _heights.Add((depth, heights));
+            _ways.Lead(reference.Anchor, heights, 0);
         }
         if (_rings.Remove(reference, out var rings))
-            foreach (MapRecordRef ring in rings) Schedule(ring, depth + 1);
+            foreach (MapRecordRef ring in rings) Schedule(ring, depth + 1, reference.Anchor);
     }
 
     // A scene has read only what its counting records name, so its views give no other record.
     IOrderedEnumerable<MapTopologyRecord> InOrder(MapSurfacePatch patch) => (context?.RecordsOf(patch) ?? patch.Records).OrderBy(r => r.Id, StringComparer.Ordinal);
 
-    void Schedule(MapRecordRef reference, int depth)
+    /// <summary>Takes up what waits as soon as its patch has a way within the limit, and refuses the window when none has.</summary>
+    void Nearer()
+    {
+        _ways.Shorten();
+        reader.CheckDepth(_far.Min(need => _ways[need.Reference.Anchor]));
+        _pending.UnionWith(_far.Where(need => _ways[need.Reference.Anchor] <= scope.Limits.MaxRecordDepth));
+        _far.RemoveAll(_pending.Contains);
+    }
+
+    void Schedule(MapRecordRef reference, int depth, MapPatchKey from)
     {
         if (reference is null || string.IsNullOrWhiteSpace(reference.Id))
             throw new MapDocumentException(MapDocumentRefusal.SchemaValueRequired, "invalid acquired record reference")
             { Patch = reference?.Anchor, RecordId = reference?.Id, FieldPath = reference is null ? "reference" : nameof(reference.Id) };
         MapAcquiredFacts.ValidateKey(reference.Anchor);
+        _ways.Lead(from, reference.Anchor, 1);
         if (_scheduled.Contains(reference)) return;
         Scene.MapSceneAdmission.Current?.ReserveBytes(96);
         _scheduled.Add(reference);

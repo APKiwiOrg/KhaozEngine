@@ -2,11 +2,12 @@
 """Exercise the byte check of a library run against owned stages and a fake GitHub."""
 
 import json
+import shutil
 import unittest
 
 from side_by_side import SideBySide
 from native_object_fixture import MAC_NOTICE_INPUTS, RID, TODAY, Fixture
-from native_object_policy import MAC_RID
+from native_object_policy import FILL_RECORD, LINUX_RIDS, MAC_RID, STORE_JOBS, WINDOWS_RID, store_key
 from native_stage import library_path, read_inventory, symbol_path, write_inventory
 
 MAC_OBJECT = "src/physics/CMakeFiles/Jolt.dir/body.cpp.o"
@@ -42,7 +43,7 @@ class CompareTests(Fixture):
             self.fresh[self.commit, rid] = self.part(self.stage(f"fresh-{len(self.fresh)}"), rid)
         return self.fresh[self.commit, rid]
 
-    def compare(self, fresh=None, *, code=0, rid=RID, reused=None, **environment):
+    def compare(self, fresh=None, *, code=0, rid=RID, reused=None, objects=({501: False}, {502: False}), **environment):
         """Run the check. Its count of reused objects is that of the partner unless the case names another."""
         finding = self.temp / "finding" / f"{rid}.json"
         for head in self.git("rev-list", "--all", "HEAD").split():
@@ -52,6 +53,8 @@ class CompareTests(Fixture):
             path = f"actions_workflows_product-ci.yml_runs?head_sha={head}&per_page=100"
             (self.host / path).write_text(json.dumps(
                 {"workflow_runs": finished + [run for run in self.reruns if run["head_sha"] == head]}))
+        if any(objects):
+            self.list_objects(rid, *objects)
         part = self.part(fresh, rid) if fresh else self.fresh_part(rid)
         args = []
         if rid == MAC_RID:
@@ -60,8 +63,9 @@ class CompareTests(Fixture):
             for name, contents in mac_evidence(part, "a", "1").items():
                 (results / name).write_text(contents)
             args = ["--results", str(results)]
-        outputs = self.run_script("compare", "--rid", rid, "--stage", str(part), "--finding", str(finding), *args, code=code,
-                                  **environment)
+        outputs = self.run_script("compare", "--rid", rid, "--stage", str(part), "--finding", str(finding),
+                                  "--objects-hash", "d" * 64, *args, code=code,
+                                  **{"GITHUB_REF": "refs/heads/main", "GITHUB_RUN_ID": "77", **environment})
         if not finding.exists():
             return None
         record = json.loads(finding.read_text())
@@ -70,6 +74,12 @@ class CompareTests(Fixture):
             reused = record["partner"]["reused_objects"] if record["partner"] else 0
         self.assertEqual(str(reused), outputs["reused"])
         self.assertEqual((rid, self.commit), (record["rid"], record["commit"]))
+        # Objects are only saved behind a green check, and only those of main. The finding stands for the newest artifacts.
+        newest = [[number for number, expired in listed.items() if not expired][-1:] for listed in objects]
+        numbered = rid in LINUX_RIDS and record["status"] in ("equal", "no-partner") and all(newest)
+        self.assertEqual(dict(zip(STORE_JOBS, sum(newest, []))) if numbered else None, record["artifacts"])
+        saved = numbered and "GITHUB_REF" not in environment
+        self.assertEqual(store_key(rid, "d" * 64, 77) if saved else None, record["key"])
         return record
 
     def test_a_differing_byte_is_red_and_names_the_file(self):
@@ -83,8 +93,10 @@ class CompareTests(Fixture):
 
     def test_equal_bytes_are_green(self):
         self.publish_pull_request(self.stage("partner", reused=7), run_id=42, head=self.head)
-        finding = self.compare()
-        self.assertEqual(("equal", []), (finding["status"], finding["differences"]))
+        for environment in ({}, {"GITHUB_REF": "refs/heads/feature/x"}):
+            with self.subTest(environment):
+                finding = self.compare(**environment)
+                self.assertEqual(("equal", []), (finding["status"], finding["differences"]))
 
     def test_mac_compares_shipping_objects_from_the_logged_upload(self):
         for digest, sdk, object_name, corrupt, expected in (
@@ -134,6 +146,16 @@ class CompareTests(Fixture):
                 finding = self.compare(code=1)
                 self.assertEqual(("different", 41), (finding["status"], finding["partner"]["run"]))
 
+    def test_a_finding_stands_for_the_artifacts_that_github_lists_when_it_is_written(self):
+        for case, objects in (
+            ("GitHub does not answer", ({}, {})),
+            ("a rerun of the jobs", ({501: False, 511: False}, {502: True, 512: False})),
+            ("one has expired", ({501: False}, {502: True})),
+            ("one was never there", ({}, {502: False})),
+        ):
+            with self.subTest(case):
+                self.assertEqual("no-partner", self.compare(objects=objects)["status"])
+
     def test_a_library_run_is_no_partner(self):
         self.publish_pull_request(self.stage("landing"), run_id=41, day=2, head=self.head)
         # It compiled from nothing too, so it says nothing about the cache.
@@ -172,6 +194,15 @@ class CompareTests(Fixture):
                 finding = self.compare(code=0 if expected[0] == "equal" else 1, reused=0)
                 partner = finding["partner"]
                 self.assertEqual(expected, (finding["status"], partner and partner["run"]))
+
+    def test_a_branch_without_a_landing_reads_no_other_run(self):
+        other = self.publish_pull_request(self.stage("other", changed=[library_path(RID)]), run_id=40, day=2)
+        for how in (None, "log answers 404"):
+            with self.subTest(how):
+                if how:
+                    self.spoil(other, how)
+                finding = self.compare(GITHUB_REF="refs/heads/feature/x")
+                self.assertEqual(("no-partner", None), (finding["status"], finding["partner"]))
 
     def test_no_partner_is_green_and_says_so(self):
         for case in ("no run", "artifact expired", "built no library", "other native inputs"):
@@ -242,8 +273,103 @@ class CompareTests(Fixture):
         self.assertIsNone(self.compare(self.stage("fresh", reused=3), code=1))
 
 
+class CompareWindowsTests(Fixture):
+    TOOLS, OTHER = "a" * 64, "b" * 64
+    OBJECT = "src/CMakeFiles/core.dir/ground.cpp.obj"
+
+    def object_of_cl(self, code, time):
+        path = f"D:\\a\\KhaozEngine\\KhaozEngine\\native\\out\\build\\windows-x64\\{self.OBJECT}".replace("/", "\\")
+        return b"\x64\x86\1\0" + time.to_bytes(4, "little") + b"\x01\x11\0\0\0\0" + path.encode() + b"\0" + code
+
+    def compare(self, build, worlddata, stored=None, *, fills=({}, {}), listed=None, code=0, ref="refs/heads/main",
+                artifacts=("501", "502")):
+        """Each store maps a key to the code of its object. The ccache here unpacks what is kept as it is."""
+        ccache, work = self.temp / "ccache", self.temp / "windows"
+        ccache.write_text('#!/bin/sh\ncp "$2" ccache-result.o; ! grep -q broken "$2"\n')
+        ccache.chmod(0o755)
+        shutil.rmtree(work, ignore_errors=True)
+        for job, changes in zip(("build", "worlddata"), fills):
+            (work / "fills" / job).mkdir(parents=True)
+            if changes is not None:
+                (work / "fills" / job / FILL_RECORD).write_text(
+                    json.dumps({"tools": self.TOOLS, "failed": [], "error": "", **changes}))
+        for time, (name, store) in enumerate((("fresh/build", build), ("fresh/worlddata", worlddata), ("stored", stored or {}))):
+            for key, contents in store.items():
+                entry = work / name / key / (key * 39)
+                entry.parent.mkdir(parents=True)
+                entry.write_bytes(self.object_of_cl(contents, time))
+        prefix = store_key(WINDOWS_RID, self.TOOLS, "")
+        (self.host / f"actions_caches?key={prefix}&ref=refs_heads_main").write_text(
+            json.dumps({"total_count": int(stored is not None if listed is None else listed)}))
+        finding = work / "finding.json"
+        outputs = self.run_script(
+            "compare-windows", "--fills", str(work / "fills"), "--objects", str(work / "fresh"), "--artifacts",
+            *artifacts, "--stored", str(work / "stored"),
+            "--restored", f"{prefix}41" if stored else "", "--ccache", str(ccache), "--finding", str(finding), code=code,
+            GITHUB_REF=ref, GITHUB_RUN_ID="77")
+        record = json.loads(finding.read_text())
+        self.assertEqual((record["status"], WINDOWS_RID, self.commit), (outputs["status"], record["rid"], record["commit"]))
+        saved = record["partner"] is not None and record["status"] in ("equal", "no-partner") and ref == "refs/heads/main"
+        self.assertEqual(f"{prefix}77" if saved else None, record["key"])
+        self.assertEqual({"build": 501, "worlddata": 502} if record["partner"] else None, record["artifacts"])
+        return record["status"], record["differences"], record["partner"]
+
+    def test_it_compares_both_jobs_with_each_other_and_with_the_stored_copy(self):
+        name = f"objects/win-x64/{self.OBJECT}"
+        for case, stores, options, expected in (
+            ("the first landing", ({"a": b"1"}, {"a": b"1"}), {}, ("no-partner", [], (None, 0, 1))),
+            ("all are equal", ({"a": b"1", "b": b"2"}, {"a": b"1"}, {"a": b"1", "b": b"2"}), {}, ("equal", [], (41, 2, 1))),
+            ("on a branch", ({"a": b"1"}, {"a": b"1"}, {"a": b"1"}), {"ref": "refs/heads/feature/x"}, ("equal", [], (41, 1, 1))),
+            ("an old object is stored", ({"a": b"1"}, {"b": b"1"}, {"a": b"0"}), {"code": 1}, ("different", [name], (41, 1, 0))),
+            ("the jobs differ", ({"a": b"1"}, {"a": b"0"}), {"code": 1}, ("different", [name], (None, 0, 1))),
+            ("a new option of every object", ({"a": b"1"}, {"a": b"1"}, {"b": b"0"}), {}, ("no-partner", [], (41, 0, 1))),
+        ):
+            with self.subTest(case):
+                status, differences, partner = self.compare(*stores, **options)
+                self.assertEqual(expected, (status, differences, tuple(partner.values())))
+
+    def test_what_says_nothing_about_the_objects_keeps_nothing(self):
+        one = {"a": b"1"}
+        planted = {"failed": ["A comment in a header"]}
+        for case, stores, options, status, differences in (
+            ("a planted case failed", (one, {}), {"fills": ({}, planted), "code": 1}, "different", ["planted/A comment in a header"]),
+            ("other tools", (one, one), {"fills": ({}, {"tools": self.OTHER})}, "no-partner", []),
+            ("one job could use no ccache", (one, {}), {"fills": ({}, {"tools": ""})}, "no-partner", []),
+            ("neither could", ({}, {}), {"fills": ({"tools": ""}, {"tools": ""})}, "no-partner", []),
+            ("the planted cases could not run", (one, {}), {"fills": ({}, {"error": "x"}), "code": 1}, "unreadable", []),
+            ("a job left no record", (one, one), {"fills": ({}, None), "code": 1}, "unreadable", []),
+            ("a stored copy that was not restored", (one, one), {"listed": True, "code": 1}, "unreadable", []),
+            ("an entry that cannot be unpacked", (one, {"a": b"broken"}), {"code": 1}, "unreadable", []),
+            ("no common key", (one, {"b": b"1"}), {"code": 1}, "unreadable", []),
+            ("a job without objects", (one, {}), {"code": 1}, "unreadable", []),
+            ("artifacts without a number", (one, one), {"artifacts": ("", ""), "code": 1}, "unreadable", []),
+        ):
+            with self.subTest(case):
+                self.assertEqual((status, differences, None), self.compare(*stores, **options))
+
+    def test_the_objects_are_fetched_only_where_both_jobs_filled_with_the_same_tools(self):
+        self.list_objects(WINDOWS_RID, {501: False, 511: False}, {512: False})
+        for case, fills, expected in (
+            ("both filled", ({}, {}), self.TOOLS), ("other tools", ({}, {"tools": self.OTHER}), ""),
+            ("no ccache", ({"tools": ""}, {"tools": ""}), ""), ("a planted case failed", ({"failed": ["A case"]}, {}), ""),
+            ("the cases could not run", ({}, {"error": "x"}), ""),
+        ):
+            with self.subTest(case):
+                folder = self.temp / "fills"
+                for job, changes in zip(("build", "worlddata"), fills):
+                    (folder / job).mkdir(parents=True, exist_ok=True)
+                    (folder / job / FILL_RECORD).write_text(json.dumps({"tools": self.TOOLS, "failed": [], "error": "", **changes}))
+                # The comparison speaks for the artifacts that were fetched, so their numbers come before the downloads.
+                numbers = {"build": "511", "worlddata": "512"} if expected else {}
+                self.assertEqual({**numbers, "tools": expected}, self.run_script("windows-tools", str(folder), GITHUB_RUN_ID="77"))
+        for job in STORE_JOBS:
+            (folder / job / FILL_RECORD).write_text(json.dumps({"tools": self.TOOLS, "failed": [], "error": ""}))
+        self.list_objects(WINDOWS_RID, {501: False}, {502: True})
+        self.assertEqual({}, self.run_script("windows-tools", str(folder), code=1, GITHUB_RUN_ID="77"))
+
+
 def load_tests(loader, _tests, _pattern):
-    return SideBySide(loader.loadTestsFromTestCase(CompareTests))
+    return SideBySide(loader.loadTestsFromTestCase(case) for case in (CompareTests, CompareWindowsTests))
 
 
 if __name__ == "__main__":

@@ -116,7 +116,7 @@ public sealed class GridPathPlanner : IIncrementalRegionPathPlanner
     }
 
     PathPlanRequest IIncrementalRegionPathPlanner.BeginPath(Vector3 start, NavGoalRegion goal, float agentRadius,
-        PathQueryBudget budget, PathPlanWorkspaces? workspaces)
+        PathQueryBudget budget, PathPlanWorkspaces? workspaces, PlanningTurn? turn)
     {
         RequireRequests();
         return Workspaces.Require(workspaces).Begin(this, start, goal, agentRadius, budget);

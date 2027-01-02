@@ -306,6 +306,14 @@ class ResolveHostTests(ResolverFixture):
                 self.resolve(*suite, "--allow-reused-objects", hosted_only=True, FIXTURE_HOSTED="true")
                 self.assertEqual(json.loads(qualification.read_text())["reused_objects"], reuse.get("reused_objects"))
 
+    def test_a_windows_library_with_reused_objects_reaches_no_release_and_no_feed(self):
+        entries = read_inventory(self.stage)
+        entries["win-x64"]["reused_objects"] = 3
+        write_inventory(self.stage, entries)
+        self.publish()
+        self.assertIn("-f native-library=true", self.resolve(hosted_only=True, code=22, FIXTURE_HOSTED="true"))
+        self.resolve_local_pack(code=22)
+
     def test_only_a_single_rid_gpu_stage_passes_beside_reused_objects_of_another_platform(self):
         entries = read_inventory(self.stage)
         entries[RID]["reused_objects"] = 5
@@ -330,7 +338,7 @@ class ResolveHostTests(ResolverFixture):
         runner.mkdir()
         result = subprocess.run(["bash", "-e", "-c", command], cwd=self.repo, capture_output=True, text=True,
                                 env={**self.env, "FIXTURE_HOSTED": "true", "RUNNER_TEMP": str(runner),
-                                     "EARLY_LIBRARY": "false"})
+                                     "EARLY_LIBRARY": "false", "GITHUB_OUTPUT": str(runner / "output")})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue((runner / "metal-suite-native/libkhaoz_native.dylib").is_file())
 
@@ -346,7 +354,7 @@ class ResolveHostTests(ResolverFixture):
         commit = self.commit_native("scripts/check-native-package.py",
                                     (ROOT / "native/scripts/check-native-package.py").read_text())
         package = self.temp / "KhaozEngine.Native.1.0.0.nupkg"
-        for reused in ("osx-arm64", RID, None):
+        for reused in ("osx-arm64", RID, "win-x64", None):
             with self.subTest(reused=reused):
                 stage = self.temp / f"packed {reused}"
                 fixtures["write_stage"](self.repo, stage)

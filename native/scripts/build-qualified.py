@@ -64,11 +64,11 @@ def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake"
                                      mac_toolchain=mac_toolchain)
         configure.extend(cache.configure())
         environment = cache.environment
-    audit = {"launcher": cache.launcher, "require_launcher": mac_toolchain is not None} if cache else {}
+    audit = {"launcher": cache.setting, "require_launcher": mac_toolchain is not None} if cache else {}
     subprocess.run(configure, cwd=snapshot, env=environment, check=True)
     settings = (build / "CMakeCache.txt").read_text(encoding="utf-8")
-    if mac_toolchain and cache:
-        mac_toolchain.verify_compilers(settings)
+    if cache and (toolchain := mac_toolchain or cache.msvc):
+        toolchain.verify_compilers(settings)
     if PRECOMPILED_HEADERS.search(settings):
         raise ValueError(f"Preset {preset} builds with precompiled headers, which can hide a missing include")
     commands = shipping_compile_commands(build, sub_builds=sub_builds, **audit)
@@ -104,6 +104,8 @@ def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake"
     }
     if mac_toolchain:
         receipt["mac_toolchain"] = mac_toolchain.record
+    if cache and cache.msvc:
+        receipt["msvc_toolchain"] = cache.msvc.digest
     if pinned_llvm:
         receipt["worldmath_llvm"] = worldmath_llvm_identity(rid, domains, target)
     if pose_object is not None:
@@ -128,7 +130,7 @@ def main():
     parser.add_argument("--cmake", default="cmake")
     parser.add_argument("--ninja", type=Path)
     parser.add_argument("--archive-cache", type=Path)
-    parser.add_argument("--objects", type=Path, help="Cache compiled objects for a qualified Linux or Mac build")
+    parser.add_argument("--objects", type=Path, help="Cache compiled objects")
     parser.add_argument("--compile-all", action="store_true", help="Populate the object cache without reusing objects")
     parser.add_argument("--ccache", type=Path, help="Use this installed recipe ccache instead of searching PATH")
     parser.add_argument("--library-only", action="store_true", help="Leave the native test programs unbuilt")

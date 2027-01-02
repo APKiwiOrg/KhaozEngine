@@ -20,7 +20,7 @@ public sealed partial class MoveToRangePlanningTests
         var mover = new MoveToRange(navigation, new PathFollowConfig
         {
             Planning = new(new(int.MaxValue), pool),
-            ReplanCooldownSeconds = 30f,
+            ReplanCooldownSeconds = 0.3f,
             GoalRetargetTolerance = 0.1f,
         }, Stall);
         var body = new MoveState { Position = new(-0.25f, 4.875f, 0), Grounded = true, SpeedScale = 1f };

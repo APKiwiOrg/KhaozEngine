@@ -19,9 +19,10 @@ internal sealed class MapSurfaceIncidence
         if (patches.Length != 0)
         {
             Node tree = Build(patches, 0);
+            var links = new MapLinkPlaces(set);
             foreach (MapSurfacePatch anchor in set.Patches.Values)
                 foreach (MapTopologyRecord record in anchor.Records)
-                    foreach (Shape shape in Geometry(set, frames, record, new HashSet<string>(StringComparer.Ordinal)))
+                    foreach (Shape shape in record is MapVerticalLink link ? links.Of(link).SelectMany(place => Geometry(set, frames, place)) : Geometry(set, frames, record))
                         foreach (Leaf leaf in Visit(tree, shape.Bounds))
                             if (leaf.Key != anchor.Key && shape.Touches(leaf.Bounds)) lists[leaf.Key].Add(new(record.Id, anchor.Key));
         }
@@ -53,10 +54,8 @@ internal sealed class MapSurfaceIncidence
     static MapExactValue Max(MapExactValue a, MapExactValue b) => a.CompareTo(b) >= 0 ? a : b;
     static MapExactRect Union(MapExactRect a, MapExactRect b) => new(Min(a.MinX, b.MinX), Min(a.MinZ, b.MinZ), Max(a.MaxX, b.MaxX), Max(a.MaxZ, b.MaxZ));
 
-    static IEnumerable<Shape> Geometry(MapSurfaceSet set, Dictionary<string, MapLatticeFrame> frames,
-        MapTopologyRecord record, HashSet<string> visiting)
+    static IEnumerable<Shape> Geometry(MapSurfaceSet set, Dictionary<string, MapLatticeFrame> frames, MapTopologyRecord record)
     {
-        if (!visiting.Add(record.Id)) yield break;
         switch (record)
         {
             case MapBoundaryChain chain:
@@ -96,26 +95,14 @@ internal sealed class MapSurfaceIncidence
                     }
                 }
                 break;
-            case MapVerticalLink link:
-                foreach (MapRecordRef reference in MapSurfaceReferences.Carriers(link))
-                    if (set.TryGetRecord(reference, out MapTopologyRecord? target))
-                        foreach (Shape shape in Geometry(set, frames, target!, visiting)) yield return shape;
-                break;
         }
-        visiting.Remove(record.Id);
     }
     static IEnumerable<Shape> Lines(MapExactXz[] points)
     {
         for (int i = 1; i < points.Length; i++) yield return Shape.Line(points[i - 1], points[i]);
     }
-    static IEnumerable<Shape> Cells(Dictionary<string, MapLatticeFrame> frames, MapPatchKey key, IReadOnlyList<int> slots)
-    {
-        foreach (int cell in slots)
-        {
-            long x = checked(key.SlotX * 64 + cell % 64), z = checked(key.SlotZ * 64 + cell / 64);
-            yield return Shape.Rectangle(MapSurfaceRanges.World(new(x, z, checked(x + 1), checked(z + 1)), frames[key.SurfaceId]));
-        }
-    }
+    static IEnumerable<Shape> Cells(Dictionary<string, MapLatticeFrame> frames, MapPatchKey key, IReadOnlyList<int> slots) =>
+        MapSurfaceRanges.Blocks(key, slots).Select(block => Shape.Rectangle(MapSurfaceRanges.World(block, frames[key.SurfaceId])));
     sealed record Shape(MapExactRect Bounds, MapExactXz? A, MapExactXz? B, MapExactXz? C)
     {
         internal static Shape Rectangle(MapExactRect bounds) => new(bounds, null, null, null);

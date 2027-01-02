@@ -177,6 +177,7 @@ internal sealed class MapTerrainFeatherIndex
         [ThreadStatic] static Work? t_current;
         internal static Work? Current => t_current;
         internal bool FullOutlineForTests { get; set; }
+        internal bool WholeNeighboursForTests { get; init; }
         internal long Samples;
         internal long Distances;
         internal long IndexEdges;

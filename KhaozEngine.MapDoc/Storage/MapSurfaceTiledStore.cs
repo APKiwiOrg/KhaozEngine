@@ -111,12 +111,16 @@ internal static class MapSurfaceTiledStore
         foreach (MapSurfacePatch patch in doc.Surfaces.Patches.Values) resident.Loaded(patch);
         return new(resident, files, payloads, refs, keep);
     }
-    internal static MapSurfaceIndexEntry Entry(MapSurfacePatch patch, IReadOnlyList<MapRecordRef> incident, IReadOnlyList<string> spaces)
+    internal static MapSurfaceIndexEntry Entry(MapSurfacePatch patch, IReadOnlyList<MapRecordRef> incident, IReadOnlyList<string> spaces, MapPatchMemory? memory = null)
     {
+        if (Scene.MapSceneAdmission.Current is null) return Entry(memory?.Of(patch) ?? MapSurfaceSemantics.Print(patch));
+        // A budget is charged for both encodings at once.
         byte[] bytes = MapSurfacePatchCodec.Encode(patch, out var ownership);
         using var consumed = ownership;
-        return new(patch.Key, MapSurfaceRanges.Rectangle(patch), patch.Heights.Min(), patch.Heights.Max(),
-            MapSurfaceStorageLayout.Digest(bytes), MapSurfaceSemantics.PatchDigest(patch),
+        return Entry(new(MapSurfaceSemantics.PatchDigest(patch), MapSurfaceStorageLayout.Digest(bytes)));
+
+        MapSurfaceIndexEntry Entry(MapPatchPrint print) => new(patch.Key, MapSurfaceRanges.Rectangle(patch), patch.Heights.Min(), patch.Heights.Max(),
+            print.Payload, print.Semantic,
             Array.AsReadOnly(patch.CornerDependencies.Select(d => d.Owner.Patch).Distinct().OrderBy(k => k).ToArray()),
             Array.AsReadOnly(patch.Records.Select(r => r.Id).OrderBy(s => s, StringComparer.Ordinal).ToArray()),
             Array.AsReadOnly(incident.ToArray()), Array.AsReadOnly(spaces.ToArray()), true);
@@ -127,7 +131,7 @@ internal static class MapSurfaceTiledStore
         var entries = set.Patches.Values.Select(p =>
         {
             var incident = incidence.For(p.Key);
-            return Entry(p, incident, MapSurfaceReferences.Spaces(set, p, incident));
+            return Entry(p, incident, MapSurfaceReferences.Spaces(set, p, incident), set.Memory);
         }).ToArray();
         return Pack(entries, set.Refs, new(), new());
     }

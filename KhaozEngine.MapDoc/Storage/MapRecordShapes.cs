@@ -23,7 +23,8 @@ internal sealed class MapRecordShapes(Func<string, MapLatticeFrame> frame, Func<
 
     /// <summary>The patches that nobody has read and that can tell the place of a wall or a link.</summary>
     internal IEnumerable<MapPatchKey> Elsewhere(MapTopologyRecord record) => MapSurfaceReferences.Carriers(record).SelectMany(c =>
-        !read(c.Anchor) ? [c.Anchor] : stored(c) is MapWallStrip wall ? Elsewhere(wall) : []);
+        // Only a link stands on a wall. In a damaged map a wall can name a wall as its line.
+        !read(c.Anchor) ? [c.Anchor] : record is MapVerticalLink && stored(c) is MapWallStrip wall ? Elsewhere(wall) : []);
 
     /// <summary>True when the slot of a patch or one of the eight slots around it lies over the ground that <paramref name="touches"/> knows, at their real place.</summary>
     internal bool IsNear(MapPatchKey key, Func<MapExactRect, bool> touches)
@@ -42,7 +43,7 @@ internal sealed class MapRecordShapes(Func<string, MapLatticeFrame> frame, Func<
         static (long From, long To) Around(long slot) => ((Math.Max(slot, 1 - last) - 1) * MapPatchKey.SlotCells, (Math.Min(slot, last - 2) + 2) * MapPatchKey.SlotCells);
     }
 
-    /// <summary>The corners of a record of its own.</summary>
+    /// <summary>Points of a record of its own whose box is the box of the record. Cells side by side give the corners of their rectangle alone.</summary>
     internal IEnumerable<MapExactXz> Points(MapTopologyRecord record)
     {
         string? on = null;
@@ -65,11 +66,17 @@ internal sealed class MapRecordShapes(Func<string, MapLatticeFrame> frame, Func<
             var local = lattice!.WorldXz(vertex.Address);
             return stands?.Xz(local) ?? local;
         }
-        IEnumerable<MapExactXz> Cells(MapPatchKey key, IReadOnlyList<int> cells) => cells.SelectMany(cell =>
-        {
-            Stand(key.SurfaceId);
-            return MapEffectiveGeometry.CellPolygon(lattice!, stands, key, cell);
-        });
+        IEnumerable<MapExactXz> Cells(MapPatchKey key, IReadOnlyList<int> cells) => MapSurfaceRanges.EveryCellIsExact(key)
+            ? MapSurfaceRanges.Blocks(key, cells).SelectMany(block =>
+            {
+                Stand(key.SurfaceId);
+                return MapEffectiveGeometry.Corners(lattice!, stands, block);
+            })
+            : cells.SelectMany(cell =>
+            {
+                Stand(key.SurfaceId);
+                return MapEffectiveGeometry.CellPolygon(lattice!, stands, key, cell);
+            });
         void Stand(string id)
         {
             if (on != id) (on, lattice, stands) = (id, frame(id), pose(MapPrefabChildKind.Surface, id));

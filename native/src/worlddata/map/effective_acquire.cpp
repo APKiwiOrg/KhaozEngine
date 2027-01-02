@@ -30,9 +30,9 @@ class posed_window final : public acquisition_window {
     }
 
     std::vector<patch_key_view> bounds(const space_scope& scope, const acquisition_facts& facts,
-                                       const acquisition_keys& reserved,
-                                       const bound_surface_lookup& surface) const override {
-        return collect_effective_bound_slots(scope, facts, reserved, surface, bound_checks_);
+                                       const acquisition_keys& reserved, const bound_surface_lookup& surface,
+                                       asked_bounds& asked) const override {
+        return collect_effective_bound_slots(scope, facts, reserved, surface, bound_checks_, asked);
     }
 
     void publish(map_effective_view& view) const noexcept override { view.has_effective_context = true; }

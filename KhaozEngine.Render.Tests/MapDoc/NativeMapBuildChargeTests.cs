@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Render3D;
 using KhaozEngine.MapDoc.Scene;
 using Xunit;
@@ -129,6 +130,9 @@ public sealed class NativeMapBuildChargeTests(ITestOutputHelper output)
     {
         using var first = ResidencyFixture.Placement();
         using var next = ResidencyFixture.Placement();
+        // A roof keeps the peak in the build, which is where BuildPeak reads it.
+        next.Document.BuildingIntent = new(1, [], [], [], [])
+        { Roofs = [new(MapPrefabReferenceScope.World, MapPrefabChildKind.Placement, "near")] };
         var previous = first.State(ResidencyFixture.Window());
         var accepted = next.State(ResidencyFixture.Window()) with { AssetLimits = new() };
         var proposal = accepted with { Windows = [ResidencyFixture.Window(-2, 2), ResidencyFixture.Window(-3, 3)], AssetLimits = null };

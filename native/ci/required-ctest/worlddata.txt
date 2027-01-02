@@ -39,6 +39,7 @@ worlddata.NavSearchAllocations
 worlddata.NavSearchCorpus
 worlddata.NavSearchPrices
 worlddata.NavSquareFile
+worlddata.NavWayBack
 worlddata.NavWorld
 worlddata.NavWorldDrop
 worlddata.NavWorldHandles
@@ -292,6 +293,7 @@ worlddata.MapWindowOracleSoftOutline
 worlddata.MapSceneSharedAdmission
 worlddata.MapSceneSharedByteCeilings
 worlddata.MapSceneAcquisitionSeeds
+worlddata.MapSceneNames
 worlddata.MapSceneAcquisitionAllocations
 worlddata.MapTerrainCanonicalAllocations
 worlddata.MapTerrainCanonicalSeeds

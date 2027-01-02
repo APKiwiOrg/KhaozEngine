@@ -1,4 +1,5 @@
 #include "map_trace_environment.hpp"
+#include "worlddata/map/effective_bound_slots.hpp"
 #include "worlddata/map/native_bound_slots.hpp"
 #include "worlddata/map/patch_storage.hpp"
 
@@ -70,11 +71,42 @@ TEST_CASE("full mirrored footprints contribute only bounds that touch the window
         return id == "lattice" ? lattice : lower;
     };
     const auto started = std::chrono::steady_clock::now();
-    const auto keys = collect_native_bound_slots(window, input.facts, reserved, surface);
+    asked_bounds asked;
+    const auto keys = collect_native_bound_slots(window, input.facts, reserved, surface, asked);
     const auto seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
     REQUIRE(keys.size() == 1);
     const patch_key_view expected{"lower", -1, -2};
     CHECK(keys.front() == expected);
     if (measure)
         std::cout << "footprints=2000 cells=8192000 seconds=" << seconds << '\n';
+}
+
+TEST_CASE("a window asks each room and each moved floor once in all its rounds" *
+          doctest::test_suite("map_acquisition")) {
+    full_footprints input(1, {"lattice", 0, 0});
+    effective_surface lattice{}, lower{};
+    lattice.ground.id = "lattice";
+    lower.ground.id = "lower";
+    for (auto* floor : {&lattice, &lower}) {
+        floor->ground.frame = {{{1, 1}, {1, 1}, row_direction::positive_z}, 0};
+        floor->pose = space_pose{0, 0, 0, 0, 1};
+        input.facts.add_surface(*floor);
+    }
+    space_scope window{};
+    window.minimum = {20.25F, 20.25F};
+    window.maximum = {20.75F, 20.75F};
+    const auto surface = [&](std::string_view id) -> const effective_surface& {
+        return id == "lattice" ? lattice : lower;
+    };
+    asked_bounds asked;
+    surface_page_budget checks(8);
+    const auto slots = [&] {
+        return collect_effective_bound_slots(window, input.facts, acquisition_keys{}, surface, checks, asked);
+    };
+    CHECK(slots() == std::vector<patch_key_view>{{"lattice", 0, 0}, {"lower", 0, 0}});
+    // Each of the 4,096 cells and both floors.
+    for (int round = 0; round < 8; ++round) {
+        CHECK(checks.metadata() == 4098);
+        CHECK(slots().empty());
+    }
 }

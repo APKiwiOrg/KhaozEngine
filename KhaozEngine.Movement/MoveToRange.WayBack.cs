@@ -9,7 +9,7 @@ namespace KhaozEngine.Movement;
 public sealed partial class MoveToRange
 {
     // The legacy controller can open a step while settling by less than a millimetre. Use its own travel resolution.
-    private const float SettledHeight = CharacterMovement.SweepTravelResolution;
+    private const float SettleResolution = CharacterMovement.SweepTravelResolution;
 
     private readonly float _retrySeconds;
     private readonly record struct Refusal(Vector3 Feet, Vector3? Stand, NavPath? Path, float Left);
@@ -29,7 +29,7 @@ public sealed partial class MoveToRange
     }
 
     // Retain the stand only while the feet, map and route stay the same. The follower still tracks the goal.
-    private bool WaitsToRetry(Vector3 feet, float dt, float bound, out Refusal? retry)
+    private bool WaitsToRetry(float dt, out Refusal? retry)
     {
         retry = null;
         if (_wayBack is not { Refused: { } refusal } state || !ReferenceEquals(refusal.Path, _follower.ActivePath) ||
@@ -40,7 +40,7 @@ public sealed partial class MoveToRange
             _wayBack = state with { Refused = refusal with { Left = left } };
             return true;
         }
-        if (Vector3.Distance(feet, refusal.Feet) <= WaypointProgress.LeastPartOfAStep * bound) retry = refusal;
+        retry = refusal;
         return false;
     }
 
@@ -82,7 +82,7 @@ public sealed partial class MoveToRange
         double distance = Distance(feet, aim);
         WayBackSoFar state = prior ?? new(passed, distance, 0d, false, false);
         if (prior is not null && state.Refused is null)
-            state = distance < state.Best ? state with { Best = distance, Idle = 0d } : state with { Idle = state.Idle + dt };
+            state = state.Advanced && distance < state.Best ? state with { Best = distance, Idle = 0d } : state with { Idle = state.Idle + dt };
 
         bool expired = state.Idle >= 2 * WaypointProgress.PatienceSeconds;
         if (expired && state.Advanced && _progress is not null)
@@ -96,7 +96,7 @@ public sealed partial class MoveToRange
         {
             Vector3 to = Feet(predicted, tuning);
             bool gains = Gains(feet, to, aim, bound * command.Length());
-            if (gains || (!expired && MathF.Abs(to.Y - feet.Y) > SettledHeight))
+            if (gains || (!expired && MathF.Abs(to.Y - feet.Y) > SettleResolution))
             {
                 _wayBack = state with { Advanced = gains };
                 command = StopAtRange(body, tuning, target, range, run, dt, context, command, predicted, _admits);
@@ -114,7 +114,7 @@ public sealed partial class MoveToRange
         }
 
         if (!refused && !expired &&
-            MathF.Abs(context.Step(body, Vector2.Zero, false, dt, tuning).Position.Y - body.Position.Y) > SettledHeight)
+            Vector3.Distance(context.Step(body, Vector2.Zero, false, dt, tuning).Position, body.Position) > SettleResolution)
             return Counted(body, Hold(RangeMoveStatus.Following));
         _wayBack = state with { Refused = new(retry?.Feet ?? feet, stand, _follower.ActivePath, _retrySeconds) };
         return Hold(RangeMoveStatus.Unreachable);

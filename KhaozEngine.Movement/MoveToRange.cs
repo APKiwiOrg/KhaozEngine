@@ -176,12 +176,14 @@ public sealed partial class MoveToRange
         if (route.State == PathFollowState.Unreachable) return Hold(RangeMoveStatus.Unreachable);
         if (route.State != PathFollowState.Following) return Counted(body, Hold(RangeMoveStatus.Following));
 
+        if (_wayBack is { } back && back.Passed != _follower.WaypointsPassed) _wayBack = null;
+        if (WaitsToRetry(dt, out Refusal? retry)) return Hold(RangeMoveStatus.Unreachable);
         float bound = _options.SteerWhileSwimming
             ? SwimPace.Bound(body, tuning, run, dt, context)
             : TravelBound(body, tuning, run, dt, context);
         if (bound == 0f) return Hold(RangeMoveStatus.Following);
-        if (_wayBack is { } back && back.Passed != _follower.WaypointsPassed) _wayBack = null;
-        if (WaitsToRetry(feet, dt, bound, out Refusal? retry)) return Hold(RangeMoveStatus.Unreachable);
+        if (retry is { } denied && Vector3.Distance(feet, denied.Feet) > WaypointProgress.LeastPartOfAStep * bound)
+            retry = null;
         if (retry is null && _follower.ActivePath?.Status == NavPathStatus.Complete &&
             TryApproach(body, tuning, target, range, run, dt, context, bound, out Vector2 approach))
             return Steered<TPlanning>(body, dt, bound, new RangeSteering(approach, RangeMoveStatus.Following));

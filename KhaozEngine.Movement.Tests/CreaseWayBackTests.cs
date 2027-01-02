@@ -81,6 +81,8 @@ public sealed class CreaseWayBackTests
     [InlineData(0.46f, 0f, 0.09f, 0.3f)]
     [InlineData(0.46f, 0f, 0.09f, 0.38f)]
     [InlineData(0.46f, 0f, 0.01f, 0.3f, 0.12f)]
+    [InlineData(0.46f, 0f, 0.01f, 0.3f, 0.07f)]
+    [InlineData(0.46f, 0f, 0.01f, 0.38f, 0.07f)]
     [InlineData(0.42f, 0.3f, 0.25f, 0.3f, -0.05f)]
     [InlineData(0.42f, 0.3f, 0.25f, 0.3f, -0.01f)]
     [InlineData(0.42f, 0.3f, 0.25f, 0.38f, -0.05f)]
@@ -90,8 +92,12 @@ public sealed class CreaseWayBackTests
     [InlineData(0.46f, 0.3f, 0.25f, 0.38f, -0.05f)]
     [InlineData(0.46f, 0.3f, 0.25f, 0.38f, -0.01f)]
     [InlineData(0.42f, 0f, 0.17f, 0.3f, 0.21f, 0.5f, true)]
+    [InlineData(1.2f, 0.3f, 0.09f, 0.3f, -0.01f)]
+    [InlineData(1.2f, 0.3f, 0.17f, 0.3f, 0.03f, 1f, false, true)]
+    [InlineData(1.2f, 0.3f, 0.17f, 0.3f, 0.07f, 1f, false, true)]
+    [InlineData(1.2f, 0.3f, 0.25f, 0.3f, 0.15f, 1f, false, true)]
     public void ABodyThatItsControllerLiftsOrLowersComesBack(float high, float within, float z, float lower,
-        float x = 0.15f, float cell = 1f, bool pushed = false)
+        float x = 0.15f, float cell = 1f, bool pushed = false, bool run = false)
     {
         MoveTuning tuning = Tuning with { Controller = MovementControllerKind.Legacy, Water = default };
         using var scene = new ContactDropFixture(high, Tuning, new(-2f - within, -2f - within, 2f - within, 2f - within, cell, 10, 14, Tuning.MaxSlopeRadians, 4096, 16384),
@@ -110,7 +116,7 @@ public sealed class CreaseWayBackTests
         {
             Assert.NotNull(map.Map.WayBack(start));
             var options = new RouteApproachOptions { Stall = limited ? new(15, 0.01f) : null };
-            var walk = new PiecesWalk(new MoveToRange(map, null, options), body, tuning, ReachTarget.Point(new Vector3(-1.5f, start.Y, 0.3f) + Up), 0.35f, run: false, scene.Context);
+            var walk = new PiecesWalk(new MoveToRange(map, null, options), body, tuning, ReachTarget.Point(new Vector3(-1.5f, start.Y, 0.3f) + Up), 0.35f, run, scene.Context);
             RangeMoveStatus status = RangeMoveStatus.Following;
             for (int tick = 1; tick <= 300 && status == RangeMoveStatus.Following; tick++)
             {

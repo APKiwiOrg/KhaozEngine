@@ -1410,9 +1410,9 @@ its existing route.
 - Once the body may stand, it walks on if it can. If the step to join its route
   fails, it gets one new plan from there before it must pass a waypoint.
 - The legacy controller smooths heights. A step can lift the body without moving it in the plane, and the body can sink
-  while it waits. A change in height down to the resolution of the controller's sweep, one micrometre, can still
-  open the way on the next tick. In the plane the body must gain more
-  than a hundredth of its own step, so slow walks count and sliding almost parallel to a wall does not.
+  while it waits. At a crease even a hold can move the feet sideways. A hold leaves the body at rest when the feet
+  move at most one micrometre in any direction, the resolution of the controller's sweep. A driven step must gain more
+  than a hundredth of its length in the plane or change the height by more than that resolution.
 - If neither taking the step nor standing still helps, the mover says `Unreachable` at once. While the feet and map stay
   the same it tries the live step again after `ReplanCooldownSeconds`. The follower still tracks the goal. The body
   resumes without a new order once the obstacle is gone.

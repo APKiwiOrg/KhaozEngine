@@ -94,7 +94,9 @@ missing, invalid or corrupt answers fail the comparison.
 
 What both answers refuse isn't compared, so it never counts as equal. It is counted with its reason, and the other answers of
 the window are still compared. A named case accepts no such refusal, unless it asks for exactly that one. The ordinary sweeps
-ask for the exact number of windows of each refusal, which is none for the single families.
+ask for the exact number of windows of each refusal, which is none for the single families. A window whose plant chunks are
+refused for several reasons counts once for each of them. A chunk inside the draw box that the window does not plan is a
+fault, also when the whole map refuses it.
 
 | Refused by both | Why a valid map gives it |
 |---|---|

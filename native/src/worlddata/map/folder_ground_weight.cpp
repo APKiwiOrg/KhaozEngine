@@ -49,8 +49,8 @@ heaviest_floor find_heaviest_floor(std::span<const std::string_view> patches,
             whole[end].own += bytes.own;
         else
             whole[end].paint += bytes.own;
-    const auto most = std::ranges::max_element(
-        whole, {}, [](const auto& entry) { return entry.second.own + entry.second.paint; });
+    const auto most =
+        std::ranges::max_element(whole, {}, [](const auto& entry) { return entry.second.own + entry.second.paint; });
     return {canonical_decoded(most->first), most->second.own, most->second.paint};
 }
 

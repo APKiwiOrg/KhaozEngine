@@ -546,10 +546,10 @@ class link_reader::work {
                            keep_painted(painted_floor_of(surface->surface))});
             if (const auto target = painted_floor_of(surface->surface); !target.empty()) {
                 const fp::FpScope scope;
-                paint_.push_back({row, text(target),
-                                  thing.box ? std::optional(paint_search_of(scope, *surface, thing.pose, *thing.box))
-                                            : std::nullopt,
-                                  thing.pose.yaw_radians != 0});
+                paint_.push_back(
+                    {row, text(target),
+                     thing.box ? std::optional(paint_search_of(scope, *surface, thing.pose, *thing.box)) : std::nullopt,
+                     thing.pose.yaw_radians != 0});
             }
         }
         if (const auto* object = std::get_if<prefab_placement>(&child.value))

@@ -67,7 +67,8 @@ class file_writer {
         add({"{\"", name, "\":", row, "}"});
     }
     /// The bytes of the finished file when all these rows follow under the name of their list.
-    [[nodiscard]] std::uint64_t size_with(std::string_view name, std::span<const std::string_view> rows) const noexcept {
+    [[nodiscard]] std::uint64_t size_with(std::string_view name,
+                                          std::span<const std::string_view> rows) const noexcept {
         // Two quotes, the colon and the braces.
         const auto around = gap_.size() + name.size() + 5;
         std::uint64_t size = text_.size() + gap_.size() + folder_end_line.size() + around * rows.size();

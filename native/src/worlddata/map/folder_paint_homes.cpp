@@ -76,8 +76,8 @@ class paint_walk {
 
 [[noreturn]] void refuse_place(folder_failure failure, const canonical_object& paint, std::string_view floor) {
     const auto kind = thing_kind_names[static_cast<std::size_t>(thing_kind::surface)];
-    failure.names = std::make_shared<const failure_names>(failure_names{
-        {kind, canonical_decoded(paint.at("id"))}, named_thing{kind, canonical_decoded(floor)}});
+    failure.names = std::make_shared<const failure_names>(
+        failure_names{{kind, canonical_decoded(paint.at("id"))}, named_thing{kind, canonical_decoded(floor)}});
     throw folder_refused(std::move(failure));
 }
 

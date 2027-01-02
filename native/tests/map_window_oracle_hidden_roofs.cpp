@@ -242,16 +242,16 @@ std::optional<std::string> compare_roof(const held_roof& held, std::span<const l
     return std::nullopt;
 }
 
-/// A cell is drawn only when every room lies on the ground of its parent and no two rooms share a place.
-bool accepts_undrawn(const roof_prepare_result& failure) {
-    return failure.status() == roof_prepare_status::invalid && failure.reason() &&
-           (failure.reason()->detail.reason == refusal_reason::space_prism_outside_parent ||
-            failure.reason()->detail.reason == refusal_reason::space_occupied_overlap);
-}
-
-std::string undrawn_cell(std::string_view roof, const roof_prepare_result& failure) {
-    const auto past_ground = failure.reason()->detail.reason == refusal_reason::space_prism_outside_parent;
-    return std::string(roof) + (past_ground ? " with a room past its ground" : " with rooms over each other");
+/// Why neither language draws a cell, or nothing for a refusal that no valid map explains.
+std::optional<std::string_view> undrawn_because(const roof_prepare_result& failure) {
+    const auto& finding = failure.reason();
+    if (failure.status() != roof_prepare_status::invalid || !finding)
+        return std::nullopt;
+    if (finding->detail.reason == refusal_reason::space_prism_outside_parent)
+        return " with a room past its ground";
+    if (finding->detail.reason == refusal_reason::space_occupied_overlap)
+        return " with rooms over each other";
+    return std::nullopt;
 }
 
 } // namespace
@@ -307,9 +307,10 @@ std::optional<comparison> compare_hidden_roofs(const open_map& map, const scoped
         const auto scene = cell_of(map, *window.scene, *row.roof);
         const auto drawn = prepare_placement_roofs(scene, {unlimited, unlimited}, true);
         if (const auto* failure = std::get_if<roof_prepare_result>(&drawn)) {
-            if (!accepts_undrawn(*failure) || !whole_rooms_invalid())
+            const auto why = undrawn_because(*failure);
+            if (!why || !whole_rooms_invalid())
                 return different("linked roof " + std::string(row.roof->id) + " is refused by its cell");
-            seen.undrawn_cells.insert(undrawn_cell(row.roof->id, *failure));
+            seen.undrawn_cells.insert(std::string(row.roof->id).append(*why));
         } else {
             drawn_roofs.insert(row.roof->id);
         }

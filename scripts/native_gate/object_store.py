@@ -62,8 +62,13 @@ def empty_store():
         return held_bytes
 
 
+def system_start():
+    """What tells one start of this Mac from the next."""
+    return subprocess.run(["/usr/sbin/sysctl", "-n", "kern.bootsessionuuid"], capture_output=True, text=True, check=True).stdout.strip()
+
+
 class ObjectStore:
-    """The store for one toolchain: objects, and the record that the toolchain passed the check."""
+    """The store for one toolchain: objects, and the record that the toolchain passed the check since the Mac started."""
 
     def __init__(self, toolchain):
         self.key = digest([FORMAT, *(toolchain[name] for name in TOOLCHAIN)])[:16]
@@ -100,27 +105,35 @@ class ObjectStore:
                 f"-DKHAOZ_OBJECT_TOOLS={self.tools}", f"-DKHAOZ_OBJECT_SDK={self.sdk}"]
 
     def prepare(self, children, scratch):
-        """Make room, and let a toolchain that is new here prove itself before anything of it is used."""
+        """Make room, and let a toolchain prove itself before anything of it is used. Returns what the verdict has to add."""
         from .object_store_check import check
 
         try:
-            self._make_room()
+            proof = {"format": FORMAT, "start": system_start()}
+            crowded = self._make_room(proof)
             self.objects.mkdir(parents=True, exist_ok=True)
-            if (read_json(self.checked) or {}).get("format") != FORMAT:
+            if read_json(self.checked) != proof:
                 check(self, children, scratch)
-                write_json(self.checked, {"format": FORMAT})
+                write_json(self.checked, proof)
+            return crowded
         except (OSError, subprocess.SubprocessError) as error:
             raise StoreUnusable(f"it could not be prepared. {error}") from error
 
-    def _make_room(self):
-        with lock(self.root, fcntl.LOCK_EX) as held:
+    def _make_room(self, proof):
+        def doubtful():
+            return self.objects.exists() and read_json(self.checked) != proof
+
+        # The cache does not compare an object with its hash, so it would hand out one that a crash of the Mac left damaged.
+        with lock(self.root, fcntl.LOCK_EX, wait=doubtful()) as held:
+            full = _size(self.objects) > FULL or shutil.disk_usage(self.root).free < ROOM
             if held is None:
-                return
+                return "which has too little room and stays as it is while another build uses it" if full else ""
             for entry in self.root.iterdir():
                 if entry.is_dir() and entry != self.folder:
                     shutil.rmtree(entry, ignore_errors=True)
-            if _size(self.objects) > FULL or shutil.disk_usage(self.root).free < ROOM:
+            if full or doubtful():
                 shutil.rmtree(self.objects, ignore_errors=True)
+            return ""
 
     @contextlib.contextmanager
     def daemon(self, children, socket, objects=None, **options):

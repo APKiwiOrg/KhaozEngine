@@ -28,4 +28,5 @@ class ObjectTally:
         counts = read_json(self.record) or {}
         taken, made, plain = (counts.get(text, 0) for text in (HIT, MISS, PLAIN))
         failed = f", {plain} compiled plain because the store failed for them" if plain else ""
-        return {"objects": f"{taken} of {taken + made + plain} compiles from the object store{failed}"}
+        crowded = f", {self.why}" if self.why else ""
+        return {"objects": f"{taken} of {taken + made + plain} compiles from the object store{crowded}{failed}"}

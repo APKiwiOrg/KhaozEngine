@@ -106,11 +106,11 @@ class NativeCompile(Step):
         return {"outputs": gate.built, **tally.data()}
 
     def _store(self):
-        """The store that this compile uses. One that fails its own check is left out, and the build is a plain one."""
+        """The store that this compile uses and what the verdict says about it. One that fails its own check is left out."""
         store, why = self.gate.object_store
         try:
             if store:
-                store.prepare(self.gate.children, self.gate.temporary)
+                why = store.prepare(self.gate.children, self.gate.temporary)
         except StoreUnusable as error:
             return None, str(error)
         return store, why

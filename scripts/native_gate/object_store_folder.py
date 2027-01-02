@@ -27,12 +27,12 @@ def launcher(folder):
 
 
 @contextlib.contextmanager
-def lock(root, kind):
-    """Builds share the store, and who empties it needs it alone. A build waits, and who wants to empty it gets None."""
+def lock(root, kind, wait=False):
+    """Builds share the store, and who empties it needs it alone. A build waits, and who empties it gets None or waits as well."""
     root.mkdir(parents=True, exist_ok=True)
     with open(root / "lock", "a+", encoding="utf-8") as file:
         try:
-            fcntl.flock(file, kind if kind == fcntl.LOCK_SH else kind | fcntl.LOCK_NB)
+            fcntl.flock(file, kind if wait or kind == fcntl.LOCK_SH else kind | fcntl.LOCK_NB)
         except BlockingIOError:
             file = None
         yield file

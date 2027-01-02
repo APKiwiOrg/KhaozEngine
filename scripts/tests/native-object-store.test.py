@@ -1,6 +1,7 @@
 """Check how the native gate takes objects from the store of this host, and that a build never fails because of it."""
 
 import contextlib
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 from types import SimpleNamespace
 import unittest
 from unittest import mock
@@ -19,7 +21,7 @@ from native_gate import object_store, object_store_check
 from native_gate.children import Children, group_exists
 from native_gate.gate import Gate
 from native_gate.object_store import LAUNCHER, ObjectStore, StoreUnusable, empty_store
-from native_gate.object_store_folder import LAUNCHER_RECORD, emptied, held
+from native_gate.object_store_folder import FILL_RECORD, LAUNCHER_RECORD, emptied, filled, held, lock
 from native_gate.tools import Tools
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -96,9 +98,11 @@ class Room(unittest.TestCase):
         self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(self.folder)}))
         self.enterContext(mock.patch.object(object_store_check, "check"))
+        self.start = self.enterContext(mock.patch.object(object_store, "system_start", return_value="first"))
         self.free = self.enterContext(mock.patch("shutil.disk_usage", return_value=SimpleNamespace(free=object_store.ROOM)))
         self.children = started_children(self, self.folder)
         self.store = fake_store(self.folder)
+        self.store.prepare(self.children, self.folder)
         self.object = self.store.objects / "object"
         script(self.object, "x" * 100_000)
 
@@ -114,6 +118,19 @@ class Room(unittest.TestCase):
         self.free.return_value = SimpleNamespace(free=object_store.ROOM - 1)
         self.assertFalse(self.left())
         self.assertTrue(self.store.checked.exists(), "an emptied store belongs to the same toolchain")
+
+    def test_objects_of_an_earlier_start_of_the_mac_go_even_if_a_build_has_to_end_first(self):
+        self.assertTrue(self.left())
+        asked = threading.Event()
+        self.start.side_effect = lambda: asked.set() or "second"
+        with self.store.session(self.children, self.folder):
+            later = threading.Thread(target=self.store.prepare, args=(self.children, self.folder))
+            later.start()
+            asked.wait()
+        later.join()
+        self.assertFalse(self.object.exists())
+        script(self.object, "x")
+        self.assertTrue(self.left())
 
     def test_it_keeps_the_objects_of_one_toolchain(self):
         later = fake_store(self.folder, "two")
@@ -179,15 +196,16 @@ class Builds(GateCase):
     def setUp(self):
         super().setUp()
         self.check = self.enterContext(mock.patch.object(object_store_check, "check"))
+        self.enterContext(mock.patch.object(object_store, "system_start", return_value="first"))
         self.fixture.write("native/scripts/check-worktree-paths.py", "raise SystemExit(0)\n")
         # A receipt of another test would stand for the same tree.
         self.fixture.append(RENDER_CPP, f"int {self._testMethodName} = 1;\n")
         with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(self.fixture.folder / ".cache")}):
-            store = fake_store(self.fixture.folder)
-        self.addCleanup(shutil.rmtree, store.root, ignore_errors=True)
+            self.store = fake_store(self.fixture.folder)
+        self.addCleanup(shutil.rmtree, self.store.root, ignore_errors=True)
 
         def choose(gate):
-            return (store, "") if gate.options.object_store else (None, "--no-object-store asks for it")
+            return (self.store, "") if gate.options.object_store else (None, "--no-object-store asks for it")
 
         self.enterContext(mock.patch.object(ObjectStore, "choose", choose))
 
@@ -205,6 +223,25 @@ class Builds(GateCase):
     def test_a_toolchain_that_fails_its_check_builds_plain_and_passes(self):
         self.check.side_effect = StoreUnusable("its check failed. The objects of two folders differ")
         self.assertEqual(self.built(), ("built plain, because its check failed. The objects of two folders differ", [False]))
+
+    def test_the_verdict_says_that_a_store_without_room_could_not_be_emptied(self):
+        with mock.patch.object(object_store, "FULL", -1), lock(self.store.root, fcntl.LOCK_SH):
+            self.assertIn("too little room", self.built()[0])
+
+    def test_a_program_that_names_a_checkout_fails_the_build(self):
+        self.fixture.write("native/scripts/check-worktree-paths.py", "raise SystemExit(1)\n")
+        self.assertEqual(self.fixture.gate("--skip", "checks,lint,managed,gpu,guards,native-tests").states("failed"), {"native build"})
+
+    def test_a_build_folder_gets_its_headers_back_and_forgets_the_store_with_the_next_configure(self):
+        self.built()
+        folder = self.fixture.root / DEV_BUILD
+        (folder / LAUNCHER_RECORD).write_text(f"launcher\n{self.store.objects}\n")
+        self.assertTrue(emptied(folder))
+        self.fixture.append(RENDER_CPP, "int again = 1;\n")
+        self.assertEqual(self.built()[1], [])
+        self.assertEqual((folder / FILL_RECORD).read_text(), filled(self.store.objects))
+        self.built("--no-object-store")
+        self.assertFalse((folder / LAUNCHER_RECORD).exists())
 
 
 class Choice(unittest.TestCase):

@@ -202,7 +202,7 @@ file costs up to 40 ms on a Mac with a virus scanner.
 | Question | Answer |
 | --- | --- |
 | Where it lies | `~/.cache/khaozengine/native-objects`, or below `$XDG_CACHE_HOME` |
-| How large it gets | 10 GB. The gate empties it before a build when it holds 8 GiB, or when the disk has less than 50 GiB free |
+| How large it gets | 10 GB. The gate empties it before a build when it holds 8 GiB, or when the disk has less than 50 GiB free. Nobody empties it under another build, so it can grow further while builds overlap, and the verdict says so |
 | How to empty it | `python3 -B scripts/native-gate.py --empty-object-store`, refused while a build uses it |
 | How to build without it | `python3 -B scripts/native-gate.py --no-object-store` |
 | Who uses it | The native build of the gate with the `-dev` preset, working and final, and the local test library |
@@ -217,7 +217,7 @@ settings set target.source-map /^src <checkout>/native /^build <checkout>/native
 ```
 
 An object must not know its checkout, or a test could read the files of another one and pass. So no command may define a
-path of the checkout. A program that needs one reads it when it runs, as the glTF tests do. After each build with the store
+path of the checkout. A program that needs one reads it when it runs, as the glTF tests do. After each whole build with the store
 [`check-worktree-paths.py`](scripts/check-worktree-paths.py) looks for the path of a checkout in the definitions of every
 command and in every program.
 
@@ -228,8 +228,11 @@ may use it.
 Each Ninja call gets a daemon of its own, behind a socket in the part's own temporary folder, which no earlier daemon can
 have. It ends with the call, also after an abort or a kill. An edit below `native/` during the build ends the run anyway.
 
-**A toolchain that is new on this Mac** has a store of its own and proves itself first, in about 20 seconds: two folders
-get equal objects, and another flag, another definition and a changed header of the same size and time are compiled. When
+**After a restart of the Mac** the store starts empty. The cache does not compare an object with its hash, so it would hand
+out one that a crash or a power cut left damaged.
+
+**A toolchain that is new on this Mac** has a store of its own and proves itself first, as each one does after a restart. That
+takes about 20 seconds: two folders get equal objects, and another flag, another definition and a changed header of the same size and time are compiled. When
 the check fails or a tool is missing, the build is a plain one, and the verdict says why. When the cache fails for one
 compile, [`object_store.sh`](../scripts/native_gate/object_store.sh) repeats that one plain. Neither turns a run red.
 

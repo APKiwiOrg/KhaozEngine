@@ -159,25 +159,7 @@ public sealed class CanvasWidgetRecordTests : RecordTest
     {
         var expected = Widgets.Select(widget => widget.Widget).ToHashSet(StringComparer.Ordinal);
         expected.Add(nameof(KhaozEngine.Gui.TabStrip));
-        var actual = new HashSet<string>(StringComparer.Ordinal);
-        foreach (string path in Directory.EnumerateFiles(CanvasRecordSources.Gui, "*.cs", SearchOption.AllDirectories))
-        {
-            var relative = Path.GetRelativePath(CanvasRecordSources.Gui, path).Split(Path.DirectorySeparatorChar);
-            if (relative.Any(segment => segment is "Styles" or "bin" or "obj")) continue;
-            string source = File.ReadAllText(path);
-            if (!path.EndsWith(".Theme.cs", StringComparison.Ordinal) && !source.Contains("WidgetPaint", StringComparison.Ordinal)) continue;
-            var types = Regex.Matches(source, @"\bpublic\s+(?:(?:sealed|static|partial|abstract)\s+)*class\s+(\w+)");
-            for (int i = 0; i < types.Count; i++)
-            {
-                int start = types[i].Index;
-                int end = i + 1 < types.Count ? types[i + 1].Index : source.Length;
-                if (path.EndsWith(".Theme.cs", StringComparison.Ordinal) ||
-                    source.AsSpan(start, end - start).Contains("WidgetPaint", StringComparison.Ordinal))
-                    actual.Add(types[i].Groups[1].Value);
-            }
-        }
-        actual.Add(nameof(ThemeDraw));
-        Assert.Equal(expected.Order(StringComparer.Ordinal), actual.Order(StringComparer.Ordinal));
+        Assert.Equal(expected.Order(StringComparer.Ordinal), CanvasRecordSources.ThemedWidgets());
         string[] methods = typeof(ThemeDraw).GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
             .Select(method => method.Name).Order(StringComparer.Ordinal).ToArray();
         Assert.Equal(new[] { "Box", "Box", "Icon", "Key", "Label", "Picture", "Picture", "Text" }, methods);

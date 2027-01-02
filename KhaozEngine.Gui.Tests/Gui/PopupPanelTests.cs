@@ -61,14 +61,17 @@ namespace KhaozEngine.Tests.Gui
             Assert.True(panel.PanelRect().Height >= 150f);   // default MinHeight
         }
 
-        [Fact]
-        public void Panel_is_clamped_to_the_max_height_fraction()
+        [Theory]
+        [InlineData(1f)]
+        [InlineData(0.25f)]
+        public void Panel_is_clamped_to_the_max_height_fraction(float viewportShare)
         {
-            var panel = new PopupPanel { Viewport = View };
+            float viewportHeight = View.Y * viewportShare;
+            var panel = new PopupPanel { Viewport = View with { Y = viewportHeight } };
             var rows = new List<PopupRow>();
             for (int i = 0; i < 200; i++) rows.Add(PopupRow.Stat(LocalizedText.Raw("x"), LocalizedText.Raw("y"), Vector4.One));
             panel.SetRows(rows);
-            Assert.True(panel.PanelRect().Height <= View.Y * 0.85f + 0.5f);
+            Assert.True(panel.PanelRect().Height <= viewportHeight * 0.85f + 0.5f);
         }
 
         [Fact]

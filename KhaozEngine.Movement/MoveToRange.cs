@@ -147,8 +147,6 @@ public sealed partial class MoveToRange
 
         if (_stalled) return Hold(RangeMoveStatus.Blocked);
         Vector3 feet = Feet(body, tuning);
-        if (!preparingDrop && StillRefused(body, tuning, run, dt, context, feet, ref followerDt))
-            return Hold(RangeMoveStatus.Unreachable);
         PathFollowOutput route = preparingDrop
             ? PrepareDrop<TPlanning>(feet, goal, tuning.CapsuleRadius)
             : _follower.TickRegion<TPlanning>(feet, goal, tuning.CapsuleRadius, followerDt);
@@ -183,27 +181,29 @@ public sealed partial class MoveToRange
             : TravelBound(body, tuning, run, dt, context);
         if (bound == 0f) return Hold(RangeMoveStatus.Following);
         if (_wayBack is { } back && back.Passed != _follower.WaypointsPassed) _wayBack = null;
-        if (_follower.ActivePath?.Status == NavPathStatus.Complete &&
+        if (WaitsToRetry(feet, dt, bound, out Refusal? retry)) return Hold(RangeMoveStatus.Unreachable);
+        if (retry is null && _follower.ActivePath?.Status == NavPathStatus.Complete &&
             TryApproach(body, tuning, target, range, run, dt, context, bound, out Vector2 approach))
             return Steered<TPlanning>(body, dt, bound, new RangeSteering(approach, RangeMoveStatus.Following));
 
-        if (!TryCarry(body, tuning, run, dt, context, route.ActiveWaypoint, bound, out Vector2 command))
+        if (retry is not null || !TryCarry(body, tuning, run, dt, context, route.ActiveWaypoint, bound, out Vector2 command))
         {
             Vector2 offset = route.ActiveWaypoint - new Vector2(body.Position.X, body.Position.Z);
             command = BoundedDirection(offset, bound);
         }
         MoveState predicted = command == Vector2.Zero ? body : context.Step(body, command, run, dt, tuning);
         Vector3 to = Feet(predicted, tuning);
-        bool allowed = command != Vector2.Zero && CanStand(predicted) && _allowsSegment(feet, to) && CanLand(predicted, tuning, context);
-        if (!allowed || !Gains(feet, to, route.ActiveWaypoint, bound * command.Length()))
+        bool allowed = retry?.Stand is null && command != Vector2.Zero && CanStand(predicted) &&
+            _allowsSegment(feet, to) && CanLand(predicted, tuning, context);
+        if (!allowed || (_wayBack is not null && !Gains(feet, to, route.ActiveWaypoint, bound * command.Length())))
         {
-            if (!allowed && WaitsForGround(body, predicted, tuning)) return Hold(RangeMoveStatus.WaitingForPath);
+            if (retry is null && !allowed && WaitsForGround(body, predicted, tuning)) return Hold(RangeMoveStatus.WaitingForPath);
             // The refusal can be the answer of a map that the route was not found on, so the next tick decides. Where the
             // body itself cannot go, no map makes a difference.
             if (!allowed && _follower.ActivePath is { IsOnTheSameMap: false } && CanStand(predicted) && CanLand(predicted, tuning, context))
                 return Hold(RangeMoveStatus.Following);
             if (WayBack<TPlanning>(body, tuning, target, range, run, dt, context, feet, bound, route.ActiveWaypoint,
-                command, predicted, allowed) is { } steering) return steering;
+                command, predicted, allowed, retry) is { } steering) return steering;
             if (!allowed)
             {
                 RangeSteering held = Steered<TPlanning>(body, dt, bound, Hold(RangeMoveStatus.Following));

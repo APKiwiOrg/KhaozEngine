@@ -174,7 +174,7 @@ public sealed class StuckWalkTests
         MoveState held = walk.Body;
         for (int tick = 0; tick < 2 * GivesUp; tick++)
         {
-            walk.Body = held with { Position = held.Position + Vector3.UnitZ * (tick % 2 * 0.0005f) };
+            walk.Body = held with { Position = held.Position + new Vector3(0f, 0.0002f, 0.0005f) * (tick % 2) };
             Assert.Equal(RangeMoveStatus.Unreachable, walk.Tick().Status);
         }
         Assert.Equal(RangeMoveStatus.InRange, scene.WithoutTheUnknown(walk).Go(GivesUp)[^1].Status);
@@ -233,9 +233,15 @@ public sealed class StuckWalkTests
         while (walk.Tick().Status != RangeMoveStatus.Unreachable) Assert.InRange(++tick, 1, 2 * GivesUp);
         Assert.Equal(RangeMoveStatus.Unreachable, walk.Steer().Status);
 
+        PiecesWalk control = scene.WithoutTheUnknown(scene.Begin(overPieces, new(), run: false));
+        control.Body = walk.Body;
+        var unimpeded = control.Go(GivesUp);
+        Assert.Equal(RangeMoveStatus.InRange, unimpeded[^1].Status);
+
         PiecesWalk free = scene.WithoutTheUnknown(walk);
+        int cooldown = (int)Math.Ceiling(PathFollowConfig.Default.ReplanCooldownSeconds / PiecesWalk.Dt);
         Assert.Equal(RangeMoveStatus.Unreachable, free.Tick().Status);
-        Assert.Equal(RangeMoveStatus.InRange, free.Go(GivesUp)[^1].Status);
+        Assert.Equal(RangeMoveStatus.InRange, free.Go(cooldown + unimpeded.Count)[^1].Status);
     }
 
     [Fact]
@@ -244,6 +250,30 @@ public sealed class StuckWalkTests
         using var scene = new Scene(Reason.LowCrate);
         foreach (bool overPieces in new[] { false, true })
             Assert.True(scene.Walk(overPieces, goalMoves: false, new(), RangeMoveStatus.InRange).Ended > 0);
+    }
+
+    [Theory]
+    [Trait("Issue", "2595")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARefusedWayBackStillTracksAGoalThatMoves(bool overPieces)
+    {
+        using var scene = new Scene(Reason.WallBeforeTheStand);
+        var follow = new PathFollowConfig { GoalRetargetTolerance = 0.1f };
+        PiecesWalk walk = scene.Begin(overPieces, new(), run: false, follow);
+        int tick = 0;
+        while (walk.Tick().Status != RangeMoveStatus.Unreachable) Assert.InRange(++tick, 1, GivesUp);
+        NavPath first = Assert.IsType<NavPath>(walk.Mover.ActivePathForTests);
+        walk.Target = ReachTarget.Point(new Vector3(-1.5f, 4f, 1.5f) + Up);
+        int retry = 1 + (int)Math.Ceiling(follow.ReplanCooldownSeconds / PiecesWalk.Dt);
+        for (int i = 0; i < retry; i++)
+            Assert.Equal(RangeMoveStatus.Unreachable, walk.Tick().Status);
+
+        NavPath next = Assert.IsType<NavPath>(walk.Mover.ActivePathForTests);
+        Assert.NotSame(first, next);
+        Assert.True(next.Waypoints[^1].Position.Y > first.Waypoints[^1].Position.Y);
+        walk.Target = ReachTarget.Point(walk.Body.Position);
+        Assert.Equal(RangeMoveStatus.InRange, walk.Tick().Status);
     }
 
     [Theory]

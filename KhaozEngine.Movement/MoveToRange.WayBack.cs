@@ -1,17 +1,18 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
+using KhaozEngine.Navigation;
 using static KhaozEngine.Movement.RangeApproachCore;
 
 namespace KhaozEngine.Movement;
 
 public sealed partial class MoveToRange
 {
-    // The legacy controller settles in ever smaller steps. A millimetre is also the native height tolerance.
-    private const float SettledHeight = 0.001f;
+    // The legacy controller can open a step while settling by less than a millimetre. Use its own travel resolution.
+    private const float SettledHeight = CharacterMovement.SweepTravelResolution;
 
     private readonly float _retrySeconds;
-    private readonly record struct Refusal(Vector3 Feet, Vector2 Aim, float Bound, bool FromEdge, float Left);
+    private readonly record struct Refusal(Vector3 Feet, Vector3? Stand, NavPath? Path, float Left);
     private readonly record struct WayBackSoFar(int Passed, double Best, double Idle, bool PlannedAgain, bool Advanced,
         Refusal? Refused = null);
 
@@ -27,43 +28,33 @@ public sealed partial class MoveToRange
         return Math.Sqrt(x * x + z * z);
     }
 
-    // At the same feet on the same map only the live step can open the way. Keep the refusal between retries.
-    private bool StillRefused(in MoveState body, in MoveTuning tuning, bool run, float dt, GroundMoveContext context,
-        Vector3 feet, ref float followerDt)
+    // Retain the stand only while the feet, map and route stay the same. The follower still tracks the goal.
+    private bool WaitsToRetry(Vector3 feet, float dt, float bound, out Refusal? retry)
     {
-        if (_wayBack is not { Refused: { } refusal } state || _follower.ActivePath is not { IsOnTheSameMap: true })
-            return false;
+        retry = null;
+        if (_wayBack is not { Refused: { } refusal } state || !ReferenceEquals(refusal.Path, _follower.ActivePath) ||
+            refusal.Path is not { IsOnTheSameMap: true }) return false;
         float left = refusal.Left - dt;
-        Vector2 at = new(feet.X, feet.Z);
-        if (left > 0f && MathF.Abs(feet.Y - refusal.Feet.Y) <= SettledHeight &&
-            Distance(refusal.Feet, at) <= WaypointProgress.LeastPartOfAStep * refusal.Bound)
+        if (left > 0f)
         {
             _wayBack = state with { Refused = refusal with { Left = left } };
             return true;
         }
-        followerDt += _retrySeconds - refusal.Left;
-        if (feet != refusal.Feet) return false;
-        float bound = _options.SteerWhileSwimming
-            ? SwimPace.Bound(body, tuning, run, dt, context) : TravelBound(body, tuning, run, dt, context);
-        Vector2 command = BoundedDirection(refusal.Aim - at, bound);
-        if (bound > 0f && command != Vector2.Zero)
-        {
-            MoveState predicted = context.Step(body, command, run, dt, tuning);
-            Vector3 to = Feet(predicted, tuning);
-            if (CanStand(predicted) && CanLand(predicted, tuning, context) &&
-                (Gains(feet, to, refusal.Aim, bound * command.Length()) || MathF.Abs(to.Y - feet.Y) > SettledHeight) &&
-                (refusal.FromEdge ? _navigation!.Map.AllowsStepBack(feet, to) : _allowsSegment(feet, to))) return false;
-        }
-        _wayBack = state with { Refused = refusal with { Left = _retrySeconds } };
-        return true;
+        if (Vector3.Distance(feet, refusal.Feet) <= WaypointProgress.LeastPartOfAStep * bound) retry = refusal;
+        return false;
     }
+
+    private bool AllowsReturn(GroundMap map, Vector3 feet, Vector2 command, in MoveState predicted,
+        in MoveTuning tuning, GroundMoveContext context)
+        => command != Vector2.Zero && CanStand(predicted) && map.AllowsStepBack(feet, Feet(predicted, tuning)) &&
+            CanLand(predicted, tuning, context);
 
     private RangeSteering? WayBack<TPlanning>(in MoveState body, in MoveTuning tuning, in ReachTarget target,
         float range, bool run, float dt, GroundMoveContext context, Vector3 feet, float bound, Vector2 waypoint,
-        Vector2 command, MoveState predicted, bool allowed) where TPlanning : struct
+        Vector2 command, MoveState predicted, bool allowed, Refusal? retry) where TPlanning : struct
     {
         if (_navigation is not { Map: var map }) return null;
-        Vector3? stand = map.WayBack(feet);
+        Vector3? stand = retry is { } known ? known.Stand : map.WayBack(feet);
         int passed = _follower.WaypointsPassed;
         WayBackSoFar? prior = _wayBack;
         if (stand is null && prior is null &&
@@ -75,11 +66,14 @@ public sealed partial class MoveToRange
         {
             aim = new(place.X, place.Z);
             Vector2 back = BoundedDirection(aim - new Vector2(feet.X, feet.Z), bound);
-            if (back != command && back != Vector2.Zero) predicted = context.Step(body, back, run, dt, tuning);
-            command = back;
-            allowed = back != Vector2.Zero && CanStand(predicted) && map.AllowsStepBack(feet, Feet(predicted, tuning))
-                && CanLand(predicted, tuning, context);
-            if (!allowed && WaitsForGround(body, predicted, tuning)) return Hold(RangeMoveStatus.WaitingForPath);
+            allowed = AllowsReturn(map, feet, command, predicted, tuning, context);
+            if (back != command && (!allowed || !Gains(feet, Feet(predicted, tuning), aim, bound * command.Length())))
+            {
+                command = back;
+                if (command != Vector2.Zero) predicted = context.Step(body, command, run, dt, tuning);
+                allowed = AllowsReturn(map, feet, command, predicted, tuning, context);
+            }
+            if (!allowed && retry is null && WaitsForGround(body, predicted, tuning)) return Hold(RangeMoveStatus.WaitingForPath);
             if (_follower.ActivePath is { IsOnTheSameMap: false }) return Hold(RangeMoveStatus.Following);
         }
 
@@ -122,7 +116,7 @@ public sealed partial class MoveToRange
         if (!refused && !expired &&
             MathF.Abs(context.Step(body, Vector2.Zero, false, dt, tuning).Position.Y - body.Position.Y) > SettledHeight)
             return Counted(body, Hold(RangeMoveStatus.Following));
-        _wayBack = state with { Refused = new(feet, aim, bound, stand is not null, _retrySeconds) };
+        _wayBack = state with { Refused = new(retry?.Feet ?? feet, stand, _follower.ActivePath, _retrySeconds) };
         return Hold(RangeMoveStatus.Unreachable);
     }
 }

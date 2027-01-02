@@ -75,12 +75,20 @@ public sealed class CreaseWayBackTests
     [Theory]
     [Trait("Issue", "2595")]
     [InlineData(0.42f, 0f, 0.09f, 0.3f)]
-    [InlineData(0.42f, 0f, 0.08f + 0.01f, 0.38f)]
+    [InlineData(0.42f, 0f, 0.09f, 0.38f)]
     [InlineData(1.2f, 0.7f, 0.17f, 0.3f)]
     [InlineData(1.2f, 0.7f, 0.17f, 0.38f)]
-    [InlineData(0.46f, 0f, 0.08f + 0.01f, 0.3f)]
-    [InlineData(0.46f, 0f, 0.08f + 0.01f, 0.38f)]
+    [InlineData(0.46f, 0f, 0.09f, 0.3f)]
+    [InlineData(0.46f, 0f, 0.09f, 0.38f)]
     [InlineData(0.46f, 0f, 0.01f, 0.3f, 0.12f)]
+    [InlineData(0.42f, 0.3f, 0.25f, 0.3f, -0.05f)]
+    [InlineData(0.42f, 0.3f, 0.25f, 0.3f, -0.01f)]
+    [InlineData(0.42f, 0.3f, 0.25f, 0.38f, -0.05f)]
+    [InlineData(0.42f, 0.3f, 0.25f, 0.38f, -0.01f)]
+    [InlineData(0.46f, 0.3f, 0.25f, 0.3f, -0.05f)]
+    [InlineData(0.46f, 0.3f, 0.25f, 0.3f, -0.01f)]
+    [InlineData(0.46f, 0.3f, 0.25f, 0.38f, -0.05f)]
+    [InlineData(0.46f, 0.3f, 0.25f, 0.38f, -0.01f)]
     [InlineData(0.42f, 0f, 0.17f, 0.3f, 0.21f, 0.5f, true)]
     public void ABodyThatItsControllerLiftsOrLowersComesBack(float high, float within, float z, float lower,
         float x = 0.15f, float cell = 1f, bool pushed = false)
@@ -103,10 +111,12 @@ public sealed class CreaseWayBackTests
             Assert.NotNull(map.Map.WayBack(start));
             var options = new RouteApproachOptions { Stall = limited ? new(15, 0.01f) : null };
             var walk = new PiecesWalk(new MoveToRange(map, null, options), body, tuning, ReachTarget.Point(new Vector3(-1.5f, start.Y, 0.3f) + Up), 0.35f, run: false, scene.Context);
-            RangeMoveStatus status = walk.Go(300, tick =>
+            RangeMoveStatus status = RangeMoveStatus.Following;
+            for (int tick = 1; tick <= 300 && status == RangeMoveStatus.Following; tick++)
             {
-                if (pushed && tick is 3 or 6) walk.Body = body;
-            })[^1].Status;
+                if (pushed && tick is 4 or 7) walk.Body = body;
+                status = walk.Tick().Status;
+            }
             Assert.True(status == RangeMoveStatus.InRange, FormattableString.Invariant($"From {start} with Stall {limited} it ends {status} at {walk.Feet}."));
         }
     }

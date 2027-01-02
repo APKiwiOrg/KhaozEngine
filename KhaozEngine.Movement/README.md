@@ -1404,14 +1404,18 @@ its existing route.
   inside.
 - On something that the map does not know, as on a crate, a body can be taken for one near an edge. It then goes towards
   the nearest stand as far as it gets, never down by more than a step at once, and hears `Unreachable` there.
-- The mover steers to the nearest stand from the feet on this tick. Even a step of a few millimetres can change that
-  stand. Turning to it costs no new plan. Once the body may stand, it walks on if it can. If the step to join its route
+- The mover takes its route's step if the map allows it and it gains ground towards this tick's nearest stand,
+  otherwise it tries straight towards that stand. Both steps need the same permission from the map. Even a step
+  of a few millimetres can change the stand. Turning to it costs no new plan.
+- Once the body may stand, it walks on if it can. If the step to join its route
   fails, it gets one new plan from there before it must pass a waypoint.
 - The legacy controller smooths heights. A step can lift the body without moving it in the plane, and the body can sink
-  while it waits. A change of more than a millimetre in height can still carry it on. In the plane it must gain more
+  while it waits. A change in height down to the resolution of the controller's sweep, one micrometre, can still
+  open the way on the next tick. In the plane the body must gain more
   than a hundredth of its own step, so slow walks count and sliding almost parallel to a wall does not.
 - If neither taking the step nor standing still helps, the mover says `Unreachable` at once. While the feet and map stay
-  the same it tries again after `ReplanCooldownSeconds`. It resumes without a new order once the obstacle is gone.
+  the same it tries the live step again after `ReplanCooldownSeconds`. The follower still tracks the goal. The body
+  resumes without a new order once the obstacle is gone.
 - On both maps the return has six seconds without a new best horizontal distance to the stand. This replaces the
   [time of a stuck walk](#a-profile-over-loaded-blocks) during the return. New plans give no time back. The clock
   pauses during suspension, a root, a wait for a plan or the map, and while the answer is `Unreachable`. A cycle
